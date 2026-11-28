@@ -35,6 +35,9 @@ export function orchestratorPlugins(repo: Repo): string[] {
   return [...pluginArgs(), ...skillsPluginArgs(repo)];
 }
 
+// Every built-in tool's definition rides along on every request, and the user's full set cost about 12K tokens on the first prompt.
+export const ORCHESTRATOR_BUILTINS = ["Bash", "Read", "Edit", "Write", "Glob", "Grep", "Skill", "WebSearch", "WebFetch", "AskUserQuestion", "Artifact", "REPL", "Poll"];
+
 export function orchestratorAllowedTools(tools: Tool[] = TOOLS): string[] {
   return toolsFor(tools, "orchestrator").map((t) => `mcp__${SERVER_NAME}__${t.name}`);
 }
@@ -52,6 +55,9 @@ export function orchestratorCommand(plugin: string[], socket: string, model?: st
     ...(resume ? ["--resume", resume] : []),
     "--agent", "foreman:orchestrator",
     ...(model ? ["--model", model] : []),
+    "--tools", ...ORCHESTRATOR_BUILTINS,
+    // The user's other MCP servers cost about 13K tokens on the first prompt, but strict mode also drops the Telegram plugin's server, so a run with pings keeps them.
+    ...(channel ? [] : ["--strict-mcp-config"]),
     "--allowedTools", ...orchestratorAllowedTools(),
     // The CLI is the user's, such as foreman budget reset, so the orchestrator can't raise its own spending room.
     "--disallowedTools", "Bash(foreman *)",

@@ -89,6 +89,20 @@ describe("the orchestrator's last conversation", () => {
 
 const flag = (cmd: string[], name: string) => (cmd.includes(name) ? cmd[cmd.indexOf(name) + 1] : undefined);
 
+describe("start-up context", () => {
+  test("the orchestrator gets only the built-in tools it uses and only Foreman's MCP server", () => {
+    const cmd = orchestratorCommand([], "/s.sock", undefined, false);
+    expect(flag(cmd, "--tools")).toBe("Bash");
+    expect(cmd).toContain("--strict-mcp-config");
+  });
+
+  test("with Telegram on, the orchestrator keeps the user's MCP servers so the plugin's server still starts", () => {
+    const cmd = orchestratorCommand([], "/s.sock", undefined, ["telegram@claude-plugins-official"]);
+    expect(cmd).toContain("--tools");
+    expect(cmd).not.toContain("--strict-mcp-config");
+  });
+});
+
 describe("Telegram", () => {
   test("without the setting, the orchestrator starts as before", () => {
     const repo = tempRepo();

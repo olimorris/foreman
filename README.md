@@ -140,6 +140,8 @@ foreman up
 
 The orchestrator resumes its last conversation in this repo. Use `foreman up --new` to start a new one.
 
+To keep its context small, the orchestrator starts with only the built-in tools it needs and with Foreman's MCP server, not your own. With Telegram pings on, it keeps your MCP servers so the Telegram plugin can run. Your skills and plugins still load.
+
 Give the orchestrator your backlog and deadline. It will ask about choices that change the work and writes a plan. A plan with one task per backlog item, no cuts and no open decisions can start straight away. Otherwise, it waits for your approval. `foreman help` lists the commands.
 
 Tasks with one unmerged dependency can start on top of its approved, open PR. Set `stackTasks` to `false` if you want them to wait for the merge.
