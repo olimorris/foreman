@@ -134,7 +134,7 @@ test("status says when automerge leaves an open PR with the user because it touc
   const at = lines.findIndex((l) => l.startsWith("  T1"));
   expect(lines[at - 1]).toBe("Ready to merge");
   expect(lines[at + 1]).toMatch(/^ +waits for you: touches protected paths migrations\/1\.sql$/);
-  expect(gatherPane(repo).tasks[0]!.hold).toBe("waits for you: touches protected paths migrations/1.sql");
+  expect(gatherPane(repo).view.all[0]!.hold).toBe("waits for you: touches protected paths migrations/1.sql");
 });
 
 test("a task whose worker closed keeps its status, gains the note in status, the pane and the summary, and needs the user", () => {
@@ -146,7 +146,7 @@ test("a task whose worker closed keeps its status, gains the note in status, the
   expect(at("Needs you")).toBeLessThan(at("  T1"));
   expect(at("  T1")).toBeLessThan(at("In progress"));
   expect(lines[at("  T1")]).toContain("working, worker closed");
-  expect(gatherPane(repo).tasks.find((t) => t.task.id === "T1")!.task.workerClosed).toBe(true);
+  expect(gatherPane(repo).view.all.find((t) => t.task.id === "T1")!.task.workerClosed).toBe(true);
   expect(gather(repo, undefined).unfinished).toContainEqual({ id: "T1", title: "T1", reason: "still being built, worker closed" });
 });
 
