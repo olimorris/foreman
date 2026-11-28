@@ -1,0 +1,113 @@
+import { describe, expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Check, PrView } from "../src/automerge.ts";
+import { saveConfig } from "../src/config.ts";
+import { must } from "../src/exec.ts";
+import { decide, holdLine, outlook, type Rules } from "../src/outlook.ts";
+import { parsePlan, savePlan } from "../src/plan.ts";
+import type { Task } from "../src/state.ts";
+import { tempRepo, writeRound } from "./helpers.ts";
+
+const task = (extra: Partial<Task> = {}): Task => ({ id: "T1", status: "pr-open", branch: "foreman/T1", base: "main", worktree: "/w/T1", owns: [], socket: "", pr: 41, createdAt: "", ...extra });
+const pass: Check = { name: "test", state: "pass" };
+const pr = (extra: Partial<PrView> = {}): PrView => ({ state: "OPEN", base: "main", head: "foreman/T1", sha: "abc", checks: [pass], ...extra });
+const rules = (extra: Partial<Rules> = {}): Rules => ({ automerge: true, verdict: { verdict: "approve", risk: "low" }, allowNoChecks: false, maxRisk: "low", protect: [], changed: () => [], ...extra });
+
+describe("the merge outlook", () => {
+  test("an approved PR with passing checks is one Foreman merges", () => {
+    expect(decide(task(), pr(), rules())).toEqual({ state: "merge" });
+  });
+
+  test("with automerge off, an unapproved verdict or a task not delivered yet, it's not Foreman's to merge", () => {
+    expect(decide(task(), pr(), rules({ automerge: false }))).toEqual({ state: "ineligible" });
+    expect(decide(task(), pr(), rules({ verdict: { verdict: "changes", risk: "low" } }))).toEqual({ state: "ineligible" });
+    expect(decide(task(), pr(), rules({ verdict: undefined }))).toEqual({ state: "ineligible" });
+    expect(decide(task({ status: "done" }), pr(), rules())).toEqual({ state: "ineligible" });
+  });
+
+  test("a draft, closed, headless, foreign or stacked PR is not Foreman's to merge", () => {
+    for (const view of [pr({ draft: true }), pr({ state: "MERGED" }), pr({ state: "CLOSED" }), pr({ sha: undefined }), pr({ head: "release-please--branches--main" }), pr({ base: "foreman/T0" }), pr({ base: undefined })]) {
+      expect(decide(task(), view, rules())).toEqual({ state: "ineligible" });
+    }
+  });
+
+  test("pending checks wait, and failing checks name the ones that failed", () => {
+    expect(decide(task(), pr({ checks: [pass, { name: "lint", state: "pending" }] }), rules())).toEqual({ state: "checks" });
+    expect(decide(task(), pr({ checks: [{ name: "lint", state: "fail" }, { name: "e2e", state: "pending" }] }), rules())).toEqual({ state: "failing", failing: ["lint"] });
+  });
+
+  test("a PR above maxRisk waits for the user, and a verdict without a risk counts as medium", () => {
+    expect(decide(task(), pr(), rules({ verdict: { verdict: "approve", risk: "high" }, maxRisk: "medium" }))).toEqual({ state: "user", hold: { tooRisky: "high", max: "medium" } });
+    expect(decide(task(), pr(), rules({ verdict: { verdict: "approve" } }))).toEqual({ state: "user", hold: { tooRisky: "medium", max: "low" } });
+    expect(decide(task(), pr(), rules({ verdict: { verdict: "approve", risk: "medium" }, maxRisk: "medium" }))).toEqual({ state: "merge" });
+  });
+
+  test("a PR touching a protected path waits for the user, with the paths it touches", () => {
+    const protect = ["migrations/**"];
+    expect(decide(task(), pr(), rules({ protect, changed: () => ["src/a.ts", "migrations/1.sql"] }))).toEqual({ state: "user", hold: { protected: ["migrations/1.sql"] } });
+    expect(decide(task(), pr(), rules({ protect, changed: () => undefined }))).toEqual({ state: "user", hold: { protected: [] } });
+    expect(decide(task(), pr(), rules({ protect, changed: () => ["src/a.ts"] }))).toEqual({ state: "merge" });
+  });
+
+  test("the files are listed against the PR's base and head, or the task's branch without a PR view, and not at all without a protect list", () => {
+    const asked: string[] = [];
+    const changed = (base: string, head: string) => (asked.push(`${base}...${head}`), []);
+    decide(task(), pr(), rules({ protect: ["migrations/**"], changed }));
+    decide(task(), undefined, rules({ protect: ["migrations/**"], changed }));
+    decide(task(), pr(), rules({ changed }));
+    expect(asked).toEqual(["main...abc", "main...foreman/T1"]);
+  });
+
+  test("risk is the reason given when a PR is both too risky and protected", () => {
+    expect(decide(task(), pr(), rules({ verdict: { verdict: "approve", risk: "high" }, protect: ["**"], changed: () => ["a"] }))).toEqual({ state: "user", hold: { tooRisky: "high", max: "low" } });
+  });
+
+  test("a PR with no checks waits for the user unless allowNoChecks is on", () => {
+    expect(decide(task(), pr({ checks: [] }), rules())).toEqual({ state: "user", hold: { noChecks: true } });
+    expect(decide(task(), pr({ checks: undefined }), rules())).toEqual({ state: "user", hold: { noChecks: true } });
+    expect(decide(task(), pr({ checks: [] }), rules({ allowNoChecks: true }))).toEqual({ state: "merge" });
+  });
+
+  test("a held PR whose checks haven't settled still says why it will wait for the user", () => {
+    const risky = rules({ verdict: { verdict: "approve", risk: "high" } });
+    expect(decide(task(), pr({ checks: [{ name: "test", state: "pending" }] }), risky)).toEqual({ state: "checks", hold: { tooRisky: "high", max: "low" } });
+    expect(decide(task(), pr({ checks: [{ name: "test", state: "fail" }] }), risky)).toEqual({ state: "failing", failing: ["test"], hold: { tooRisky: "high", max: "low" } });
+  });
+
+  test("without a PR view the checks count as not run yet, and holds still show", () => {
+    expect(decide(task(), undefined, rules())).toEqual({ state: "checks" });
+    expect(decide(task(), undefined, rules({ protect: ["migrations/**"], changed: () => ["migrations/1.sql"] }))).toEqual({ state: "checks", hold: { protected: ["migrations/1.sql"] } });
+  });
+
+  test("each hold reads as a line for status and the pane", () => {
+    expect(holdLine({ tooRisky: "medium", max: "low" })).toBe("waits for you: risk medium is above maxRisk low");
+    expect(holdLine({ protected: ["migrations/1.sql", "bun.lock"] })).toBe("waits for you: touches protected paths migrations/1.sql, bun.lock");
+    expect(holdLine({ protected: [] })).toBe("waits for you: it may touch a protected path, as its changed files couldn't be listed");
+    expect(holdLine({ noChecks: true })).toBe("waits for you: no checks ran on it, and automerge.allowNoChecks is off");
+  });
+});
+
+test("outlook reads automerge, the verdict, the config and the changed files from the repo", () => {
+  const repo = tempRepo();
+  const git = (...args: string[]) => must(["git", "-C", repo.root, ...args]);
+  git("checkout", "-qb", "foreman/T1");
+  mkdirSync(join(repo.root, "migrations"));
+  writeFileSync(join(repo.root, "migrations", "1.sql"), "create table notes;\n");
+  git("add", ".");
+  git("commit", "-qm", "add a migration");
+  git("checkout", "-q", "main");
+  writeRound(repo, "T1", 1, { verdict: { verdict: "approve", summary: "", issues: [], risk: "low", risk_note: "", decisions_touched: [] } });
+
+  const delivered = task({ reviews: 1 });
+  expect(outlook(repo, delivered)).toEqual({ state: "ineligible" });
+  savePlan(repo, { ...parsePlan("# Plan\n"), automerge: true });
+  expect(outlook(repo, delivered)).toEqual({ state: "checks" });
+  saveConfig(repo, { protect: ["migrations/**"] });
+  expect(outlook(repo, delivered)).toEqual({ state: "checks", hold: { protected: ["migrations/1.sql"] } });
+  expect(outlook(repo, delivered, pr({ sha: "foreman/T1" }))).toEqual({ state: "user", hold: { protected: ["migrations/1.sql"] } });
+  saveConfig(repo, { protect: ["migrations/**"], automerge: { allowNoChecks: true, maxRisk: "high" } });
+  expect(outlook(repo, delivered, pr({ sha: "foreman/T1", checks: [] }))).toEqual({ state: "user", hold: { protected: ["migrations/1.sql"] } });
+  saveConfig(repo, { protect: [] });
+  expect(outlook(repo, delivered, pr({ sha: "foreman/T1", checks: [] }))).toEqual({ state: "merge" });
+});

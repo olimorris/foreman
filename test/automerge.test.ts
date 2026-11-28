@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { allowNoChecks, automerge, automergeOn, checksOf, foremanMerges, maxRisk, mergeMethod, protectedHits, riskHold, type Check, type Risk } from "../src/automerge.ts";
+import { allowNoChecks, automerge, automergeOn, checksOf, foremanMerges, maxRisk, mergeMethod, protectedHits, type Check, type Risk } from "../src/automerge.ts";
 import { protectedLines } from "../src/brief.ts";
 import { saveConfig } from "../src/config.ts";
 import { UsageError } from "../src/help.ts";
 import { loadPlan, parsePlan, savePlan } from "../src/plan.ts";
 import { withTasks, type Task } from "../src/state.ts";
+import { decide } from "../src/outlook.ts";
 import { scan, type Cursor, type PrState, type Probes, type TrackedPr } from "../src/watch.ts";
 import { tempRepo } from "./helpers.ts";
 
@@ -18,16 +19,14 @@ const open = (extra: Partial<PrState> = {}): PrState => ({ state: "OPEN", commen
 const tracked: TrackedPr[] = [{ key: "T1", number: 41, base: "main" }];
 const start: Cursor = { events: {}, exited: [], main: "aaa" };
 
-type Opts = { on?: boolean; approved?: boolean; noChecks?: boolean; risk?: Risk | null; max?: Risk; protect?: string[]; changed?: string[] | null };
+type Opts = { on?: boolean; approved?: boolean; noChecks?: boolean; risk?: Risk | null; max?: Risk; protect?: string[]; changed?: string[] | null | (() => string[]) };
 
 // risk null stands for an old verdict written before the reviewer gave one.
 function probes(pr: PrState, opts: Opts = {}): Probes {
   const verdict = { verdict: opts.approved === false ? ("changes" as const) : ("approve" as const), ...(opts.risk === null ? {} : { risk: opts.risk ?? "low" }) };
-  return {
-    events: () => [], mainSha: () => "aaa", alive: () => true, pr: () => pr, automerge: () => opts.on ?? true, verdict: () => verdict,
-    allowNoChecks: () => opts.noChecks ?? false, ...(opts.max ? { maxRisk: () => opts.max! } : {}),
-    ...(opts.protect ? { protect: () => opts.protect! } : {}), changed: () => (opts.changed === null ? undefined : opts.changed ?? []),
-  };
+  const changed = () => (typeof opts.changed === "function" ? opts.changed() : opts.changed === null ? undefined : opts.changed ?? []);
+  const rules = { automerge: opts.on ?? true, verdict, allowNoChecks: opts.noChecks ?? false, maxRisk: opts.max ?? "low", protect: opts.protect ?? [], changed };
+  return { events: () => [], mainSha: () => "aaa", alive: () => true, pr: () => pr, outlook: (task, view) => decide(task, view, rules) };
 }
 
 describe("merging approved PRs", () => {
@@ -130,9 +129,9 @@ describe("merging approved PRs", () => {
   test("a PR that touches no protected path merges, and with no protect list the files aren't listed", () => {
     expect(scan([task("T1")], start, probes(open(), { protect: ["migrations/**"], changed: ["src/a.ts"] }), tracked).merge).toHaveLength(1);
     let listed = false;
-    const p = { ...probes(open()), changed: () => ((listed = true), ["migrations/0004.sql"]) };
-    expect(scan([task("T1")], start, p, tracked).merge).toHaveLength(1);
-    expect(scan([task("T1")], start, { ...p, protect: () => [] }, tracked).merge).toHaveLength(1);
+    const listing = { changed: () => ((listed = true), ["migrations/0004.sql"]) };
+    expect(scan([task("T1")], start, probes(open(), listing), tracked).merge).toHaveLength(1);
+    expect(scan([task("T1")], start, probes(open(), { ...listing, protect: [] }), tracked).merge).toHaveLength(1);
     expect(listed).toBe(false);
   });
 
@@ -242,13 +241,6 @@ describe("foreman automerge", () => {
     expect(automerge(repo, ["on"]).join("\n")).not.toContain("protected");
     saveConfig(repo, { protect: ["migrations/**", " ", ".github/**"] });
     expect(automerge(repo, ["on"]).slice(2)).toEqual(["It never merges a PR that touches a protected path, set by protect in .foreman/config.json:", "  - migrations/**", "  - .github/**"]);
-  });
-
-  test("status and the pane say why an approved PR above maxRisk waits", () => {
-    expect(riskHold({ verdict: "approve", risk: "medium" }, "low")).toBe("waits for you: risk medium is above maxRisk low");
-    expect(riskHold({ verdict: "approve" }, "low")).toBe("waits for you: risk medium is above maxRisk low");
-    expect(riskHold({ verdict: "approve", risk: "medium" }, "medium")).toBeUndefined();
-    expect(riskHold({ verdict: "changes", risk: "high" }, "low")).toBeUndefined();
   });
 
   test("switching it on mentions allowNoChecks only when it's set", () => {

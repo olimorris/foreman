@@ -11,10 +11,8 @@ import type { Style } from "./style.ts";
 import { blockSummary, openBlocks, type PermissionBlock } from "./permissions.ts";
 import { baselineStatus } from "./baseline.ts";
 import { answerMs, loadQuestions, waitingLines } from "./questions.ts";
-import { watcherArmed } from "./watch.ts";
-import { latestVerdict, maxRisk, riskHold } from "./automerge.ts";
-
-
+import { seenPr, watcherArmed } from "./watch.ts";
+import { holdLine, holdOn, outlook } from "./outlook.ts";
 
 function tone(t: Task): Row["tone"] {
   if (t.status === "pr-open") return (s) => s.green;
@@ -35,8 +33,6 @@ export function statusView(repo: Repo, style: Style, armed: boolean, now = Date.
   const blocksOf = (t: Task) => (isFinished(t) || t.status === "pr-open" ? [] : blocks.filter((b) => b.task === t.id));
   // An open PR has its own section, as in the pane, so it isn't listed twice.
   const needsYou = (t: Task) => (needsUser(t) && t.status !== "pr-open") || blocksOf(t).length > 0;
-  const max = maxRisk(repo);
-  const held = (t: Task) => (plan?.automerge ? riskHold(latestVerdict(repo, t), max) : undefined);
   const row = (t: Task): Row => {
     const held = blocksOf(t);
     const label = held.length && t.status === "running" ? permissionLabel(held) : statusLabel(t);
@@ -56,8 +52,8 @@ export function statusView(repo: Repo, style: Style, armed: boolean, now = Date.
     {
       title: "Ready to merge",
       rows: tasks.filter((t) => t.status === "pr-open" && !needsYou(t)).map((t) => {
-        const hold = held(t);
-        return { ...row(t), ...(hold ? { notes: [hold] } : {}) };
+        const hold = holdOn(outlook(repo, t, t.pr ? seenPr(repo, t.pr) : undefined));
+        return { ...row(t), ...(hold ? { notes: [holdLine(hold)] } : {}) };
       }),
     },
     {

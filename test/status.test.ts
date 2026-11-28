@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { saveConfig } from "../src/config.ts";
+import { must } from "../src/exec.ts";
 import { planSpend, resetBudget } from "../src/cost.ts";
 import { recordSession, sessionsFile, transcriptDir } from "../src/transcripts.ts";
 import { budgetOverview } from "../src/overview.ts";
@@ -113,4 +114,25 @@ test("status lists open PRs under Ready to merge, and says when automerge leaves
   expect(lines[at("  T2") + 1] ?? "").not.toContain("waits for you");
   saveConfig(repo, { automerge: { maxRisk: "medium" } });
   expect(view().join("\n")).not.toContain("waits for you");
+});
+
+test("status says when automerge leaves an open PR with the user because it touches a protected path", () => {
+  const repo = tempRepo();
+  ensureForeman(repo);
+  const git = (...args: string[]) => must(["git", "-C", repo.root, ...args]);
+  git("checkout", "-qb", "foreman/T1");
+  mkdirSync(join(repo.root, "migrations"));
+  writeFileSync(join(repo.root, "migrations", "1.sql"), "create table notes;\n");
+  git("add", ".");
+  git("commit", "-qm", "add a migration");
+  git("checkout", "-q", "main");
+  writeFileSync(join(repo.foreman, "tasks.json"), JSON.stringify({ tasks: [task("T1", "pr-open", { pr: 41, reviews: 1 })] }));
+  writeRound(repo, "T1", 1, { verdict: { verdict: "approve", summary: "", issues: [], risk: "low", risk_note: "", decisions_touched: [] } });
+  savePlan(repo, { ...parsePlan("# Plan\n"), automerge: true });
+  saveConfig(repo, { protect: ["migrations/**"] });
+  const lines = statusView(repo, PLAIN, true).split("\n");
+  const at = lines.findIndex((l) => l.startsWith("  T1"));
+  expect(lines[at - 1]).toBe("Ready to merge");
+  expect(lines[at + 1]).toMatch(/^ +waits for you: touches protected paths migrations\/1\.sql$/);
+  expect(gatherPane(repo).tasks[0]!.hold).toBe("waits for you: touches protected paths migrations/1.sql");
 });
