@@ -57,7 +57,7 @@ Contract tasks go first. They're small tasks that set up a type, API or schema t
 A decision is a rule that affects more than one task, like the shape of an API. Decisions are named D-1, D-2 and so on.
 
 - Every brief points the worker at the repo's ADR folder and the decisions accepted so far.
-- A worker that needs a new decision proposes it. The orchestrator accepts or rejects it. When it affects other tasks, the orchestrator asks the user first, and if they don't answer within `answerMinutes`, it decides and marks the decision as its own call.
+- A worker that needs a new decision proposes it. The orchestrator accepts or rejects it. When it affects other tasks, the orchestrator decides it without asking and marks it as its own call. The task's PR lists it under Decisions, and the user can overrule it with a comment on the PR.
 - Accepted decisions reach every running worker straight away. They reach the repo as ADRs in one batched decisions PR, which the user merges like any other.
 - A PR comment that states a rule, like "always store times in UTC", can become a decision too.
 - To overrule a decision, the user tells the orchestrator, such as "overrule D-4". It rejects the decision and tells the workers.
@@ -136,7 +136,6 @@ Settings live in `.foreman/config.json` in the user's repo. The file is plain JS
 - `orchestratorModel` (string): the model `foreman up` starts the orchestrator on. `foreman up --model <name>` overrides it for one run. Without it, Claude Code's default.
 - `reviewerModel` (string): the model the reviewer runs on. Without it, Claude Code's default.
 - `stackTasks` (boolean, default true): `false` makes a task wait for its dependency to merge, instead of starting on top of its approved PR.
-- `answerMinutes` (number, default 30): how long the orchestrator waits for the user to answer a question before it goes ahead with the call it said it would make. `0` makes it always wait.
 - `stallMinutes` (number, default 20): how long a worker can go without replying, while its commands use no CPU, before Foreman nudges it.
 - `test` (string): the command that runs the repo's tests, like `"swift test"`. Foreman runs it in a fresh checkout for the baseline and the `together` check, so include any setup, like `"bun install && bun test"`. The orchestrator works it out and saves it when it plans, if it's missing.
 - `testMinutes` (number, default 15): how long one test run can take before Foreman stops it as hung. Raise it for a slow suite.
@@ -202,7 +201,7 @@ How it works:
 - **Hung workers.** After `stallMinutes` with no reply and no CPU use, Foreman messages the worker and names the command that looks hung. At twice that, it restarts the worker in a new tab. A worker whose commands keep using CPU, like a long build, is left alone until four times `stallMinutes`. After two restarts, the orchestrator steps in.
 - **Permission blocks.** When auto mode refuses a worker's call, or a worker waits at a permission prompt in its tab, Foreman records it from Claude Code's PermissionRequest and PermissionDenied hooks and the worker's transcript. A reviewer's refusals come from its `claude -p` output. The orchestrator tells the user which session was blocked, from what, and the rule to add in /permissions, such as `Bash(gh pr merge *)`, or that they can say skip it. The worker carries on with what doesn't need that step. `foreman status` and the pane list the block under "Needs you" until the user answers a prompt in the worker's tab, the call later runs, or the orchestrator closes it. A worker waiting at a prompt is never nudged or restarted. Blocks live in `.foreman/blocks.json`.
 - **Leftover processes.** Foreman stops any process in a worktree whose parent has exited, such as a test runner left behind by a timed-out run. Anything else open in the worktree, like the user's shell or editor, is left alone.
-- **Unanswered questions.** The orchestrator tells the user the call it would make. If they don't answer within `answerMinutes`, it makes that call and the summary lists it. It never does this for money or lost work: raising a budget, discarding unmerged work, or closing or merging a PR always waits for the user.
+- **Questions mid-run.** The orchestrator answers a worker's blocked or needs-decision question itself and records its call, which the task's PR lists under Decisions. Only money, lost work, merging and anything that would break a never rule wait for the user: raising a budget, discarding unmerged work, closing or merging a PR. Those have no timeout.
 - **PRs that clash.** Once two or more PRs are open, Foreman merges them into a throwaway copy of the base branch and runs `test`. It reports PRs that conflict, the order to merge them in and tests that fail only when they're combined.
 
 ## The user's own skills

@@ -18,7 +18,7 @@ const lines = (text: unknown) => (typeof text === "string" ? text.split("\n").ma
 export const WORKER_TOOLS: Tool[] = [
   {
     name: "report",
-    description: "Tell the orchestrator your task changed state: done when the intent is met and checks pass, blocked when you can't continue, needs-decision for a question for the user that isn't a cross-cutting decision, rebased after a rebase the orchestrator asked for. Report only when the state changes, then stop and wait.",
+    description: "Tell the orchestrator your task changed state: done when the intent is met and checks pass, blocked when you can't continue, needs-decision for a question that isn't a cross-cutting decision, which the orchestrator usually answers itself, rebased after a rebase the orchestrator asked for. Report only when the state changes, then stop and wait.",
     inputSchema: {
       type: "object",
       properties: {
