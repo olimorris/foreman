@@ -23,7 +23,7 @@ import { baseRef } from "../base.ts";
 import { snapshot } from "../snapshot.ts";
 import { onModel, spawn } from "../spawn.ts";
 import { findTask, loadTasks } from "../state.ts";
-import { transition } from "../lifecycle.ts";
+import { canHear, transition } from "../lifecycle.ts";
 import { restartedLine, restartWorker, resume, resumedLine, stopWorker } from "../stop.ts";
 import { needsOrchestrator, sync } from "../sync.ts";
 import { teardown } from "../teardown.ts";
@@ -184,6 +184,17 @@ function sendTool(repo: Repo, args: Args, term: Terminal): string {
   return `sent to ${id} via ${via}${call ? `. The call shows in ${id}'s PR` : ""}`;
 }
 
+function ownTool(repo: Repo, args: Args, term: Terminal): string {
+  const id = args.task as string;
+  const paths = list(args, "paths");
+  const task = transition(repo, id, { type: "owned", paths });
+  const owned = paths.map((p) => `\`${p}\``).join(", ");
+  if (!canHear(task)) return `${id} now owns ${paths.join(" ")}. Its worker isn't running, so tell it when it resumes`;
+  sendToTask(repo, task, `You now own ${owned} as well, so you can edit ${paths.length === 1 ? "it" : "them"} for this task.`, term);
+  transition(repo, id, { type: "messaged" });
+  return `${id} now owns ${paths.join(" ")}, and its worker has been told`;
+}
+
 function noteTool(repo: Repo, args: Args, term: Terminal): string {
   if (args.remove !== undefined) return changeNotes(repo, { remove: args.remove as number }, "orchestrator", term);
   const fact = text(args, "text")?.trim();
@@ -273,6 +284,9 @@ export const ORCHESTRATOR_TOOLS: Tool[] = [
       call: str("When the message answers the worker's blocked or needs-decision report, the call you made, in one line the user reads in the task's PR, such as \"Tags are lowercase, because search ignores case\""),
     }, ["task", "message"]),
     (args, repo, term) => sendTool(repo, args, term())),
+  tool("own", "Give a running task more paths, such as a file its worker needs outside the ones it was given. It refuses a path another unfinished task owns, and tells the worker it can edit the new paths.",
+    schema({ task: TASK, paths: str(`The paths or globs to add, such as "src/shared/types.ts". ${LIST}`) }, ["task", "paths"]),
+    (args, repo, term) => ownTool(repo, args, term())),
   tool("review", "Review a task whose worker reported done. It opens a review tab, and the verdict arrives through the watcher. Load the review skill first.",
     schema({ task: TASK }, ["task"]),
     (args, repo, term) => {

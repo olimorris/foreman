@@ -72,6 +72,7 @@ Foreman keeps its state in `.foreman/`, outside git, so it can pick up after a r
 ### Enforced in code
 
 - Worker edit tools are limited to owned paths and temp folders
+- A running task only gets more paths when no other unfinished task owns them
 - Orchestrator edit tools are limited to Foreman's state, excluding worktrees
 - The reviewer is read-only and must approve before Foreman pushes or opens a task PR
 - Automerge follows the [merge rules](#auto-merging-prs)
