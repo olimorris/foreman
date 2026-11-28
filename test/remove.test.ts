@@ -96,13 +96,19 @@ test("--discard removes unmerged work and says whose it was", () => {
   expect(foremanBranches(repo)).toBe("");
 });
 
-test("refuses while the orchestrator is running for the repo", () => {
-  const { repo, tasks } = withTasks("T1");
-  const term = { ...fakeTerminal(), findSession: (name: string) => (name === `foreman-${repo.root.split("/").at(-1)}` ? "session:9" : undefined) };
-  const r = removeForeman(repo, true, term, { cwd: repo.root });
+test("refuses while the orchestrator is running for the repo, and closes no session", () => {
+  const { repo, term, tasks } = withTasks("T1");
+  const r = removeForeman(repo, true, term, { cwd: repo.root, running: true });
   expect(r.removed).toBe(false);
-  expect(r.message).toContain("The orchestrator is still running");
+  expect(r.message).toContain("The orchestrator is still running for this repo");
+  expect(term.closed).toEqual([]);
   expect(existsSync(tasks[0]!.worktree)).toBe(true);
+});
+
+test("a leftover session named after the repo doesn't stop it once the orchestrator has quit", () => {
+  const { repo } = withTasks("T1");
+  const term = { ...fakeTerminal(), findSession: () => "session:9" };
+  expect(removeForeman(repo, true, term, { cwd: repo.root, running: false }).removed).toBe(true);
 });
 
 test("refuses from inside a Foreman worktree", () => {

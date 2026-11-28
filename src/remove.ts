@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { run } from "./exec.ts";
 import { isInside, type Repo } from "./paths.ts";
 import type { Terminal } from "./terminal.ts";
@@ -9,12 +9,9 @@ import { unmergedWork, type Unmerged } from "./teardown.ts";
 import { baseRef } from "./base.ts";
 import { stopProcessesIn } from "./procs.ts";
 import { setTrust } from "./trust.ts";
+import { orchestratorRunning } from "./up.ts";
 
 export type RemoveResult = { removed: boolean; message: string };
-
-export function orchestratorSessionName(repo: Repo): string {
-  return `foreman-${basename(repo.root)}`;
-}
 
 // Uncommitted files are never in a merge, so they still count when the task is marked merged.
 function lostWork(repo: Repo, task: Task): Unmerged {
@@ -43,14 +40,13 @@ function dropExcludeLine(repo: Repo): boolean {
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-export function removeForeman(repo: Repo, discard: boolean, term: Terminal, opts: { cwd?: string; claudeConfig?: string } = {}): RemoveResult {
+export function removeForeman(repo: Repo, discard: boolean, term: Terminal, opts: { cwd?: string; claudeConfig?: string; running?: boolean } = {}): RemoveResult {
   const cwd = opts.cwd ?? process.cwd();
   // Removing the worktree the user is standing in would leave their shell in a deleted folder.
   if (isInside(cwd, repo.foreman)) return { removed: false, message: `Run foreman remove from ${repo.root}, not from inside .foreman/. Nothing was removed.` };
 
-  const name = orchestratorSessionName(repo);
-  if (term.findSession(name)) {
-    return { removed: false, message: `The orchestrator is still running in ${term.name} session ${name}. Close that session, then run foreman remove again. Nothing was removed.` };
+  if (opts.running ?? orchestratorRunning(repo)) {
+    return { removed: false, message: "The orchestrator is still running for this repo. Quit it with /exit in its pane, then run foreman remove again. Nothing was removed." };
   }
 
   const tasks = inFlight(loadTasks(repo));

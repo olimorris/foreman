@@ -4,10 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { saveConfig, telegramPlugins, telegramSetup } from "../src/config.ts";
 import { telegramChecks } from "../src/doctor.ts";
-import { lastOrchestratorSession, orchestratorCommand, orchestratorModel, orchestratorTelegram } from "../src/up.ts";
+import { lastOrchestratorSession, orchestratorCommand, orchestratorModel, orchestratorRunning, orchestratorSessionName, orchestratorTelegram, socketAnswers, whereToStart } from "../src/up.ts";
 import { recordSession, sessionsFile, transcriptDir } from "../src/transcripts.ts";
-import { stableRoot } from "../src/paths.ts";
-import { tempRepo } from "./helpers.ts";
+import { socketPath, stableRoot } from "../src/paths.ts";
+import { fakeTerminal, tempRepo } from "./helpers.ts";
 
 test("the orchestrator's command has no --model without one", () => {
   expect(orchestratorCommand(["--plugin-dir", "/p"], "/s.sock", undefined, false)).not.toContain("--model");
@@ -184,5 +184,60 @@ describe("Homebrew", () => {
   test("a clone loads from where it is, even when a parent folder is called Cellar", () => {
     expect(stableRoot("/Users/me/Code/Foreman", () => true)).toBe("/Users/me/Code/Foreman");
     expect(stableRoot("/Users/me/Cellar/foreman/main", () => true)).toBe("/Users/me/Cellar/foreman/main");
+  });
+});
+
+describe("where foreman up starts the orchestrator", () => {
+  const outside = (findSession: () => string | undefined = () => undefined) => ({ ...fakeTerminal(), currentSession: () => undefined, findSession });
+
+  test("in the user's own pane when run inside the terminal", () => {
+    const term = { ...fakeTerminal(), currentPane: () => "block:7", findSession: () => "session:9" };
+    expect(whereToStart(tempRepo(), term, false)).toEqual({ here: "session:1", pane: "block:7" });
+  });
+
+  test("in a new session named after the repo outside the terminal", () => {
+    const repo = tempRepo();
+    expect(whereToStart(repo, outside(), false)).toEqual({ newSession: orchestratorSessionName(repo) });
+  });
+
+  test("refuses while an orchestrator runs for the repo, wherever it was started", () => {
+    const repo = tempRepo();
+    for (const term of [fakeTerminal(), outside()]) {
+      const start = whereToStart(repo, term, true);
+      expect("refused" in start && start.refused).toContain("already running for this repo");
+    }
+  });
+
+  test("refuses outside the terminal when the repo's session is already open", () => {
+    const start = whereToStart(tempRepo(), outside(() => "session:9"), false);
+    expect("refused" in start && start.refused).toContain("already exists (session:9)");
+  });
+});
+
+describe("whether the orchestrator is running", () => {
+  const socket = () => join(mkdtempSync(join(tmpdir(), "foreman-sock-")), "o.sock");
+
+  test("a socket that accepts a connection counts", async () => {
+    const path = socket();
+    const server = Bun.listen({ unix: path, socket: { data() {} } });
+    try {
+      expect(socketAnswers(path)).toBe(true);
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("a missing socket or a file nothing listens on doesn't", () => {
+    const path = socket();
+    expect(socketAnswers(path)).toBe(false);
+    writeFileSync(path, "");
+    expect(socketAnswers(path)).toBe(false);
+  });
+
+  test("it asks the repo's orchestrator socket", () => {
+    const repo = tempRepo();
+    const asked: string[] = [];
+    expect(orchestratorRunning(repo, (p) => (asked.push(p), true))).toBe(true);
+    expect(asked).toEqual([socketPath(repo, "orchestrator")]);
   });
 });

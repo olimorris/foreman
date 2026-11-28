@@ -1,7 +1,11 @@
 import { channelPlugin, loadConfig, telegramPlugins } from "./config.ts";
 import { loadSessions, sessionsFile, transcripts } from "./transcripts.ts";
 import { checkModel } from "./brief.ts";
-import { findRepo, pluginArgs, type Repo } from "./paths.ts";
+import { existsSync } from "node:fs";
+import { basename } from "node:path";
+import { run } from "./exec.ts";
+import { findRepo, pluginArgs, socketPath, type Repo } from "./paths.ts";
+import type { Terminal } from "./terminal.ts";
 import { skillsPluginArgs } from "./skills.ts";
 import { SERVER_NAME } from "./mcp.ts";
 import { TOOLS } from "./tools/index.ts";
@@ -69,4 +73,33 @@ export function orchestratorCommand(plugin: string[], socket: string, model?: st
     "--messaging-socket-path", socket,
     "-n", "foreman",
   ];
+}
+
+export function orchestratorSessionName(repo: Repo): string {
+  return `foreman-${basename(repo.root)}`;
+}
+
+// A socket file outlives a session that crashed, so only a connection that's accepted counts as running.
+export function socketAnswers(path: string): boolean {
+  return existsSync(path) && run(["nc", "-U", "-w", "1", path]).code === 0;
+}
+
+export function orchestratorRunning(repo: Repo, answers = socketAnswers): boolean {
+  return answers(socketPath(repo, "orchestrator"));
+}
+
+export type Start =
+  | { refused: string }
+  | { here: string; pane?: string }
+  | { newSession: string };
+
+// Inside a terminal Foreman drives, the orchestrator takes the user's pane, so worker tabs land in the session they already work in.
+export function whereToStart(repo: Repo, term: Terminal, running = orchestratorRunning(repo)): Start {
+  if (running) return { refused: "The orchestrator is already running for this repo. Switch to its pane, or quit it before running foreman up again." };
+  const session = term.currentSession();
+  if (session) return { here: session, pane: term.currentPane?.() };
+  const name = orchestratorSessionName(repo);
+  const existing = term.findSession(name);
+  if (existing) return { refused: `${term.name} session ${name} already exists (${existing}). Switch to it, or close it before running foreman up again.` };
+  return { newSession: name };
 }

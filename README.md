@@ -138,7 +138,9 @@ In your repo, start Foreman with:
 foreman up
 ```
 
-The orchestrator resumes its last conversation in this repo. Use `foreman up --new` to start a new one.
+The orchestrator starts in the pane you ran `foreman up` from, the same as running `claude` there. The status pane opens beside it, and worker tabs open in the same session. Outside a terminal Foreman supports, `foreman up` opens a new session named `foreman-<repo>` for the orchestrator instead.
+
+The orchestrator resumes its last conversation in this repo. Use `foreman up --new` to start a new one. While an orchestrator is running for the repo, a second `foreman up` refuses to start another.
 
 To keep its context small, the orchestrator starts with only the built-in tools it needs and with Foreman's MCP server, not your own. With Telegram pings on, it keeps your MCP servers so the Telegram plugin can run. Your skills and plugins still load.
 
