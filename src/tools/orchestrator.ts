@@ -14,7 +14,7 @@ import { defaultBase, ensureForeman, taskDir, type Repo } from "../paths.ts";
 import { blockSummary, unblock } from "../permissions.ts";
 import { describePlan, loadPlan, maxWorkers, parsePlan, planBrief, readyTasks, savePlan, stackable, validatePlan, workers } from "../plan.ts";
 import { names, tidy, unstoppableLine } from "../procs.ts";
-import { answer, answerMs, ask } from "../questions.ts";
+import { answer, ask, recordCall } from "../questions.ts";
 import { sendFeedback, startReview } from "../review.ts";
 import { sendToTask } from "../send.ts";
 import { capture, parseScreens } from "../shots.ts";
@@ -163,18 +163,25 @@ function askTool(repo: Repo, args: Args): string {
   const proposer = decision ? findDecision(repo, decision).by : undefined;
   const task = text(args, "task") ?? (proposer !== "orchestrator" ? proposer : undefined);
   if (task) findTask(repo, task);
-  const q = ask(repo, { question: args.question as string, call: args.call as string, ...(task ? { task } : {}), ...(decision ? { decision } : {}) });
-  const minutes = answerMs(repo) / 60_000;
-  return `recorded ${q.id}. Ask the user in your own words. ${minutes ? `If they don't answer within ${minutes} min, the watcher wakes you to go ahead with your call` : "answerMinutes is 0, so it waits for the user"}`;
+  const q = ask(repo, { question: args.question as string, call: text(args, "call"), ...(task ? { task } : {}), ...(decision ? { decision } : {}) });
+  return `recorded ${q.id}. Ask the user in your own words. It waits for their answer`;
 }
 
 function answerTool(repo: Repo, args: Args): string {
   const id = args.question as string;
-  const given = text(args, "answer");
-  if (!args.by_foreman && !given?.trim()) throw new Error("give the user's answer, or by_foreman when you went ahead without them");
-  if (args.by_foreman && given) throw new Error("give either answer or by_foreman, not both");
-  const q = answer(repo, id, args.by_foreman ? { byForeman: true } : { answer: given! });
-  return q.by === "foreman" ? `recorded that Foreman went ahead with ${id}. It shows in the run summary so the user can check it` : `recorded the user's answer to ${id}`;
+  answer(repo, id, args.answer as string);
+  return `recorded the user's answer to ${id}`;
+}
+
+function sendTool(repo: Repo, args: Args, term: Terminal): string {
+  const id = args.task as string;
+  const task = findTask(repo, id);
+  if (task.workerClosed) throw new Error(`${id}'s worker has closed, so it can't read messages. Resume it first`);
+  const via = sendToTask(repo, task, (args.message as string).trim(), term);
+  transition(repo, id, { type: "messaged" });
+  const call = text(args, "call")?.trim();
+  if (call) recordCall(repo, id, call);
+  return `sent to ${id} via ${via}${call ? `. The call shows in ${id}'s PR` : ""}`;
 }
 
 function noteTool(repo: Repo, args: Args, term: Terminal): string {
@@ -260,14 +267,12 @@ export const ORCHESTRATOR_TOOLS: Tool[] = [
     }, ["task", "title", "brief", "owns"]),
     (args, repo, term) => spawnTool(repo, args, term())),
   tool("send", "Message a running worker. It arrives in that worker's session even when the worker is idle.",
-    schema({ task: TASK, message: str("The message, as you'd say it to the worker") }, ["task", "message"]),
-    (args, repo, term) => {
-      const id = args.task as string;
-      const task = findTask(repo, id);
-      const via = sendToTask(repo, task, (args.message as string).trim(), term());
-      transition(repo, id, { type: "messaged" });
-      return `sent to ${id} via ${via}`;
-    }),
+    schema({
+      task: TASK,
+      message: str("The message, as you'd say it to the worker"),
+      call: str("When the message answers the worker's blocked or needs-decision report, the call you made, in one line the user reads in the task's PR, such as \"Tags are lowercase, because search ignores case\""),
+    }, ["task", "message"]),
+    (args, repo, term) => sendTool(repo, args, term())),
   tool("review", "Review a task whose worker reported done. It opens a review tab, and the verdict arrives through the watcher. Load the review skill first.",
     schema({ task: TASK }, ["task"]),
     (args, repo, term) => {
@@ -400,16 +405,16 @@ export const ORCHESTRATOR_TOOLS: Tool[] = [
       push: bool("For write: false to commit without pushing or opening the PR"),
     }, ["action"]),
     (args, repo) => adr(repo, args)),
-  tool("ask", "Record a question you're about to put to the user, with the call you'd make. Returns its id, such as Q-3. If the user doesn't answer within answerMinutes, the watcher wakes you to go ahead. Never record a question about money or lost work.",
+  tool("ask", "Record a question that waits for the user: money, lost work, merging, or a proposal that would break one of their never rules. Returns its id, such as Q-3. It waits until they answer. Decide everything else yourself.",
     schema({
       question: str("The question, as you'll ask it"),
-      call: str("What you'll do if the user doesn't answer"),
+      call: str("What you'd suggest, if you have a view"),
       task: str("The task the question holds up"),
       decision: str("The proposal the question is about, such as D-4"),
-    }, ["question", "call"]),
+    }, ["question"]),
     (args, repo) => askTool(repo, args)),
-  tool("answer", "Record the user's answer to a question, even if you already went ahead, or record that you went ahead with your call.",
-    schema({ question: str("The question's id, such as Q-3"), answer: str("The user's answer"), by_foreman: bool("You went ahead with your call without the user") }, ["question"]),
+  tool("answer", "Record the user's answer to a question you recorded with ask.",
+    schema({ question: str("The question's id, such as Q-3"), answer: str("The user's answer, in their words") }, ["question", "answer"]),
     (args, repo) => answerTool(repo, args)),
   tool("note", "Record a fact about the setup every worker should know, such as a test command that hangs or a test that already fails on the base branch, and send it to every running worker. Or remove a note that turned out wrong. Notes are facts, not decisions.",
     schema({ text: str("The fact"), remove: int("The number of a note to remove instead, as notes lists it") }),

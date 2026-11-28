@@ -4,6 +4,9 @@ import { join } from "node:path";
 import { deliver, modelName, renderPacket, section } from "../src/deliver.ts";
 import { appendEvent, readEvents } from "../src/events.ts";
 import { saveConfig } from "../src/config.ts";
+import { accept } from "../src/decisions.ts";
+import { propose } from "../src/ledger.ts";
+import { recordCall } from "../src/questions.ts";
 import { must } from "../src/exec.ts";
 import { savePlan } from "../src/plan.ts";
 import type { Verdict } from "../src/rounds.ts";
@@ -98,6 +101,34 @@ test("deliver refuses until the latest review approves, then writes the packet",
   expect(md).toContain("Greet in T1.");
   expect(md).toContain("Greets in T1");
   expect(md).toContain("T1.txt");
+});
+
+test("the PR's Decisions section lists the calls Foreman made on the task, and only that task", () => {
+  const { repo, term, commit } = setup(["T1", "T2"]);
+  commit("T1");
+  propose(repo, { title: "Greetings are lowercase", body: "Why.", paths: [], supersedes: [], by: "T1" });
+  propose(repo, { title: "Greetings end with a full stop", body: "Why.", paths: [], supersedes: [], by: "orchestrator" });
+  accept(repo, "D-1", {}, term);
+  accept(repo, "D-2", {}, term);
+  appendEvent(repo, "T1", "needs-decision", "Should the greeting rhyme?");
+  recordCall(repo, "T1", "No rhyme, because the brief asks for plain text");
+  recordCall(repo, "T2", "Greet in French");
+  writeRound(repo, "T1", 1, { verdict: { ...approve, decisions_touched: ["D-2"] } });
+  updateTask(repo, "T1", { reviews: 1 });
+  const md = readFileSync(deliver(repo, "T1", { title: "feat: greet in T1" }).packet, "utf8");
+  expect(section(md, "Decisions")).toBe([
+    "- D-2 Greetings end with a full stop (accepted)",
+    "- D-1 Greetings are lowercase (accepted by Foreman)",
+    '- Foreman\'s call on "Should the greeting rhyme?": No rhyme, because the brief asks for plain text',
+    "",
+    "Foreman made the calls marked as its own while it built this, without stopping to ask. Approving this PR agrees with them. To change one, comment on this PR.",
+  ].join("\n"));
+});
+
+test("a PR with no decisions says so", () => {
+  const { repo } = setup(["T1"]);
+  const md = renderPacket({ task: findTask(repo, "T1"), intent: "Greet.", stat: "", verdict: approve, round: 1, decisions: [], shots: [], models: { worker: [], reviewer: [] } });
+  expect(section(md, "Decisions")).toBe("None.");
 });
 
 test("sync marks a merged task, asks the others to rebase once, and teardown accepts the merge", () => {

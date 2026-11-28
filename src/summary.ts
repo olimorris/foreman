@@ -14,7 +14,7 @@ import { loadTogether, renderTogether, staleness, type Together } from "./togeth
 import { andList } from "./text.ts";
 
 export type Ready = { task: Task; title: string; verdict?: Verdict; done?: TaskEvent; blocks: string[] };
-export type Away = { question: Question; decision?: Decision };
+export type Away = { question: Question } | { decision: Decision };
 export type Unfinished = { id: string; title: string; reason: string };
 export type SummaryInput = {
   title: string; ready: Ready[]; merged: string[]; unfinished: Unfinished[];
@@ -68,7 +68,7 @@ export function renderSummary(s: SummaryInput): string {
     ...(s.merged.length ? ["## Already merged", "", andList(s.merged), ""] : []),
     ...(s.unfinished.length ? ["## Not finished", "", ...s.unfinished.map((u) => `- **${u.title}** (${u.id}): ${u.reason}`), ""] : []),
     ...(s.calls.length ? ["## Calls Foreman made for you", "", ...s.calls.map((c) => `- ${c}`), ""] : []),
-    ...(s.away.length ? ["## Calls Foreman made while you were away", "", ...s.away.map(awayCall), ""] : []),
+    ...(s.away.length ? ["## Calls Foreman made during the run", "", ...s.away.map(awayCall), ""] : []),
     ...(s.open.length || s.asking.length || s.cut.length
       ? [
         "## Still open", "",
@@ -80,16 +80,19 @@ export function renderSummary(s: SummaryInput): string {
   ].join("\n");
 }
 
-function awayCall({ question: q, decision: d }: Away): string {
-  const undo = !d ? "" : d.status === "accepted" ? ` This accepted ${d.id}. To undo it, tell Foreman to overrule ${d.id}.` : ` This rejected ${d.id}. To undo it, tell Foreman to propose it again.`;
-  const late = q.userAnswer ? ` You answered later: "${q.userAnswer}".` : "";
-  return `- ${q.task ? `${q.task}: ` : ""}${q.question} Foreman went with: ${q.call.replace(/\.$/, "")}.${undo}${late}`;
+function awayCall(a: Away): string {
+  if ("decision" in a) {
+    const d = a.decision;
+    return `- ${d.by}: Foreman accepted ${d.id}, ${d.title.replace(/\.$/, "")}. To undo it, comment on ${d.by}'s PR or tell Foreman to overrule ${d.id}.`;
+  }
+  const q = a.question;
+  return `- ${q.task ? `${q.task}: ` : ""}${q.question ? `${q.question} ` : ""}Foreman's call: ${q.call!.replace(/\.$/, "")}.`;
 }
 
 const UNFINISHED: Record<string, string> = {
   running: "still being built",
   done: "finished and waiting for review",
-  blocked: "blocked, waiting on you",
+  blocked: "blocked",
   "needs-decision": "waiting for a decision",
 };
 
@@ -118,8 +121,10 @@ export function gather(repo: Repo, plan: Plan | undefined): SummaryInput {
     // A question about a decision already shows as that open decision.
     asking: questions.filter((q) => !q.answeredAt && !q.decision),
     // An overruled decision is the user's answer now, so it's no longer a call to check.
-    away: questions.filter((q) => q.by === "foreman").map((q) => ({ question: q, decision: decisions.find((d) => d.id === q.decision) }))
-      .filter((a) => !(a.decision?.status === "rejected" && a.decision.decidedBy)),
+    away: [
+      ...decisions.filter((d) => d.decidedBy && d.status === "accepted").map((decision) => ({ decision })),
+      ...questions.filter((q) => q.by === "foreman").map((question) => ({ question })),
+    ],
     open: decisions.filter((d) => d.status === "proposed"), spent, limit: budgetOf(repo).plan,
     ...(result && prs.length ? { together: { result, stale: staleness(result, prs) } } : {}),
   };

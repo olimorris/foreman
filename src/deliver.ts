@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { loadConfig } from "./config.ts";
 import { lastDone, logRun } from "./events.ts";
 import { must, run } from "./exec.ts";
-import { loadDecisions } from "./ledger.ts";
+import { loadDecisions, type Decision } from "./ledger.ts";
+import { callsFor } from "./questions.ts";
 import { taskDir, type Repo } from "./paths.ts";
 import { CONVENTIONAL } from "./brief.ts";
 import { loadPlan, stackable } from "./plan.ts";
@@ -19,7 +20,7 @@ import { transcripts } from "./transcripts.ts";
 export type { Shot } from "./rounds.ts";
 export type PacketInput = {
   task: Task; intent: string; doneNote?: string; test?: string[]; assumptions?: string[]; stat: string; verdict: Verdict; round: number;
-  decisions: string[]; shots: Shot[]; shotsNote?: string; buildsOn?: Task; draft?: PrDraft;
+  decisions: string[]; calls?: string[]; shots: Shot[]; shotsNote?: string; buildsOn?: Task; draft?: PrDraft;
 };
 
 export function section(md: string, heading: string): string {
@@ -66,6 +67,13 @@ const opening = (p: PacketInput) => (p.draft
     "",
   ]);
 
+function decisionLines(decisions: string[], calls: string[]): string[] {
+  const all = [...decisions, ...calls];
+  if (!all.length) return ["None."];
+  const note = calls.length ? ["", "Foreman made the calls marked as its own while it built this, without stopping to ask. Approving this PR agrees with them. To change one, comment on this PR."] : [];
+  return [...all.map((d) => `- ${d}`), ...note];
+}
+
 export function renderPacket(p: PacketInput & { models: Models; cost?: number }): string {
   const revisions = p.task.revisions ?? 0;
   return [
@@ -77,7 +85,7 @@ export function renderPacket(p: PacketInput & { models: Models; cost?: number })
     "",
     "## Decisions",
     "",
-    ...(p.decisions.length ? p.decisions.map((d) => `- ${d}`) : ["None."]),
+    ...decisionLines(p.decisions, p.calls ?? []),
     "",
     "## AI Usage",
     "",
@@ -148,9 +156,13 @@ export function deliver(repo: Repo, id: string, opts: { dryRun?: boolean; title?
   const done = lastDone(repo, id);
   const doneNote = done?.note;
   const stat = run(["git", "-C", repo.root, "diff", "--stat", `${diffBase(repo, task)}...${task.branch}`]).stdout.trimEnd();
-  const decisions = loadDecisions(repo)
-    .filter((d) => d.by === id || verdict.decisions_touched.some((t) => t.includes(d.id)))
-    .map((d) => `${d.id} ${d.title} (${d.status}${d.adr ? `, ADR ${d.adr.number}` : ""})`);
+  const touched = loadDecisions(repo).filter((d) => d.by === id || verdict.decisions_touched.some((t) => t.includes(d.id)));
+  const line = (d: Decision) => `${d.id} ${d.title} (${d.status}${d.decidedBy ? " by Foreman" : ""}${d.adr ? `, ADR ${d.adr.number}` : ""})`;
+  const decisions = touched.filter((d) => !d.decidedBy).map(line);
+  const calls = [
+    ...touched.filter((d) => d.decidedBy).map(line),
+    ...callsFor(repo, id).map((q) => `Foreman's call${q.question ? ` on "${q.question.replace(/\.$/, "")}"` : ""}: ${q.call}`),
+  ];
   const planned = loadPlan(repo)?.tasks.find((t) => t.id === id)?.title ?? task.title ?? "";
   const drafted = verdict.pr?.title.trim();
   const useDraft = !opts.title && !!drafted && CONVENTIONAL.test(drafted);
@@ -169,7 +181,7 @@ export function deliver(repo: Repo, id: string, opts: { dryRun?: boolean; title?
     shotsNote = undefined;
   }
   const packet = join(taskDir(repo, id), "pr.md");
-  writeFileSync(packet, renderPacket({ task, intent: section(brief, "Intent"), doneNote, test: done?.test, assumptions: done?.assumptions, stat, verdict, round, decisions, shots, shotsNote, buildsOn, draft: verdict.pr?.description.trim() ? verdict.pr : undefined, models: { worker: transcripts(repo, task).models(), reviewer: [...new Set(rounds(repo, task).flatMap((r) => r.models))] }, cost: taskCost(repo, task).total }));
+  writeFileSync(packet, renderPacket({ task, intent: section(brief, "Intent"), doneNote, test: done?.test, assumptions: done?.assumptions, stat, verdict, round, decisions, calls, shots, shotsNote, buildsOn, draft: verdict.pr?.description.trim() ? verdict.pr : undefined, models: { worker: transcripts(repo, task).models(), reviewer: [...new Set(rounds(repo, task).flatMap((r) => r.models))] }, cost: taskCost(repo, task).total }));
 
   if (opts.dryRun) return { packet, title, note: `wrote the PR packet to ${packet}${titleNote}` };
   if (!origin) return { packet, title, note: `this repo has no origin remote, so nothing was pushed. The PR packet is at ${packet}${titleNote}` };

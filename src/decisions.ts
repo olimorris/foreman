@@ -9,7 +9,7 @@ import { sendToTask } from "./send.ts";
 import { baseRef } from "./base.ts";
 import { snapshot } from "./snapshot.ts";
 import { inFlight, loadTasks, type Task } from "./state.ts";
-import { settleQuestions } from "./questions.ts";
+import { openQuestions, settleQuestions } from "./questions.ts";
 
 const staticPrefix = (glob: string) => glob.split(/[*?[{]/)[0]!;
 
@@ -35,7 +35,9 @@ export function accept(repo: Repo, id: string, edits: Partial<Pick<Decision, "ti
   const current = findDecision(repo, id);
   if (current.status !== "proposed") throw new Error(`${id} is already ${current.status}`);
   const clean = Object.fromEntries(Object.entries(edits).filter(([, v]) => v !== undefined && !(Array.isArray(v) && !v.length)));
-  const d = updateDecision(repo, id, { ...clean, status: "accepted", resolvedAt: new Date().toISOString() });
+  // The user confirmed intake drafts and answered asked questions, so only the rest are Foreman's call, which they can still overrule from the PR.
+  const foremans = current.by !== "orchestrator" && !openQuestions(repo).some((q) => q.decision === id);
+  const d = updateDecision(repo, id, { ...clean, status: "accepted", resolvedAt: new Date().toISOString(), ...(foremans ? { decidedBy: "foreman" as const } : {}) });
   settleQuestions(repo, id, `accepted ${id}`);
   writeIndex(repo);
   const file = recordPath(repo, id);
@@ -61,7 +63,7 @@ export function reject(repo: Repo, id: string, reason: string, term: Terminal): 
     return broadcast(repo, proposer, term, () => `Your proposal ${id} (${d.title}) was rejected: ${reason}. Carry on without it.`, d);
   }
   // Every worker told about the acceptance may have built on it, so each one hears it's gone.
-  return broadcast(repo, recipients(loadTasks(repo), d), term, () => `The user overruled decision ${id} (${d.title}), which Foreman accepted while they were away: ${reason}. Undo any work that follows it.`, d);
+  return broadcast(repo, recipients(loadTasks(repo), d), term, () => `The user overruled decision ${id} (${d.title}), which Foreman accepted during the run: ${reason}. Undo any work that follows it.`, d);
 }
 
 function broadcast(repo: Repo, tasks: Task[], term: Terminal, message: (t: Task) => string, decision: Decision): Broadcast {

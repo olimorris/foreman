@@ -10,7 +10,7 @@ import { activeLimit, resetPhrase } from "./limits.ts";
 import type { Style } from "./style.ts";
 import { blockSummary, openBlocks, type PermissionBlock } from "./permissions.ts";
 import { baselineStatus } from "./baseline.ts";
-import { answerMs, loadQuestions, waitingLines } from "./questions.ts";
+import { loadQuestions, waitingLines } from "./questions.ts";
 import { seenPr, watcherArmed } from "./watch.ts";
 import { holdLine, holdOn, outlook } from "./outlook.ts";
 
@@ -87,7 +87,7 @@ export function statusText(repo: Repo, style: Style): string {
   const lines = [statusView(repo, style, watcherArmed(repo))];
   const tested = baselineStatus(repo);
   if (tested) lines.push(tested);
-  const asking = waitingLines(loadQuestions(repo), Date.now(), answerMs(repo));
+  const asking = waitingLines(loadQuestions(repo));
   if (asking.length) lines.push("", "Questions waiting on you", ...asking.map((l) => `  ${l}`));
   return lines.join("\n");
 }
