@@ -86,6 +86,14 @@ test("a blocked task shows one [Blocked] line without its note", () => {
   expect(lines.join("\n")).not.toContain("needs the API key");
 });
 
+test("a long task id keeps a space before the worker number", () => {
+  const long = { ...sample, tasks: [row(task("up-exit", "blocked", { worker: "W1" }), { title: "close tabs" }), row(task("up-tab-name", "blocked", { worker: "W2" }), { title: "name tabs" })], waiting: [] };
+  const lines = renderPane(long, 60);
+  expect(lines.find((l) => l.includes("close tabs"))).toMatch(/^ up-exit +W1 +close tabs/);
+  expect(lines.find((l) => l.includes("name tabs"))).toMatch(/^ up-tab-name +W2 +name tabs/);
+  for (const l of renderPane(long, 40)) expect(l.length).toBeLessThanOrEqual(40);
+});
+
 const crew: PaneInput = {
   ...sample,
   tasks: [row(task("T2", "running", { worker: "W1" }), { title: "filter notes by tag", activity: { what: "$ bun test", since: ago(3), idle: false } })],

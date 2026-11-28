@@ -73,13 +73,14 @@ export function renderPane(p: PaneInput, width: number, colour = false, height =
 
   // Runs started before workers were numbered have none to show, so the column only appears when it says something.
   const workers = p.tasks.some((t) => t.task.worker);
+  const idWidth = Math.max(4, ...p.tasks.map((t) => t.task.id.length + 1), ...p.waiting.map((w) => w.id.length + 1));
   const head = (t: PaneTask, right: string, rightTone: Tone = "dim") => line(t.task.id, t.task.worker ?? "", t.title, right, rightTone);
   const line = (id: string, worker: string, title: string, right: string, rightTone: Tone) => {
-    const label = `${id.padEnd(4)}${workers ? worker.padEnd(4) : ""}${title}`;
+    const label = `${id.padEnd(idWidth)}${workers ? worker.padEnd(4) : ""}${title}`;
     const l = fit(label, width - right.length - 3);
-    return ` ${c("bold", l.slice(0, 4))}${l.slice(4)}${" ".repeat(Math.max(2, width - 1 - l.length - right.length))}${c(rightTone, right)}`;
+    return ` ${c("bold", l.slice(0, idWidth))}${l.slice(idWidth)}${" ".repeat(Math.max(2, width - 1 - l.length - right.length))}${c(rightTone, right)}`;
   };
-  const indent = workers ? 9 : 5;
+  const indent = 1 + idWidth + (workers ? 4 : 0);
   const detail = (text: string, tone: Tone = "dim", right = "", rightTone: Tone = "dim") => {
     const t = fit(text, width - indent - (right ? right.length + 2 : 0));
     return `${" ".repeat(indent)}${c(tone, t)}${right ? " ".repeat(Math.max(2, width - indent - t.length - right.length)) + c(rightTone, right) : ""}`;
