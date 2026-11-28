@@ -1,3 +1,4 @@
+import { shared } from "./decisions.ts";
 import { appendEvent, logRun, type EventType, type Handover, type ReportType, type RunWhat } from "./events.ts";
 import type { Repo } from "./paths.ts";
 import { withTasks, type Task, type TaskStatus } from "./state.ts";
@@ -11,6 +12,7 @@ export type Event =
   | { type: "reported"; report: ReportType; note: string; handover?: Handover }
   | { type: "proposed"; decision: string; title: string }
   | { type: "messaged" }
+  | { type: "owned"; paths: string[] }
   | { type: "feedback" }
   | { type: "review-started" }
   | { type: "reviewed"; note: string }
@@ -72,6 +74,9 @@ export function next(task: Task, event: Event, now = new Date()): Partial<Task> 
     // A blocked worker that gets an answer is working again.
     case "messaged":
       return task.status === "blocked" || task.status === "needs-decision" ? { status: "running" } : {};
+    case "owned":
+      if (isFinished(task)) throw new Error(`${task.id} is ${task.status}, so it can't take more paths`);
+      return { owns: [...new Set([...task.owns, ...event.paths])] };
     case "feedback":
       return { status: "running", revisions: (task.revisions ?? 0) + 1 };
     case "review-started":
@@ -147,6 +152,15 @@ export function create(repo: Repo, task: Task): void {
   });
 }
 
+// Two running tasks never edit the same files, which is what lets their branches merge without conflicts.
+function unclaimed(tasks: Task[], task: Task, paths: string[]): void {
+  if (!paths.length) throw new Error("give at least one path");
+  for (const other of tasks.filter((t) => t.id !== task.id && holdsSlot(t))) {
+    const clash = other.owns.length ? shared(paths, other.owns) : paths;
+    if (clash.length) throw new Error(`${other.id} owns ${clash.join(", ")}, so ${task.id} can't have ${clash.length === 1 ? "it" : "them"} until ${other.id} finishes`);
+  }
+}
+
 // tasks.json is written first, so a watcher woken by the events.jsonl line reads the task as it now is.
 export function transition(repo: Repo, id: string, event: Event, now = new Date()): Task {
   let late = false;
@@ -154,6 +168,7 @@ export function transition(repo: Repo, id: string, event: Event, now = new Date(
     const task = tasks.find((t) => t.id === id);
     if (!task) throw new Error(`no task ${id}`);
     if (task.status === "torn-down" && event.type === "reported") return (late = true), task;
+    if (event.type === "owned") unclaimed(tasks, task, event.paths);
     return Object.assign(task, next(task, event, now));
   });
   if (late && event.type === "reported") {

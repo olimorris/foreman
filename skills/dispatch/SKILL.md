@@ -39,6 +39,7 @@ Add `## Screens` only for UI changes. The reviewer compares before and after scr
 - List the smallest set of paths or globs the task must change, such as `src/settings/**` or `docs/settings.md`.
 - No two running tasks may own the same path. Shared contracts (types, interfaces) get their own task, which lands first.
 - A path ending in `/` means everything under it.
+- If a running task turns out to need another file, give it that file with `own`. Never edit `.foreman/tasks.json` by hand.
 
 ## 3. Spawn
 

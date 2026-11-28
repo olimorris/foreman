@@ -324,6 +324,7 @@ describe("the task lifecycle", () => {
     ["a closed tab keeps the status and adds the note", { status: "done" }, { type: "worker-closed" }, { workerClosed: true }],
     ["a message gets a blocked worker going", { status: "blocked" }, { type: "messaged" }, { status: "running" }],
     ["a message to a working worker changes nothing", { status: "done" }, { type: "messaged" }, {}],
+    ["more paths are added once each", { owns: ["src/"] }, { type: "owned", paths: ["docs/", "src/"] }, { owns: ["src/", "docs/"] }],
     ["feedback sends the worker back to work and counts a revision", { status: "done", revisions: 1 }, { type: "feedback" }, { status: "running", revisions: 2 }],
     ["a PR opens", { status: "done" }, { type: "pr-opened", pr: 7 }, { status: "pr-open", pr: 7 }],
     ["a merge is timed", { status: "pr-open" }, { type: "merged" }, { status: "merged", mergedAt: NOW.toISOString() }],

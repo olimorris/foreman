@@ -67,7 +67,7 @@ const LONG = [
 test("the orchestrator gets every command it runs as a tool, and a worker gets none of them", async () => {
   const repo = crew();
   expect(await server(repo).list()).toEqual([
-    "plan", "next", "spawn", "send", "review", "feedback", "deliver", "sync", "teardown", "pause", "resume", "restart", "tidy", "unblock",
+    "plan", "next", "spawn", "send", "own", "review", "feedback", "deliver", "sync", "teardown", "pause", "resume", "restart", "tidy", "unblock",
     "workers", "automerge", "set_budget", "decisions", "accept", "reject", "propose", "adr", "ask", "answer", "note", "notes", "shots",
   ]);
   expect(await server(repo, "worker").list()).toEqual([]);
@@ -137,6 +137,30 @@ test("send refuses a task whose worker has closed", async () => {
   expect(await call("send", { task: "T1", message: "Carry on.", call: "Skip it" })).toEqual({ text: "T1's worker has closed, so it can't read messages. Resume it first", isError: true });
   expect(term.sent).toEqual([]);
   expect(callsFor(repo, "T1")).toEqual([]);
+});
+
+test("own adds paths to a running task and tells its worker", async () => {
+  const repo = crew({ T1: "blocked" });
+  const { ok, received } = server(repo);
+  expect(await ok("own", { task: "T1", paths: "docs/tags.md README.md" })).toBe("T1 now owns docs/tags.md README.md, and its worker has been told");
+  expect(findTask(repo, "T1")).toMatchObject({ owns: ["src/", "docs/tags.md", "README.md"], status: "running" });
+  expect(received().join("\n")).toContain("You now own `docs/tags.md`, `README.md` as well");
+});
+
+test("own refuses a path another unfinished task owns, naming that task", async () => {
+  const repo = crew({ T1: "running", T2: "pr-open" });
+  const { call, term } = server(repo);
+  expect(await call("own", { task: "T1", paths: "docs/ src/tags.ts" })).toEqual({ text: "T2 owns src/tags.ts, so T1 can't have it until T2 finishes", isError: true });
+  expect(findTask(repo, "T1").owns).toEqual(["src/"]);
+  expect(term.sent).toEqual([]);
+});
+
+test("own ignores a finished task's paths, and refuses to give a finished task more", async () => {
+  const repo = crew({ T1: "running", T2: "merged", T3: "torn-down" });
+  const { ok, call } = server(repo);
+  expect(await ok("own", { task: "T1", paths: "src/tags.ts" })).toContain("T1 now owns src/tags.ts");
+  expect(await call("own", { task: "T2", paths: "docs/" })).toEqual({ text: "T2 is merged, so it can't take more paths", isError: true });
+  expect((await call("own", { task: "T3", paths: "docs/" })).isError).toBe(true);
 });
 
 test("ask and answer record the question and the user's answer", async () => {

@@ -52,6 +52,8 @@ The user talks to the orchestrator in its tab for anything about the plan or a t
 
 Contract tasks go first. They're small tasks that set up a type, API or schema that other tasks share.
 
+When a worker needs a file outside its owned paths, the orchestrator gives it that file with the `own` tool. The worker can edit it straight away. `own` refuses a file another unfinished task owns and names that task, so two tasks still never edit the same files.
+
 ## Decisions
 
 A decision is a rule that affects more than one task, like the shape of an API. Decisions are named D-1, D-2 and so on.
@@ -82,7 +84,7 @@ The `foreman` CLI is for people. The orchestrator and workers call tools on Fore
 
 - Foreman starts the server only in the sessions it starts. It never runs in the user's own sessions or the reviewer.
 - A worker gets `report`, `propose`, `note` and `tidy`. It can't run `foreman` commands.
-- The orchestrator gets the rest, like `plan`, `spawn`, `deliver` and `status`. It can't run `foreman` commands either, so when the user asks for the status pane back, it tells them to run `foreman pane`.
+- The orchestrator gets the rest, like `plan`, `spawn`, `own`, `deliver` and `status`. It can't run `foreman` commands either, so when the user asks for the status pane back, it tells them to run `foreman pane`.
 - `foreman status` and the `status` tool share one implementation, so they agree. The same goes for `timeline`, `summary`, `cost` and `budget`.
 
 ### MCP tasks
