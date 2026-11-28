@@ -1,6 +1,6 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { loadConfig, neverRules, telegramPlugins, withoutTelegram } from "./config.ts";
+import { alwaysRules, loadConfig, neverRules, telegramPlugins, withoutTelegram } from "./config.ts";
 import { indexPath, writeIndex } from "./decisions.ts";
 import { lastDone } from "./events.ts";
 import { must, run, type Result, type RunOptions } from "./exec.ts";
@@ -92,7 +92,8 @@ export async function runReview(repo: Repo, id: string, deps: ReviewDeps = {}): 
     writeFileSync(diff, must(["git", "-C", task.worktree, "diff", `${base}...HEAD`]));
     const stat = must(["git", "-C", task.worktree, "diff", "--shortstat", `${base}...HEAD`]).trim();
     const dirty = must(["git", "-C", task.worktree, "status", "--porcelain"]).trim();
-    const prompt = reviewPrompt({ task, against: against(task), round, diff, stat, dirty, shots, index: writeIndex(repo, task.base), previous: previousVerdict(repo, task, round), done: lastDone(repo, id), brief: join(taskDir(repo, id), "brief.md"), never: neverRules(loadConfig(repo)), automerge: loadPlan(repo)?.automerge === true, skills: loadSkills(repo) });
+    const config = loadConfig(repo);
+    const prompt = reviewPrompt({ task, against: against(task), round, diff, stat, dirty, shots, index: writeIndex(repo, task.base), previous: previousVerdict(repo, task, round), done: lastDone(repo, id), brief: join(taskDir(repo, id), "brief.md"), never: neverRules(config), always: alwaysRules(config), automerge: loadPlan(repo)?.automerge === true, skills: loadSkills(repo) });
     writeFileSync(files.prompt, prompt);
 
     let r = reviewer(reviewerCommand(repo, id, left.usd, model), { cwd: task.worktree, stdin: prompt, env: { FOREMAN_ROLE: "reviewer" } });
@@ -240,7 +241,7 @@ const handover = (id: string, done?: { test?: string[]; assumptions?: string[] }
 
 type PromptInput = {
   done?: { test?: string[]; assumptions?: string[] };
-  task: Task; against: string; round: number; diff: string; stat: string; dirty: string; index: string; brief: string; previous?: string; never: string[]; automerge?: boolean; skills: Skill[];
+  task: Task; against: string; round: number; diff: string; stat: string; dirty: string; index: string; brief: string; previous?: string; never: string[]; always: string[]; automerge?: boolean; skills: Skill[];
   shots: Capture & { before?: string; after?: string; note?: string };
 };
 
@@ -264,6 +265,7 @@ function reviewPrompt(p: PromptInput): string {
     `- Owned paths: ${p.task.owns.join(", ")}`,
     ...(p.never.length ? ["- This repo's never list. A change that breaks one of these is an issue:", ...p.never.map((r) => `  - ${r}`)] : []),
     ...(p.never.length && p.automerge ? ["- Automerge is on, so approving means Foreman merges this PR once its checks pass. A never rule about merging that this PR falls under is an issue."] : []),
+    ...(p.always.length ? ["- This repo's always list. A change that goes against one of these is an issue, unless a never rule forbids it:", ...p.always.map((r) => `  - ${r}`)] : []),
     ...skillsSection(p.skills),
     "",
     "Return the verdict.",

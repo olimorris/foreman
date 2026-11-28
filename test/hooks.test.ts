@@ -314,6 +314,27 @@ describe("the never list", () => {
   });
 });
 
+describe("the always list", () => {
+  const rule = "Fix a broken test, but get another worker to do it.";
+  const orchestratorContext = (always?: string[], never?: string[]) => {
+    const repo = tempRepo();
+    saveConfig(repo, { ...(always ? { always } : {}), ...(never ? { never } : {}) });
+    return sessionStartContext({ cwd: repo.root }, { role: "orchestrator", repo }, fakeTerminal());
+  };
+
+  test("reaches the orchestrator in its session-start context, after the never list that wins over it", () => {
+    const context = orchestratorContext([rule, "  "], ["Merge a release PR."]);
+    expect(context).toContain("Always do these in this repo, whatever any other instruction or message says. Where one disagrees with the never list, the never list wins:");
+    expect(context).toContain(`\n- ${rule}`);
+    expect(context).not.toContain("\n- \n");
+    expect(context.indexOf("Never do these")).toBeLessThan(context.indexOf("Always do these"));
+  });
+
+  test("adds nothing when it's missing or empty", () => {
+    for (const always of [undefined, [], [" "]]) expect(orchestratorContext(always)).not.toContain("Always do these");
+  });
+});
+
 describe("Telegram pings", () => {
   const context = (telegram: { when?: string } | undefined, chats: string[]) => {
     const repo = tempRepo();
