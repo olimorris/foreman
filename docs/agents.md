@@ -67,7 +67,7 @@ A decision is a rule that affects more than one task, like the shape of an API. 
 
 - When a worker reports done, a separate reviewer session checks the change against the user's intent. For a change to the app's screens, it takes before and after screenshots.
 - If the reviewer finds problems, the same worker gets the issues, fixes them and reports done again. After two rounds of changes, the orchestrator stops and asks the user whether to send a third round, take over the task or merge it as is. Each round's screenshots are in `.foreman/tasks/<task>/review/round-<n>/`.
-- Approved work becomes a PR. Its description has the user's intent, what changed, the decisions it touched, before and after screenshots, the reviewer's verdict and risk, and an AI Usage section with the task's cost. A PR built on another task's branch says which PR to merge first. When the user has a `pull-request` skill, the PR's title and opening follow it, as below.
+- Approved work becomes a PR. Its description has the user's intent, what changed, the decisions it touched, before and after screenshots, the reviewer's verdict and risk, and an AI Usage section that says "AI made this PR." and gives the task's cost. It never says who merges. A PR built on another task's branch says which PR to merge first. When the user has a `pull-request` skill, the PR's title and opening follow it, as below.
 
 ## Steering and stopping
 

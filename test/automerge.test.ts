@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { allowNoChecks, automerge, automergeOn, checksOf, foremanMerges, maxRisk, mergeMethod, protectedHits, type Check, type Risk } from "../src/automerge.ts";
+import { allowNoChecks, automerge, automergeOn, checksOf, maxRisk, mergeMethod, protectedHits, type Check, type Risk } from "../src/automerge.ts";
 import { protectedLines } from "../src/brief.ts";
 import { saveConfig } from "../src/config.ts";
 import { UsageError } from "../src/help.ts";
@@ -267,13 +267,6 @@ describe("protected paths", () => {
     expect(protectedHits(["migrations/**"], ["src/a.ts"])).toBeUndefined();
     expect(protectedHits(["migrations/**", "*.lock"], ["migrations/1.sql", "bun.lock", "src/a.ts"])).toEqual(["migrations/1.sql", "bun.lock"]);
     expect(protectedHits(["migrations/**"], undefined)).toEqual([]);
-  });
-
-  test("Foreman merges only with automerge on, at or below maxRisk and with nothing protected", () => {
-    expect(foremanMerges(true, "low", "low", undefined)).toBe(true);
-    expect(foremanMerges(false, "low", "low", undefined)).toBe(false);
-    expect(foremanMerges(true, "medium", "low", undefined)).toBe(false);
-    expect(foremanMerges(true, "low", "low", ["migrations/1.sql"])).toBe(false);
   });
 
   test("every brief lists them, saying the PR then stays with the user", () => {
