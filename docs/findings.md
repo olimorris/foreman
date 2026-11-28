@@ -21,6 +21,8 @@ How Claude Code, Rex, git and gh behave, as checked against Claude Code 2.1.331 
 - `rex block inspect BLOCK --json` works without `-s` and returns the block's session as a top-level `session_id`. `rex whoami --json` names no session outside a block, so it can't find one. Foreman uses the inspect call to find its session from `REX_BLOCK` when `REX_SESSION` is empty.
 - `rex window new` uses the login shell's environment, not the caller's.
 - Rex finds a block or window id only within the session given with `-s`, so every task records its session alongside its tab.
+- Rex labels a pane "Exited" when the pane's own program ends and the pane was opened with `--keep-open`. A program started from a shell prompt never leaves that label, because the shell is still the pane's program, so an "Exited" orchestrator pane means `foreman up` or `claude` was the pane's own command.
+- Rex's Program Resume brings Claude Code back through a shell, so quitting a resumed `claude` returns to the shell. Rex never saves a `claude` whose parent isn't a shell, such as the one `foreman up` runs under Bun.
 
 ## Folder trust
 
@@ -48,6 +50,8 @@ How Claude Code, Rex, git and gh behave, as checked against Claude Code 2.1.331 
 - Claude Code restarts `caffeinate -i -t 300` under the worker every 5 minutes, so new processes whose parent is the worker's claude process don't count as work.
 - On macOS a process whose parent exits moves to launchd, pid 1. Rex tabs run under `rex server`, so a worker's claude process always has a live parent.
 - A hung `timeout 900 swift test -j 3` showed as `timeout`, `swift-test` and `swiftpm-testing-helper`, all at 0% CPU.
+- Outside Rex, `bun` running the orchestrator's full command with inherited stdio and SIGINT ignored exits as soon as claude does, under zsh and fish, also after a resumed conversation prints "Resume this session with". No process is left behind and the shell gets the terminal back blocking, canonical and echoing. Nothing `foreman up` imports keeps Bun's event loop open.
+- `await Bun.spawn(...).exited` gives 128 plus the signal number for a child killed by a signal, such as 130 for SIGINT.
 
 ## Base branch
 
