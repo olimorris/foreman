@@ -183,7 +183,7 @@ On a Claude subscription, the budget tracks work at list prices rather than your
 
 Workers run in Claude Code's auto mode. A permission refusal or prompt can still interrupt a run. The reviewer and orchestrator can also be blocked.
 
-The orchestrator names the session, the blocked call and the permission rule to add. Use `/permissions` in that session's tab, or tell the orchestrator to skip the step. `foreman status` and the status pane show open blocks under "Needs you". A worker waiting at a permission prompt is not treated as hung.
+The orchestrator names the session, the blocked call and the permission rule to add. Use `/permissions` in that session's tab, or tell the orchestrator to skip the step. `foreman status` and the status pane show open blocks under "Needs you". In the pane, a blocked worker shows as one `[Blocked]` line, and the orchestrator keeps the detail. A worker waiting at a permission prompt is not treated as hung.
 
 Allowing `Bash(gh pr merge *)` cannot override Foreman's block on a worker's `gh pr merge 41` call. Use automerge or merge the PR yourself.
 
