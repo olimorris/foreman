@@ -149,7 +149,7 @@ Settings live in `.foreman/config.json` in the user's repo. The file is plain JS
 - `protect` (array of globs): files whose PRs automerge always leaves to the user, like `"migrations/**"`. Workers can still edit them.
 - `telegram` (object): turns on pings through Claude Code's Telegram plugin, like `{ "when": "only when a question has waited 10 minutes, or the run is finished" }`. `when` is free text in the user's own words, and the orchestrator gets it in its session-start context. Without `when`, the orchestrator pings when a question needs the user's answer or the run is finished. Without `telegram`, nothing changes. See "Telegram" below for setting up the plugin.
 - `prices` (object): prices for models Foreman doesn't know, so it can work out their cost. Maps a model id to dollars per million tokens: `{ "my-model": { "input": 3, "output": 15, "cacheRead": 0.3 } }`. Foreman already knows claude-fable-5-2, claude-opus-5-5, claude-sonnet-5-5 and claude-haiku-5-5.
-- `context` (string): the path to the repo's glossary of domain terms, which every brief points workers at. Foreman finds `CONTEXT.md` or `GLOSSARY.md`, at the repo root or in `docs/`, on its own.
+- `context` (string): the path to the repo's glossary of domain terms, which every brief points workers at. Foreman finds `CONTEXT.md` or `docs/CONTEXT.md` on its own.
 - `adr` (object): how the repo writes its architecture decision records. The orchestrator fills it in from the repo's ADR folder, or sets up a new one. Don't write it by hand.
 
 ### Screenshots
