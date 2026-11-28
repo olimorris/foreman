@@ -41,7 +41,7 @@ A single Claude Code session won't chomp through that backlog. Five Claude Code 
 
 ### Foreman stays inside your rules
 
-- :policeman: Checks each change against your `never` list.
+- :policeman: Checks each change against your `never` and `always` lists.
 - :lock: Blocks edit tools outside each task's owned paths.
 - :robot: Keeps planning with the orchestrator and coding with workers.
 - :books: Gives workers your ADRs and accepted decisions.
@@ -83,7 +83,7 @@ Foreman keeps its state in `.foreman/`, outside git, so it can pick up after a r
 
 - The orchestrator never writes code. Its Bash writes are not checked
 - Workers stay within their brief and owned paths. Bash checks cannot catch every file a program writes, or pushes and merges hidden in scripts
-- Agents follow your `never` list and ADRs. The reviewer's verdict and risk rating depend on the model's judgment
+- Agents follow your `never` and `always` lists and ADRs. The reviewer's verdict and risk rating depend on the model's judgment
 - Raising budgets, discarding work and permission to merge still need your say-so
 
 ## :package: Install
@@ -299,6 +299,7 @@ All settings in your repo's `.foreman/config.json` are optional. The values belo
   "screenshots": { "adapter": "web", "start": "npm run dev -- --port {port}", "url": "http://localhost:{port}" },
   "prScreenshots": "local",
   "never": ["Merge a release PR. I cut every release."],
+  "always": ["Fix a broken test, but get another worker to do it."],
   "automerge": { "allowNoChecks": false, "maxRisk": "low" },
   "protect": ["migrations/**", ".github/**"],
   "telegram": { "when": "only when a question needs my answer, or the run is finished" }
@@ -319,6 +320,7 @@ All settings in your repo's `.foreman/config.json` are optional. The values belo
 | `screenshots` | How to run your app for before and after screenshots |
 | `prScreenshots` | `"local"` lists screenshot paths in the PR. `"branch"` pushes them to a `foreman-screenshots` branch so they show on GitHub |
 | `never` | Things Foreman must never do in this repo, one plain sentence each. The orchestrator sees the list when it starts, every brief lists it and the reviewer treats a change that breaks one as an issue |
+| `always` | Things Foreman always does in this repo, one plain sentence each. They reach the orchestrator, every brief and the reviewer the same way as `never`. Where the two disagree, `never` wins |
 | `automerge.allowNoChecks` | `true` lets automerge merge an approved PR that has no checks, for repos with no CI. Off by default, so such a PR stays with you |
 | `automerge.maxRisk` | Highest reviewer risk rating automerge accepts: `"low"`, `"medium"` or `"high"`. Defaults to `"low"`. Unknown values count as `"low"` |
 | `protect` | File globs excluded from automerge, such as `migrations/**`. No default. Workers can edit them, but you merge those PRs |

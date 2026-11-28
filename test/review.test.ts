@@ -113,6 +113,30 @@ describe("sendFeedback", () => {
   });
 });
 
+describe("the always list", () => {
+  const approve = JSON.stringify({ structured_output: { ...changes, verdict: "approve", issues: [] } });
+
+  async function promptWith(always?: string[]) {
+    const repo = tempRepo();
+    withTasks(repo, (ts) => ts.push({ id: "T1", status: "done", branch: "main", base: "main", worktree: repo.root, owns: ["src/"], socket: "/nonexistent.sock", createdAt: "" }));
+    mkdirSync(join(repo.foreman, "tasks", "T1"), { recursive: true });
+    writeFileSync(join(repo.foreman, "tasks", "T1", "brief.md"), "## Intent\n\nx\n");
+    saveConfig(repo, { budget: {}, ...(always ? { always } : {}) });
+    expect(await runReview(repo, "T1", { reviewer: () => ({ code: 0, stdout: approve, stderr: "" }), say: () => {} })).toStartWith("approve");
+    return readFileSync(roundFiles(roundDir(repo, "T1", 1)).prompt, "utf8");
+  }
+
+  test("goes in the reviewer's prompt, with blank entries dropped", async () => {
+    const prompt = await promptWith(["Fix a broken test, but get another worker to do it.", " "]);
+    expect(prompt).toContain("- This repo's always list. A change that goes against one of these is an issue, unless a never rule forbids it:\n  - Fix a broken test, but get another worker to do it.\n");
+  });
+
+  test("adds nothing to the prompt when it's missing or empty", async () => {
+    expect(await promptWith()).not.toContain("always list");
+    expect(await promptWith([" "])).not.toContain("always list");
+  });
+});
+
 describe("the never list", () => {
   const approve = JSON.stringify({ structured_output: { ...changes, verdict: "approve", issues: [] } });
 
