@@ -21,6 +21,8 @@ export type Terminal = {
   currentPane?(): string | undefined;
   /** Opens a pane beside another in the same tab, or beside the session's first pane when none is given. Optional: without it, Foreman opens a tab instead. */
   openBeside?(session: string, anchor: string | undefined, label: string, cwd: string, cmd: string[]): Tab;
+  /** Renames the tab Foreman was run from. Optional: without it, `foreman up` leaves the tab's name alone. */
+  nameTab?(label: string): void;
   newSession(name: string, cwd: string, cmd: string[]): string;
   findSession(name: string): string | undefined;
   alive(tab: Tab): boolean;
@@ -32,4 +34,16 @@ export function requireSession(term: Terminal, command: string): string {
   const session = term.currentSession();
   if (!session) throw new Error(`run foreman ${command} from inside ${term.name}`);
   return session;
+}
+
+export const ORCHESTRATOR_TAB = "Foreman";
+
+// A tab that keeps its old name is cosmetic, so it never stops foreman up.
+export function tryNameTab(term: Terminal, label = ORCHESTRATOR_TAB, log: (line: string) => void = console.log): void {
+  if (!term.nameTab) return;
+  try {
+    term.nameTab(label);
+  } catch (e) {
+    log(`Couldn't name this ${term.name} tab "${label}": ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
+  }
 }

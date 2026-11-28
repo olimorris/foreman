@@ -35,6 +35,9 @@ export const rex: Terminal = {
     const out = JSON.parse(must(["sh", script, "split", session, anchor ?? "", label, cwd, "--", ...cmd]));
     return { session, window: out.window_id, pane: out.block_id ?? out.block_ids?.[0] };
   },
+  nameTab(label) {
+    must(["sh", script, "name-tab", label]);
+  },
   newSession(name, cwd, cmd) {
     return JSON.parse(must(["sh", script, "new-session", name, cwd, "--", ...cmd])).session_id;
   },

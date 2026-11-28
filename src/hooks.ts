@@ -434,6 +434,7 @@ export function sessionStartContext(input: HookInput, ctx: LockContext, term: Te
     ...(lines.length ? lines : ["- no tasks in flight"]),
     `Watch task: ${armed ? "running" : "not running"}.`,
     ...(tasks.length && !armed ? ["Run the recover skill, then call the watch tool."] : []),
+    "Don't rename the terminal session, tab or window you run in, even if another hook tells you to name your session. Foreman names your tab itself, and the session is the user's.",
     ...neverSection(neverRules(config)),
     ...telegramSection(telegramWhen(config), telegram),
   ].join("\n");
