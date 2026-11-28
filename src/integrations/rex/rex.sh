@@ -21,6 +21,11 @@ case "$cmd" in
     rex block call -s "$1" -b "$2" process 2>/dev/null | jq -e '.child != null' >/dev/null ;;
   send) # SESSION BLOCK TEXT
     rex send -s "$1" -b "$2" "$3" && rex send-key -s "$1" -b "$2" enter ;;
+  name-tab) # LABEL, for the window that holds REX_BLOCK
+    where="$(rex whoami --json | jq -r '[.session_id // "", .window_id // ""] | join(" ")')"
+    session="${where% *}" window="${where#* }"
+    [ -n "$window" ] || { echo "rex whoami found no window for this block" >&2; exit 1; }
+    exec rex window rename -s "$session" "$window" "$1" ;;
   close) # SESSION WINDOW
     exec rex window close -s "$1" "$2" ;;
   *) echo "rex.sh: unknown command $cmd" >&2; exit 2 ;;

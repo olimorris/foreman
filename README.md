@@ -138,7 +138,7 @@ In your repo, start Foreman with:
 foreman up
 ```
 
-The orchestrator starts in the pane you ran `foreman up` from, the same as running `claude` there. The status pane opens beside it, and worker tabs open in the same session. Outside a terminal Foreman supports, `foreman up` opens a new session named `foreman-<repo>` for the orchestrator instead.
+The orchestrator starts in the pane you ran `foreman up` from, the same as running `claude` there. The status pane opens beside it, and worker tabs open in the same session. In Rex, Foreman renames that tab to "Foreman" and leaves your session's name alone. Outside a terminal Foreman supports, `foreman up` opens a new session named `foreman-<repo>` for the orchestrator instead.
 
 The orchestrator resumes its last conversation in this repo. Use `foreman up --new` to start a new one. While an orchestrator is running for the repo, a second `foreman up` refuses to start another.
 

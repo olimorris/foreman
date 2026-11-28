@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { areaLock, hookWho, mergeOrPush, recordHookBlock, sessionStartContext, stopHook, type HookInput, type LockContext } from "./hooks.ts";
 import { ensureForeman, findRepo, pluginRoot, socketPath, type Repo } from "./paths.ts";
 import { terminal } from "./integrations/index.ts";
-import { requireSession, type Terminal } from "./terminal.ts";
+import { requireSession, tryNameTab, type Terminal } from "./terminal.ts";
 import { budgetOverview } from "./overview.ts";
 import { findTask, loadTasks } from "./state.ts";
 import { handoffCommand, lastOrchestratorSession, orchestratorCommand, orchestratorModel, orchestratorPlugins, whereToStart } from "./up.ts";
@@ -93,6 +93,7 @@ async function main(argv: string[]): Promise<number> {
       const cmd = orchestratorCommand([...orchestratorPlugins(repo), ...mcpArgs("orchestrator")], socketPath(repo, "orchestrator"), model, undefined, last);
       const conversation = last ? "carrying on its last conversation" : "in a new conversation";
       if ("here" in start) {
+        tryNameTab(term);
         tryOpenPane(repo, term, start.here, start.pane);
         console.log(`Starting the orchestrator here${onModel({ model })}, ${conversation}`);
         if (handoff) return writeFileSync(handoff, handoffCommand(cmd, repo.root)), 0;

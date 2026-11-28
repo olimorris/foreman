@@ -39,7 +39,8 @@ How Claude Code, Rex, git and gh behave, as checked against Claude Code 2.1.331 
 - Auto mode refuses every Edit and Write inside the directory of a loaded `--plugin-dir` plugin, with "the classifier gave no verdict". Scratch repos for testing Foreman must live outside the plugin folder.
 - A new repo root shows the trust prompt too, and a message typed into it answers "No" and exits. `foreman up` pre-trusts the repo root.
 - Any `claude` started with `REX_SESSION` set follows the user's hook and renames that Rex session. Workers start without `REX_SESSION` and `REX_BLOCK`.
-- `foreman up` runs the orchestrator in the user's own pane, so it keeps `REX_SESSION` and `REX_BLOCK`. Its MCP server needs them to open worker tabs in that session, and a user hook that names Rex sessions renames the user's session, the same as any `claude` they start there.
+- `foreman up` runs the orchestrator in the user's own pane, so it keeps `REX_SESSION` and `REX_BLOCK`. Its MCP server needs them to open worker tabs in that session. A user hook that names Rex sessions would rename the user's session, so the orchestrator's instructions and session-start context tell it to ignore that hook, and `foreman up` names the orchestrator's tab "Foreman" instead.
+- `rex whoami --json` gives `session_id`, `window_id` and `block_id` for the block in `REX_BLOCK`. Without `REX_BLOCK` it gives none of them. `rex window rename -s SESSION WINDOW LABEL` renames that tab and leaves the session's name alone.
 
 ## Processes
 
