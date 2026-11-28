@@ -89,12 +89,9 @@ export function renderPane(p: PaneInput, width: number, colour = false, height =
     ...(own.length ? [twoSides(" The orchestrator", permissionLabel(own), "red"), ...own.flatMap((b) => blockParts(b).map((l) => detail(l, "red")))] : []),
     ...active.filter(needsYou).flatMap((t) => {
       const held = blocksOf(t);
-      const label = t.closed ? "worker closed" : held.length && t.task.status === "running" ? permissionLabel(held) : statusLabel(t.task);
-      return [
-        head(t, label, "red"),
-        ...(t.note && !t.closed ? [detail(t.note, "red")] : []),
-        ...held.flatMap((b) => blockParts(b).map((l) => detail(l, "red"))),
-      ];
+      const blocked = !t.closed && (held.length > 0 || t.task.status === "blocked");
+      if (blocked) return [head(t, "[Blocked]", "red")];
+      return [head(t, t.closed ? "worker closed" : statusLabel(t.task), "red"), ...(t.note && !t.closed ? [detail(t.note, "red")] : [])];
     }),
     ...p.decisions.map((d) => {
       const right = `decision from ${d.by}`;
