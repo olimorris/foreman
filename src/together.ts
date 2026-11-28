@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { loadConfig } from "./config.ts";
 import { run } from "./exec.ts";
@@ -6,8 +6,7 @@ import type { Repo } from "./paths.ts";
 import { baseRef } from "./base.ts";
 import type { Task } from "./state.ts";
 import { writeJson } from "./store.ts";
-import { pidAlive } from "./procs.ts";
-import { readPid } from "./watch.ts";
+import { take } from "./lock.ts";
 import { andList } from "./text.ts";
 import { runTests, TEST_MINUTES } from "./testrun.ts";
 
@@ -73,49 +72,18 @@ const runShared: Runner = async (cmd, cwd, minutes, signal) => {
 
 export type TogetherOptions = { runner?: Runner; fetch?: boolean; signal?: AbortSignal };
 
-const lockFile = (repo: Repo) => join(togetherDir(repo), "pid");
-const rerunFile = (repo: Repo) => join(togetherDir(repo), "rerun");
-
-// Two calls landing together would share one worktree, and the second would remove it mid-test, so only the exclusive create wins.
-function lock(repo: Repo): number | undefined {
-  mkdirSync(togetherDir(repo), { recursive: true });
-  for (let tries = 0; tries < 2; tries++) {
-    try {
-      writeFileSync(lockFile(repo), String(process.pid), { flag: "wx" });
-      return undefined;
-    } catch {
-      const other = readPid(lockFile(repo));
-      if (other && pidAlive(other)) return other;
-      rmSync(lockFile(repo), { force: true });
-    }
-  }
-  return readPid(lockFile(repo)) ?? -1;
-}
-
-export function togetherBusy(repo: Repo): string | undefined {
-  const other = readPid(lockFile(repo));
-  if (!other || !pidAlive(other)) return undefined;
-  writeFileSync(rerunFile(repo), "");
-  return `together: already running (pid ${other}), so it checks again with the latest PRs when it finishes`;
-}
-
 // A PR delivered while a check runs would otherwise never be checked, so the skipped call leaves a note and the running one goes again.
 export async function together(repo: Repo, base: string, prs: () => Task[], opts: TogetherOptions = {}): Promise<{ line: string; result?: Together }> {
   if (prs().length < 2) return check(repo, base, prs(), opts);
-  const other = lock(repo);
-  if (other !== undefined) {
-    writeFileSync(rerunFile(repo), "");
-    return { line: `together: already running (pid ${other}), so it checks again with the latest PRs when it finishes` };
-  }
+  const lock = take(repo, "together");
+  if (typeof lock === "string") return { line: lock };
   try {
     let outcome: { line: string; result?: Together };
-    do {
-      rmSync(rerunFile(repo), { force: true });
-      outcome = await check(repo, base, prs(), opts);
-    } while (existsSync(rerunFile(repo)) && !opts.signal?.aborted);
+    do outcome = await check(repo, base, prs(), opts);
+    while (lock.takeRerun() && !opts.signal?.aborted);
     return outcome;
   } finally {
-    rmSync(lockFile(repo), { force: true });
+    lock.release();
   }
 }
 

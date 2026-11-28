@@ -8,7 +8,7 @@ import { baseRef } from "./base.ts";
 import type { Terminal } from "./terminal.ts";
 import { writeJson } from "./store.ts";
 import { pidAlive } from "./procs.ts";
-import { readPid } from "./watch.ts";
+import { lockPid, take } from "./lock.ts";
 import { killGroup, runTests, TEST_MINUTES } from "./testrun.ts";
 
 export const BASELINE_RUNS = 2;
@@ -21,7 +21,6 @@ export type BaselineOptions = { base: string; command: string; minutes: number; 
 
 export const baselineDir = (repo: Repo) => join(repo.foreman, "baseline");
 const resultFile = (repo: Repo) => join(baselineDir(repo), "result.json");
-const pidFile = (repo: Repo) => join(baselineDir(repo), "pid");
 
 // The runners workers meet most often. Any other runner's failure is noted by exit code, with a pointer to its output.
 const RUNNERS: [RegExp, (name: string) => string][] = [
@@ -76,26 +75,19 @@ export function failureNotes(base: string, command: string, runs: TestRun[], dir
   ];
 }
 
-const SIGNALS = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 } as const;
-
 export async function baseline(repo: Repo, opts: BaselineOptions): Promise<{ result: BaselineResult; line: string }> {
   const dir = baselineDir(repo);
   mkdirSync(dir, { recursive: true });
-  const other = readPid(pidFile(repo));
-  if (other && pidAlive(other)) throw new Error(`a baseline run is already going (pid ${other})`);
-  // A result left from an earlier plan would make status say this run passed before it has finished.
-  for (const f of readdirSync(dir)) if (f === "result.json" || /^run-\d+\./.test(f)) rmSync(join(dir, f), { force: true });
-  writeFileSync(pidFile(repo), String(process.pid));
   const worktree = join(dir, "worktree");
   let group: number | undefined;
   const cleanUp = () => {
     if (group) killGroup(group);
     removeWorktree(repo, worktree);
-    rmSync(pidFile(repo), { force: true });
   };
-  // Closing the orchestrator or stopping its background task signals this process, and without this the hung test it started would run on for hours.
-  const onSignal = (signal: keyof typeof SIGNALS) => (cleanUp(), process.exit(SIGNALS[signal]));
-  for (const s of Object.keys(SIGNALS) as (keyof typeof SIGNALS)[]) process.on(s, onSignal);
+  const lock = take(repo, "baseline", cleanUp);
+  if (typeof lock === "string") throw new Error(lock);
+  // A result left from an earlier plan would make status say this run passed before it has finished.
+  for (const f of readdirSync(dir)) if (f === "result.json" || /^run-\d+\./.test(f)) rmSync(join(dir, f), { force: true });
   const stopped = () => {
     if (opts.signal?.aborted) throw new Error("baseline: stopped before it finished");
   };
@@ -138,7 +130,7 @@ export async function baseline(repo: Repo, opts: BaselineOptions): Promise<{ res
     writeJson(resultFile(repo), result);
   } finally {
     cleanUp();
-    for (const s of Object.keys(SIGNALS) as (keyof typeof SIGNALS)[]) process.off(s, onSignal);
+    lock.release();
   }
 
   return { result, line: baselineLine(result, [...told]) };
@@ -179,7 +171,7 @@ export function loadBaseline(repo: Repo): BaselineResult | undefined {
 }
 
 export function baselineStatus(repo: Repo): string | undefined {
-  const pid = readPid(pidFile(repo));
+  const pid = lockPid(repo, "baseline");
   if (pid) return pidAlive(pid) ? "baseline: running" : "baseline: stopped before it finished";
   const r = loadBaseline(repo);
   if (!r) return undefined;

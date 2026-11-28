@@ -114,6 +114,15 @@ describe("foreman baseline", () => {
     expect(loadNotes(repo)[0]!.text).toStartWith("On main, `kill -SEGV $$` was killed by SIGSEGV on every run");
   }, 15_000);
 
+  test("a second baseline called while one runs is turned away and leaves the first one's worktree alone", async () => {
+    const repo = tempRepo();
+    const first = baseline(repo, options("sleep 1", { runs: 1 }));
+    await expect(baseline(repo, options("true", { runs: 1 }))).rejects.toThrow(`baseline: already running (pid ${process.pid})`);
+    expect(existsSync(join(repo.foreman, "baseline", "worktree"))).toBe(true);
+    expect((await first).result.runs).toEqual([expect.objectContaining({ code: 0 })]);
+    expect(existsSync(join(repo.foreman, "baseline", "pid"))).toBe(false);
+  }, 15_000);
+
   const inBackground = (repo: Repo, command: string) =>
     Bun.spawn(["bun", "-e", `
       const { baseline } = await import(${JSON.stringify(join(import.meta.dir, "..", "src", "baseline.ts"))});
