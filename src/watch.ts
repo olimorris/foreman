@@ -10,14 +10,15 @@ import { sendToTask } from "./send.ts";
 import { baseRef } from "./base.ts";
 import { budgetOf, overBudget, planSpend, taskCost, taskLimit, usd, type Budget, type TaskCost } from "./cost.ts";
 import { transcripts } from "./transcripts.ts";
-import { loadConfig, protectedGlobs } from "./config.ts";
+import { loadConfig } from "./config.ts";
 import { loadPlan, readyTasks, maxWorkers, stackable } from "./plan.ts";
 import { pauseForLimit, restartWorker, resume, stopWorker } from "./stop.ts";
 import { clockAt, loadLimit, resetPhrase, resumeDue, saveLimit, type LimitHit, type UsageLimit } from "./limits.ts";
 import { taskDir } from "./paths.ts";
 import { inFlight, loadTasks, updateTask, type Task } from "./state.ts";
 import { tabOpen } from "./lifecycle.ts";
-import { allowNoChecks, automergeOn, changedFiles, checksOf, latestVerdict, maxRisk, mergeCall, mergePr, repoMergeMethod, type Check, type LatestVerdict, type Merge, type MergeMethod, type Risk } from "./automerge.ts";
+import { checksOf, mergePr, repoMergeMethod, type Check, type Merge, type MergeMethod } from "./automerge.ts";
+import { outlook, type Outlook } from "./outlook.ts";
 import { blockLine, syncBlocks, type PermissionBlock } from "./permissions.ts";
 import { busy, commandName, isWorker, pidAlive, processesIn, sample, tidy, unstoppableLine, type CpuSample, type Proc } from "./procs.ts";
 import { andList, clip } from "./text.ts";
@@ -38,12 +39,7 @@ export type Probes = {
   questions?(): Question[];
   processes?(task: Task): Proc[];
   limit?(task: Task): LimitHit | undefined;
-  automerge?(): boolean;
-  allowNoChecks?(): boolean;
-  maxRisk?(): Risk;
-  protect?(): string[];
-  changed?(base: string, head: string): string[] | undefined;
-  verdict?(task: Task): LatestVerdict | undefined;
+  outlook?(task: Task, pr: PrState): Outlook;
   blocks?(): PermissionBlock[];
   spend?(tasks: Task[]): Spend;
 };
@@ -116,27 +112,22 @@ export function scan(tasks: Task[], cursor: Cursor, probes: Probes, prs: Tracked
     next.prs![`${number}`] = now;
     const task = tasks.find((t) => t.id === key);
     // A head whose failing check or refused merge was already reported is skipped, or the orchestrator would hear about it every poll.
-    if (!task || !probes.automerge?.() || !now.sha || next.unmergeable![`${number}`] === now.sha) continue;
-    const max = probes.maxRisk?.() ?? "low";
-    const protect = probes.protect?.() ?? [];
-    const changed = protect.length && now.base ? probes.changed?.(now.base, now.sha) : undefined;
-    const call = mergeCall(task, now, probes.verdict?.(task), { allowNoChecks: probes.allowNoChecks?.() ?? false, maxRisk: max, protect, changed });
-    if (call === "merge") merge.push({ id: key, number, sha: now.sha });
-    else if (typeof call === "object" && "protected" in call) {
+    if (!task || !probes.outlook || !now.sha || next.unmergeable![`${number}`] === now.sha) continue;
+    const o = probes.outlook(task, now);
+    if (o.state === "merge") merge.push({ id: key, number, sha: now.sha });
+    else if (o.state === "failing") {
+      reasons.push(`check-failed ${key} #${number}: ${o.failing.join(", ")}`);
+      next.unmergeable![`${number}`] = now.sha;
+    } else if (o.state === "user" && "protected" in o.hold) {
       // Once per PR, so every poll doesn't repeat it, and a push that drops the protected files still merges.
-      const files = call.protected.length ? call.protected.join(", ") : "couldn't list its changed files, so it waits";
+      const files = o.hold.protected.length ? o.hold.protected.join(", ") : "couldn't list its changed files, so it waits";
       if (!next.protected!.includes(number)) reasons.push(`protected ${key} #${number}: ${files}`), next.protected!.push(number);
-    }
-    else if (typeof call === "object" && "tooRisky" in call) {
+    } else if (o.state === "user" && "tooRisky" in o.hold) {
       // Once per PR, like no-checks, so a push or a new round at the same risk doesn't repeat it.
-      if (!next.tooRisky!.includes(number)) reasons.push(`too-risky ${key} #${number}: ${call.tooRisky}, above maxRisk ${max}`), next.tooRisky!.push(number);
-    }
-    else if (call === "no-checks") {
+      if (!next.tooRisky!.includes(number)) reasons.push(`too-risky ${key} #${number}: ${o.hold.tooRisky}, above maxRisk ${o.hold.max}`), next.tooRisky!.push(number);
+    } else if (o.state === "user") {
       // Not remembered by head, so a push to a repo with no CI doesn't tell the user again, and checks that show up later still merge.
       if (!next.noChecks!.includes(number)) reasons.push(`no-checks ${key} #${number}`), next.noChecks!.push(number);
-    } else if (call !== "wait") {
-      reasons.push(`check-failed ${key} #${number}: ${call.failing.join(", ")}`);
-      next.unmergeable![`${number}`] = now.sha;
     }
   }
 
@@ -376,12 +367,7 @@ export async function watchFor(repo: Repo, base: string, term: Terminal, { signa
     lastActivity: (task) => transcripts(repo, task).lastReply(),
     questions: () => loadQuestions(repo),
     limit: (task) => transcripts(repo, task).limit(),
-    automerge: () => automergeOn(repo),
-    allowNoChecks: () => allowNoChecks(repo),
-    maxRisk: () => maxRisk(repo),
-    protect: () => protectedGlobs(loadConfig(repo)),
-    changed: (base, head) => changedFiles(repo, base, head),
-    verdict: (task) => latestVerdict(repo, task),
+    outlook: (task, pr) => outlook(repo, task, pr),
     spend: (tasks) => ({ costs: tasks.map((t) => taskCost(repo, t)), plan: planSpend(repo, loadTasks(repo)), budget: budgetOf(repo) }),
   };
   const stallMs = (loadConfig(repo).stallMinutes ?? STALL_MINUTES) * 60_000;
@@ -497,4 +483,14 @@ export function readPid(file: string): number | undefined {
 export function watcherArmed(repo: Repo): boolean {
   const pid = readPid(join(repo.foreman, "watch.pid"));
   return pid !== undefined && pidAlive(pid);
+}
+
+// What GitHub said about a PR on the watcher's last poll, so status and the pane can tell a PR with no checks from one whose checks haven't run.
+export function seenPr(repo: Repo, number: number): PrState | undefined {
+  try {
+    const cursor: Cursor = JSON.parse(readFileSync(join(repo.foreman, "watch.cursor"), "utf8"));
+    return cursor.prs?.[`${number}`];
+  } catch {
+    return undefined;
+  }
 }

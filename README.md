@@ -205,10 +205,10 @@ foreman automerge on
 
 Automerge applies to the current plan. You can also tell the orchestrator "feel free to merge". Foreman merges approved task PRs when their GitHub checks allow it. Pending or failing checks hold the merge. The orchestrator sends failures back to the worker unless they also fail on the base branch.
 
-You need to merge these PRs yourself. The orchestrator flags each one once:
+You need to merge these PRs yourself. The orchestrator flags each one once. Each shows under "Ready to merge" in `foreman status` and the status pane, with a line saying why:
 
 - A PR with no checks, unless `automerge.allowNoChecks` is on
-- A PR the reviewer rated above `automerge.maxRisk`, which is low unless you change it. It shows under "Ready to merge" in `foreman status` and the status pane
+- A PR the reviewer rated above `automerge.maxRisk`, which is low unless you change it
 - A PR that changes a file matching `protect`. Workers can still edit those files
 
 `foreman automerge on` lists the risk limit and any protected paths. It also tells you when `allowNoChecks` is on.

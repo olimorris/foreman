@@ -11,9 +11,6 @@ import type { Task } from "./state.ts";
 export type Check = { name: string; state: "pass" | "fail" | "pending" };
 export type PrView = { state: string; base?: string; head?: string; sha?: string; draft?: boolean; checks?: Check[] };
 export type Risk = Verdict["risk"];
-export type MergeCall = "merge" | "wait" | "no-checks" | { failing: string[] } | { tooRisky: Risk } | { protected: string[] };
-// An undefined changed list means the files couldn't be listed, and with a protect list that counts as touching one.
-export type MergeRules = { allowNoChecks?: boolean; maxRisk?: Risk; protect?: string[]; changed?: string[] };
 export type Merge = { id: string; number: number; sha: string };
 
 export const automergeOn = (repo: Repo): boolean => loadPlan(repo)?.automerge === true;
@@ -35,27 +32,6 @@ export type LatestVerdict = Pick<Verdict, "verdict"> & { risk?: Risk };
 
 export const latestVerdict = (repo: Repo, task: Task): LatestVerdict | undefined => latest(repo, task)?.verdict;
 
-// What status and the pane say about an approved PR that automerge leaves for the user because of its risk.
-export function riskHold(verdict: LatestVerdict | undefined, max: Risk): string | undefined {
-  if (verdict?.verdict !== "approve" || !aboveRisk(verdict.risk, max)) return undefined;
-  return `waits for you: risk ${verdict.risk ?? "medium"} is above maxRisk ${max}`;
-}
-
-export function mergeCall(task: Task, pr: PrView, verdict: LatestVerdict | undefined, rules: MergeRules = {}): MergeCall {
-  if (verdict?.verdict !== "approve" || task.status !== "pr-open" || pr.state !== "OPEN" || pr.draft || !pr.sha) return "wait";
-  // Release-please's PR, the decisions PR and anything the user opened all live on other branches.
-  if (pr.head !== `foreman/${task.id}`) return "wait";
-  // A PR stacked on another task's branch would merge into that branch, not ship.
-  if (!pr.base || pr.base !== task.base) return "wait";
-  const call = checksCall(pr.checks ?? [], rules.allowNoChecks ?? false);
-  // Failing checks still go back to the worker first, so the user isn't handed a PR that a worker could fix.
-  if (call !== "merge" && call !== "no-checks") return call;
-  const max = rules.maxRisk ?? "low";
-  if (aboveRisk(verdict.risk, max)) return { tooRisky: verdict.risk ?? "medium" };
-  const hits = protectedHits(rules.protect ?? [], rules.changed);
-  return hits ? { protected: hits } : call;
-}
-
 // Returns the changed files that match a protected glob, an empty list when the files are unknown, or undefined when nothing is protected.
 export function protectedHits(protect: string[], changed: string[] | undefined): string[] | undefined {
   if (!protect.length) return undefined;
@@ -73,14 +49,6 @@ export function changedFiles(repo: Repo, base: string, head: string): string[] |
 // Whether automerge would merge this PR once its checks pass, for the line in the PR that says who merges it.
 export const foremanMerges = (automerge: boolean, risk: Risk | undefined, max: Risk, hits: string[] | undefined): boolean =>
   automerge && !aboveRisk(risk, max) && !hits;
-
-function checksCall(checks: Check[], allowNoChecks: boolean): MergeCall {
-  // Nothing has checked the code, and a repo whose CI hasn't registered its checks yet looks the same as one with no CI.
-  if (!checks.length) return allowNoChecks ? "merge" : "no-checks";
-  const failing = checks.filter((c) => c.state === "fail").map((c) => c.name);
-  if (failing.length) return { failing };
-  return checks.some((c) => c.state === "pending") ? "wait" : "merge";
-}
 
 type Rollup = { __typename?: string; name?: string; context?: string; status?: string; conclusion?: string; state?: string };
 

@@ -16,10 +16,10 @@ import { isFinished, isMerged, needsUser } from "./lifecycle.ts";
 import type { Tab, Terminal } from "./terminal.ts";
 import { pluginRoot } from "./paths.ts";
 import { writeJson } from "./store.ts";
-import { STALL_MINUTES, watcherArmed } from "./watch.ts";
+import { seenPr, STALL_MINUTES, watcherArmed } from "./watch.ts";
 import { blockParts, openBlocks, type PermissionBlock } from "./permissions.ts";
 import { permissionLabel } from "./status.ts";
-import { maxRisk, riskHold } from "./automerge.ts";
+import { holdLine, holdOn, outlook } from "./outlook.ts";
 import { clip } from "./text.ts";
 
 export type PaneTask = { task: Task; title: string; spent: number; risk?: Verdict["risk"]; hold?: string; note?: string; activity?: Activity; closed?: boolean };
@@ -147,7 +147,6 @@ export function gatherPane(repo: Repo, now = Date.now(), costs: Map<string, numb
   const tasks = loadTasks(repo);
   const plan = loadPlan(repo);
   const max = maxWorkers(repo);
-  const ceiling = maxRisk(repo);
   const recent: Recent[] = [];
   const paneTasks = tasks.map((task): PaneTask => {
     const events = readEvents(repo, task.id);
@@ -156,7 +155,8 @@ export function gatherPane(repo: Repo, now = Date.now(), costs: Map<string, numb
     if (task.mergedAt) recent.push({ at: Date.parse(task.mergedAt), text: `${task.id} merged${task.pr ? ` #${task.pr}` : ""}` });
     const lastNote = [...events].reverse().find((e) => e.type === task.status)?.note;
     const verdict = latest(repo, task)?.verdict;
-    const hold = plan?.automerge && task.status === "pr-open" ? riskHold(verdict, ceiling) : undefined;
+    const held = task.status === "pr-open" ? holdOn(outlook(repo, task, task.pr ? seenPr(repo, task.pr) : undefined)) : undefined;
+    const hold = held && holdLine(held);
     return {
       task,
       title: plainTitle(task.title ?? plan?.tasks.find((t) => t.id === task.id)?.title ?? ""),

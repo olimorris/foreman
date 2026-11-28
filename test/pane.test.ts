@@ -134,3 +134,11 @@ test("an open PR that automerge leaves with the user for its risk says so under 
   expect(lines[at - 1]).toContain("READY TO MERGE");
   expect(lines[at + 1]).toMatch(/^ +waits for you: risk medium is above maxRisk low$/);
 });
+
+test("an open PR that touches a protected path says so under Ready to merge", () => {
+  const held = { ...sample, tasks: [row(task("T5", "pr-open", { pr: 7 }), { title: "add a migration", risk: "low", hold: "waits for you: touches protected paths migrations/1.sql" })] };
+  const lines = renderPane(held, 60);
+  const at = lines.findIndex((l) => l.includes("#7 risk low"));
+  expect(lines[at - 1]).toContain("READY TO MERGE");
+  expect(lines[at + 1]).toMatch(/^ +waits for you: touches protected paths migrations\/1\.sql$/);
+});
