@@ -22,37 +22,37 @@ A single Claude Code session won't chomp through that backlog. Five Claude Code 
 Run `foreman summary` in the morning:
 
 ```markdown
-# Run summary: BACKLOG.md items 1 to 5
+# Run summary: backlog.md items 1 to 5
 
-3 PR(s) ready, $26.80 spent of $40.00. 1 task(s) not finished.
+4 PR(s) ready, $4.94 spent of $40.00. 1 task(s) not finished.
 
 ## Review in this order
 
-1. **#41 Add teams to the accounts table** (T1) - T3 waits for this, so it goes first
+1. **#41 Add teams** (T1) - T3 waits for this, so it goes first
    - Test:
-     - Run `bun db:migrate`, then open /settings/team. Your account shows as the team's owner
+     - Open /settings/team. Your account shows as the team's owner
    - Check: Existing users each get a team of one
-   - Risk: medium. Adds a migration that backfills every account
-2. **#43 Invite teammates by email** (T3) - builds on #41 (T1), so merge it after that
+   - Risk: low. One new table and a settings page
+2. **#44 Update docs** (T4) - risk medium, so review it early
+   - Test:
+     - Open docs/teams.md. The setup steps match /settings/team
+   - Risk: medium. Rewrites the getting started guide that new users follow
+3. **#43 Invite teammates** (T3) - builds on #41 (T1), so merge it after that
    - Test:
      - Invite a second address from /settings/team. The invite appears in the dev mailbox
    - Risk: low. One new page and one API route
-3. **#42 Fix the date picker on Safari** (T2)
+4. **#42 Fix date picker** (T2)
    - Test:
      - Open /bookings in Safari and pick a date. The field shows the date you picked
    - Risk: low. One component change
 
-## Already merged
-
-T4
-
 ## Not finished
 
-- **Export invoices as CSV** (T5): blocked: Needs a Stripe test key to run the export tests
+- **Migrate auth** (T5): blocked: Needs a sandbox API key for the auth provider to run the integration test
 
 ## Calls Foreman made during the run
 
-- T4: Foreman accepted D-2, link the empty dashboard to the import page. To undo it, comment on T4's PR or tell Foreman to overrule D-2.
+- T3: Should invites expire? Foreman's call: after 7 days.
 ```
 
 Every PR in that list has already passed the reviewer. The reviewer can send a change back to its worker twice. If it still isn't right, the orchestrator asks you what to do instead of opening the PR.
