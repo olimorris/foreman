@@ -208,7 +208,7 @@ export function settled(b: PermissionBlock, lines: string[]): boolean {
   return same.some((c) => c.at > b.at && c.result && !c.result.error);
 }
 
-const LIVE: Task["status"][] = ["running", "blocked", "needs-decision", "done", "limited", "exited"];
+const LIVE: Task["status"][] = ["running", "blocked", "needs-decision", "done", "limited"];
 
 export type BlockSources = { transcript(task: Task): string | undefined; lines(file: string): string[]; reviewerOutput(task: Task): string | undefined };
 

@@ -17,7 +17,7 @@ const pass = (name = "test"): Check => ({ name, state: "pass" });
 const open = (extra: Partial<PrState> = {}): PrState => ({ state: "OPEN", comments: 0, base: "main", head: "foreman/T1", sha: "abc", checks: [pass()], ...extra });
 
 const tracked: TrackedPr[] = [{ key: "T1", number: 41, base: "main" }];
-const start: Cursor = { events: {}, exited: [], main: "aaa" };
+const start: Cursor = { events: {}, main: "aaa" };
 
 type Opts = { on?: boolean; approved?: boolean; noChecks?: boolean; risk?: Risk | null; max?: Risk; protect?: string[]; changed?: string[] | null | (() => string[]) };
 

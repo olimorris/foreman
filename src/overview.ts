@@ -29,13 +29,17 @@ export function taskTitle(repo: Repo, task: Task, width = TITLE_WIDTH): string {
 
 // The stored statuses are Foreman's own lifecycle words, so the tables say what each one means for the user.
 export function statusLabel(task: Task): string {
+  const label = statusWords(task);
+  return task.workerClosed && task.status !== "torn-down" ? `${label}, worker closed` : label;
+}
+
+function statusWords(task: Task): string {
   switch (task.status) {
     case "running": return "working";
     case "over-budget": return "stopped, over budget";
     case "limited": return "paused for the usage limit";
     case "done": return "finished, in review";
     case "needs-decision": return "needs a decision";
-    case "exited": return "worker closed";
     case "pr-open": return task.mergedInto ? `PR merged into ${task.mergedInto}` : task.prClosed ? "PR closed" : "PR open";
     case "torn-down": return task.mergedAt ? "merged" : "discarded";
     default: return task.status;

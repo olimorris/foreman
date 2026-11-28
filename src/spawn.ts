@@ -10,9 +10,8 @@ import type { Terminal } from "./terminal.ts";
 import { checkBrief, checkModel, CONVENTIONAL, plainTitle, protectedLines } from "./brief.ts";
 import { briefNotes } from "./notes.ts";
 import { setTrust } from "./trust.ts";
-import { findTask, loadTasks, withTasks, type Task } from "./state.ts";
-import { isFinished, nextWorker } from "./lifecycle.ts";
-import { logRun } from "./events.ts";
+import { findTask, loadTasks, type Task } from "./state.ts";
+import { create, isFinished, nextWorker, transition } from "./lifecycle.ts";
 import { mcpArgs, SERVER_NAME } from "./mcp.ts";
 import { WORKER_TOOLS } from "./tools/worker.ts";
 
@@ -51,11 +50,9 @@ export function spawn(repo: Repo, opts: SpawnOptions, term: Terminal): Task {
   setTrust(worktree, true, opts.claudeConfig);
 
   const task: Task = { id, ...(opts.title ? { title: opts.title } : {}), worker: nextWorker(loadTasks(repo)), ...(model ? { model } : {}), status: "running", branch, base, worktree, owns, socket: socketPath(repo, id), startSha, ...(parent ? { stackedOn: parent.id, parentSha: startSha } : {}), createdAt: new Date().toISOString() };
-  withTasks(repo, (tasks) => tasks.push(task));
-  task.tab = term.open(opts.session, tabLabel(task), worktree, workerCommand(task, term, `Your brief is ${briefPath}. Read it and start. This repo's Foreman workflow explicitly allows you to commit and rebase on ${branch}, so commit there as you go, and never on any other branch.`));
-  withTasks(repo, (tasks) => Object.assign(tasks.find((t) => t.id === id)!, { tab: task.tab }));
-  logRun(repo, id, "started", task.worker);
-  return task;
+  create(repo, task);
+  const tab = term.open(opts.session, tabLabel(task), worktree, workerCommand(task, term, `Your brief is ${briefPath}. Read it and start. This repo's Foreman workflow explicitly allows you to commit and rebase on ${branch}, so commit there as you go, and never on any other branch.`));
+  return transition(repo, id, { type: "opened", tab });
 }
 
 export function workerCommand(task: Task, term: Terminal, prompt: string, resume?: string, telegram = telegramPlugins(), skills = skillsPluginArgs(findRepo(task.worktree))): string[] {

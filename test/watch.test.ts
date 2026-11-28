@@ -27,7 +27,7 @@ function probes(events: Record<string, TaskEvent[]>, sha = "aaa", dead: string[]
   return { events: (id) => events[id] ?? [], mainSha: () => sha, alive: (t) => !dead.includes(t.id) };
 }
 
-const empty: Cursor = { events: {}, exited: [] };
+const empty: Cursor = { events: {} };
 
 test("first scan records main without reporting it", () => {
   const r = scan([], empty, probes({}));
@@ -42,11 +42,11 @@ test("reports each new event once", () => {
   expect(scan([task("T1")], first.cursor, probes(events)).reasons).toEqual([]);
 });
 
-test("syncs itself when main moves with no merge, and reports a worker exiting once", () => {
+test("syncs itself when main moves with no merge, and hands a closed worker's tab to the lifecycle", () => {
   const p = probes({}, "bbb", ["T2"]);
   const first = scan([task("T1"), task("T2")], { ...empty, main: "aaa" }, p);
-  expect(first).toMatchObject({ reasons: ["exited T2"], sync: true });
-  expect(scan([task("T1"), task("T2")], first.cursor, p)).toMatchObject({ reasons: [], sync: false });
+  expect(first).toMatchObject({ reasons: [], closed: ["T2"], sync: true });
+  expect(scan([task("T1"), task("T2", { workerClosed: true })], first.cursor, p)).toMatchObject({ reasons: [], closed: [], sync: false });
 });
 
 test("leaves main moving to the orchestrator when a PR merged in the same pass", () => {
@@ -78,11 +78,14 @@ describe("rebased lines", () => {
   });
 });
 
-test("reports a resumed worker exiting again, and never a worker Foreman stopped", () => {
-  const first = scan([task("T1")], { ...empty, main: "aaa" }, probes({}, "aaa", ["T1"]));
-  const resumed = scan([task("T1")], first.cursor, probes({}));
-  expect(scan([task("T1")], resumed.cursor, probes({}, "aaa", ["T1"])).reasons).toEqual(["exited T1"]);
-  expect(scan([task("T2", { status: "over-budget" })], { ...empty, main: "aaa" }, probes({}, "aaa", ["T2"])).reasons).toEqual([]);
+test("finds a resumed worker's tab closing again, never a worker Foreman stopped, and reports the closed line once", () => {
+  const start = { ...empty, main: "aaa" };
+  expect(scan([task("T1")], start, probes({}, "aaa", ["T1"])).closed).toEqual(["T1"]);
+  expect(scan([task("T2", { status: "over-budget" })], start, probes({}, "aaa", ["T2"])).closed).toEqual([]);
+  const line = probes({ T1: [ev("worker-closed")] }, "aaa", ["T1"]);
+  const woke = scan([task("T1", { workerClosed: true })], start, line);
+  expect(woke).toMatchObject({ reasons: ["worker-closed T1"], closed: [] });
+  expect(scan([task("T1", { workerClosed: true })], woke.cursor, line).reasons).toEqual([]);
 });
 
 describe("stalls", () => {
@@ -336,6 +339,7 @@ describe("a whole pass", () => {
       if (fail[name]) throw new Error(fail[name]);
     };
     const effects: Effects = {
+      closed: (t) => act("closed", t.id),
       pause: (t, note) => act("pause", `${t.id}: ${note}`),
       resume: (t) => act("resume", t.id),
       nudge: (t) => act("nudge", t.id),

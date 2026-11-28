@@ -2,7 +2,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node
 import { join } from "node:path";
 import { loadConfig, neverRules, telegramPlugins, withoutTelegram } from "./config.ts";
 import { indexPath, writeIndex } from "./decisions.ts";
-import { appendEvent, lastDone } from "./events.ts";
+import { lastDone } from "./events.ts";
 import { must, run, type Result, type RunOptions } from "./exec.ts";
 import { limitLine, loadLimit, reviewerLimit, saveLimit, waitForReset, type Sleep } from "./limits.ts";
 import { loadPlan } from "./plan.ts";
@@ -12,7 +12,7 @@ import { sendToTask } from "./send.ts";
 import { capture, parseScreens, type Capture } from "./shots.ts";
 import { checkModel } from "./brief.ts";
 import { taskLabel } from "./spawn.ts";
-import { findTask, loadTasks, updateTask, type Task } from "./state.ts";
+import { findTask, loadTasks, type Task } from "./state.ts";
 import { diffBase } from "./base.ts";
 import { transition } from "./lifecycle.ts";
 import { budgetLeft } from "./cost.ts";
@@ -73,13 +73,12 @@ export async function runReview(repo: Repo, id: string, deps: ReviewDeps = {}): 
     model = reviewerModel(repo);
   } catch (err) {
     const line = `failed before round ${(findTask(repo, id).reviews ?? 0) + 1}: ${(err as Error).message}`;
-    appendEvent(repo, id, "reviewed", line);
+    transition(repo, id, { type: "reviewed", note: line });
     return line;
   }
   await waitForReset(repo, hold);
-  const task = findTask(repo, id);
-  const round = (task.reviews ?? 0) + 1;
-  updateTask(repo, id, { reviews: round });
+  const task = transition(repo, id, { type: "review-started" });
+  const round = task.reviews!;
   const dir = roundDir(repo, id, round);
   const files = roundFiles(dir);
   mkdirSync(dir, { recursive: true });
@@ -111,11 +110,11 @@ export async function runReview(repo: Repo, id: string, deps: ReviewDeps = {}): 
     writeFileSync(files.verdict, JSON.stringify(verdict, null, 2) + "\n");
     writeFileSync(files.feedback, renderFeedback(verdict, round));
     const line = verdictLine(verdict, round, task.revisions ?? 0);
-    appendEvent(repo, id, "reviewed", line);
+    transition(repo, id, { type: "reviewed", note: line });
     return line;
   } catch (err) {
     const line = `failed in round ${round}: ${err instanceof Error ? err.message : err}`;
-    appendEvent(repo, id, "reviewed", line);
+    transition(repo, id, { type: "reviewed", note: line });
     return line;
   }
 }
@@ -202,6 +201,7 @@ export function sendFeedback(repo: Repo, id: string, term: Terminal): string {
   if (revisions >= MAX_REVISIONS) {
     throw new Error(`${id} has had ${revisions} revision rounds. Escalate to the user with the screenshots in ${roundDir(repo, id, round)} instead`);
   }
+  if (task.workerClosed) throw new Error(`${id}'s worker has closed, so it can't take the feedback. Resume it first`);
   sendToTask(repo, task, renderFeedback(verdict, round), term);
   transition(repo, id, { type: "feedback" });
   return `sent round ${round} feedback to ${id} (revision ${revisions + 1} of ${MAX_REVISIONS})`;

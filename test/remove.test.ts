@@ -4,10 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { must, run } from "../src/exec.ts";
 import { spawn } from "../src/spawn.ts";
-import { updateTask } from "../src/state.ts";
 import { removeForeman } from "../src/remove.ts";
 import type { Repo } from "../src/paths.ts";
-import { fakeTerminal, tempRepo } from "./helpers.ts";
+import { fakeTerminal, tempRepo, updateTask } from "./helpers.ts";
 
 process.env.CLAUDE_CONFIG_DIR = mkdtempSync(join(tmpdir(), "foreman-claude-"));
 const config = join(process.env.CLAUDE_CONFIG_DIR, ".claude.json");

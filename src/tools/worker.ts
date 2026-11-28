@@ -1,4 +1,4 @@
-import { appendEvent, REPORT_TYPES, type ReportType } from "../events.ts";
+import { REPORT_TYPES, type ReportType } from "../events.ts";
 import { propose } from "../ledger.ts";
 import { changeNotes } from "../notes.ts";
 import { names, tidy, unstoppableLine } from "../procs.ts";
@@ -41,8 +41,7 @@ export const WORKER_TOOLS: Tool[] = [
         throw new Error("done needs at least one step in tests: how the user checks this by hand, in the words they see on screen. Add each choice the brief didn't settle to assumptions");
       }
       const assumptions = lines(args.assumptions);
-      appendEvent(s.repo, id, type, summary, { test: test.length ? test : undefined, assumptions: assumptions.length ? assumptions : undefined });
-      transition(s.repo, id, { type: "reported", report: type });
+      transition(s.repo, id, { type: "reported", report: type, note: summary, handover: { test, assumptions } });
       return `reported ${type} for ${id}`;
     },
   },
@@ -61,9 +60,10 @@ export const WORKER_TOOLS: Tool[] = [
     roles: ["worker"],
     handler: (args, s) => {
       const by = taskOf(s);
+      if (findTask(s.repo, by).status === "torn-down") throw new Error(`${by} was torn down, so Foreman didn't record this proposal. Stop working on ${by}`);
       const paths = typeof args.paths === "string" ? args.paths.split(/\s+/).filter(Boolean) : [];
       const d = propose(s.repo, { title: String(args.decision).trim(), body: String(args.body), paths, supersedes: [], by });
-      appendEvent(s.repo, by, "needs-decision", `${d.id} ${d.title}`);
+      transition(s.repo, by, { type: "proposed", decision: d.id, title: d.title });
       return `proposed ${d.id}. Carry on with the parts of your work it doesn't block.`;
     },
   },

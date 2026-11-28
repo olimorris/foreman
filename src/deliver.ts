@@ -9,7 +9,7 @@ import { taskDir, type Repo } from "./paths.ts";
 import { CONVENTIONAL } from "./brief.ts";
 import { loadPlan, stackable } from "./plan.ts";
 import { latest, rounds, type PrDraft, type Shot, type Verdict } from "./rounds.ts";
-import { findTask, inFlight, loadTasks, updateTask, type Task } from "./state.ts";
+import { findTask, inFlight, loadTasks, type Task } from "./state.ts";
 import { diffBase } from "./base.ts";
 import { isMerged as markedMerged, transition } from "./lifecycle.ts";
 import { offParent } from "./sync.ts";
@@ -134,7 +134,7 @@ export function parentOf(repo: Repo, task: Task, dryRun = false): { buildsOn?: T
   if (!offParent(repo, task, parent)) {
     throw new Error(`${parent.id} merged into ${task.base}, but ${task.id}'s branch still carries ${parent.id}'s commits. Call sync, wait for ${task.id}'s rebased line, then deliver again`);
   }
-  if (!dryRun) updateTask(repo, task.id, { stackedOn: undefined, parentSha: undefined });
+  if (!dryRun) transition(repo, task.id, { type: "unstacked" });
   return { movedOff: true };
 }
 

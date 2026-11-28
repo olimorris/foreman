@@ -3,7 +3,7 @@ import type { Repo } from "./paths.ts";
 import type { Terminal } from "./terminal.ts";
 import { sendToTask } from "./send.ts";
 import { baseRef } from "./base.ts";
-import { loadTasks, updateTask, type Task } from "./state.ts";
+import { loadTasks, type Task } from "./state.ts";
 import { isFinished, isMerged as markedMerged, transition } from "./lifecycle.ts";
 
 export type SyncProbes = {
@@ -77,22 +77,19 @@ export function sync(repo: Repo, base: string, term: Terminal, probes: SyncProbe
 
   for (const task of open.filter((t) => !t.mergedInto)) {
     const state = task.pr ? probes.prState(task.pr) : undefined;
-    if (state && (state === "CLOSED") !== !!task.prClosed) updateTask(repo, task.id, { prClosed: state === "CLOSED" || undefined });
+    const seen = state ? transition(repo, task.id, { type: "pr-seen", state, base: state === "MERGED" ? probes.prBase(task.pr!) : undefined }) : task;
     // A stacked PR merged into its parent's branch hasn't reached the base, so tearing its task down would lose track of it.
-    const into = state === "MERGED" ? probes.prBase(task.pr!) : undefined;
-    if (into && into !== base) {
-      updateTask(repo, task.id, { mergedInto: into });
-      result.mergedEarly.push(task.id);
-    } else if (isMerged(repo, task, ref, state)) markMerged(task);
+    if (seen.mergedInto) result.mergedEarly.push(task.id);
+    else if (isMerged(repo, task, ref, state)) markMerged(task);
   }
   for (const task of loadTasks(repo).filter((t) => t.mergedInto && !isFinished(t))) {
     if (loadTasks(repo).some((t) => t.branch === task.mergedInto && markedMerged(t))) markMerged(task);
   }
 
-  const ask = (task: Task, text: string, patch: Partial<Task>) => {
+  const ask = (task: Task, text: string, onto: string) => {
     try {
       sendToTask(repo, task, text, term);
-      updateTask(repo, task.id, patch);
+      transition(repo, task.id, { type: "rebase-asked", onto });
       result.asked.push(task.id);
       return true;
     } catch {
@@ -108,7 +105,7 @@ export function sync(repo: Repo, base: string, term: Terminal, probes: SyncProbe
   };
   const tasks = loadTasks(repo);
   for (const task of open) {
-    if (result.merged.includes(task.id) || result.mergedEarly.includes(task.id) || task.mergedInto || task.status === "exited") continue;
+    if (result.merged.includes(task.id) || result.mergedEarly.includes(task.id) || task.mergedInto || task.workerClosed) continue;
     const parent = tasks.find((t) => t.id === task.stackedOn);
     if (parent && markedMerged(parent)) {
       if (!moveOff(repo, base, ref, head, task, parent, ask, retarget)) continue;
@@ -117,7 +114,7 @@ export function sync(repo: Repo, base: string, term: Terminal, probes: SyncProbe
       continue;
     } else if (task.stackedOn) {
       // The user kept this task when its parent was dropped, so it carries the parent's commits onto the base like its own.
-      updateTask(repo, task.id, { stackedOn: undefined, parentSha: undefined });
+      transition(repo, task.id, { type: "unstacked" });
       retarget(task);
     }
     if (task.rebaseAsked === head) continue;
@@ -128,12 +125,12 @@ export function sync(repo: Repo, base: string, term: Terminal, probes: SyncProbe
       RESOLVE,
       REPORT,
     ].join(" ");
-    ask(task, text, { rebaseAsked: head });
+    ask(task, text, head);
   }
   return result;
 }
 
-type Ask = (task: Task, text: string, patch: Partial<Task>) => boolean;
+type Ask = (task: Task, text: string, onto: string) => boolean;
 
 const isAncestor = (repo: Repo, a: string, b: string) => run(["git", "-C", repo.root, "merge-base", "--is-ancestor", a, b]).code === 0;
 
@@ -147,7 +144,7 @@ function follow(repo: Repo, task: Task, parent: Task, ask: Ask): void {
   const tip = run(["git", "-C", repo.root, "rev-parse", "--verify", "-q", parent.branch]).stdout.trim();
   const from = basedOn(repo, task, parent);
   if (from === tip) {
-    if (task.parentSha !== tip) updateTask(repo, task.id, { parentSha: tip });
+    if (task.parentSha !== tip) transition(repo, task.id, { type: "on-parent", sha: tip });
     return;
   }
   if (task.rebaseAsked === tip) return;
@@ -157,7 +154,7 @@ function follow(repo: Repo, task: Task, parent: Task, ask: Ask): void {
     RESOLVE,
     REPORT,
   ].join(" ");
-  ask(task, text, { rebaseAsked: tip });
+  ask(task, text, tip);
 }
 
 // A move of the base after the rebase leaves the head outside the branch, so the old parent tip being gone counts as moved too.
@@ -170,7 +167,7 @@ export function offParent(repo: Repo, task: Task, parent: Task, head = run(["git
 function moveOff(repo: Repo, base: string, ref: string, head: string, task: Task, parent: Task, ask: Ask, retarget: (task: Task) => void): boolean {
   const from = basedOn(repo, task, parent);
   if (offParent(repo, task, parent, head)) {
-    updateTask(repo, task.id, { stackedOn: undefined, parentSha: undefined });
+    transition(repo, task.id, { type: "unstacked" });
     retarget(task);
     return true;
   }
@@ -182,6 +179,6 @@ function moveOff(repo: Repo, base: string, ref: string, head: string, task: Task
     RESOLVE,
     REPORT,
   ].join(" ");
-  ask(task, text, { rebaseAsked: head });
+  ask(task, text, head);
   return false;
 }

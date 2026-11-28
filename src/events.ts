@@ -4,13 +4,14 @@ import { taskDir, type Repo } from "./paths.ts";
 
 export const REPORT_TYPES = ["done", "blocked", "needs-decision", "rebased"] as const;
 export type ReportType = (typeof REPORT_TYPES)[number];
-export type EventType = ReportType | "exited" | "reviewed";
+export type EventType = ReportType | "reviewed" | "proposed" | "worker-closed";
 export type TaskEvent = { at: string; type: EventType; note?: string; test?: string[]; assumptions?: string[] };
 
 const eventsPath = (repo: Repo, id: string) => join(taskDir(repo, id), "events.jsonl");
 
 export type Handover = { test?: string[]; assumptions?: string[] };
 
+// Only the lifecycle calls this, since it decides which changes wake the orchestrator.
 export function appendEvent(repo: Repo, id: string, type: EventType, note?: string, handover: Handover = {}): void {
   mkdirSync(taskDir(repo, id), { recursive: true });
   const event: TaskEvent = {
@@ -40,7 +41,7 @@ function readJsonl<T>(path: string): T[] {
 }
 
 // The watcher wakes the orchestrator for every new line in a task's events.jsonl, so what Foreman does to a task goes in this log instead.
-export type RunWhat = "started" | "nudged" | "restarted" | "stopped" | "paused" | "resumed" | "pr-opened" | "pr-updated" | "rebase-asked" | "merged" | "torn-down";
+export type RunWhat = "started" | "nudged" | "restarted" | "stopped" | "paused" | "resumed" | "pr-opened" | "pr-updated" | "rebase-asked" | "merged" | "torn-down" | "late-report";
 export type RunEntry = { at: string; task: string; what: RunWhat; note?: string };
 
 const runLogPath = (repo: Repo) => join(repo.foreman, "log.jsonl");

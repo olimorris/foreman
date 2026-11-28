@@ -14,7 +14,7 @@ description: Adjudicate Foreman decision proposals, record accepted decisions as
 
 ## Adjudicate a proposal
 
-A watcher line `needs-decision T1: D-4 <title>` means a worker proposed one. Read `.foreman/decisions/D-4.md`, then:
+A watcher line `proposed T1: D-4 <title>` means a worker proposed one. T1 stays running while you decide. Read `.foreman/decisions/D-4.md`, then:
 
 - **Already settled** (an accepted decision or ADR covers it, or the brief's intent answers it): call `reject` with a reason that points at the record, e.g. "ADR 35 already says one file per layer".
 - **Only a local choice**: reject with a reason telling the worker to decide inside its own paths.

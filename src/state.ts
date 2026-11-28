@@ -3,7 +3,7 @@ import type { Repo } from "./paths.ts";
 import type { Tab } from "./terminal.ts";
 import { jsonStore } from "./store.ts";
 
-export type TaskStatus = "running" | "over-budget" | "limited" | "done" | "blocked" | "needs-decision" | "exited" | "pr-open" | "merged" | "torn-down";
+export type TaskStatus = "running" | "over-budget" | "limited" | "done" | "blocked" | "needs-decision" | "pr-open" | "merged" | "torn-down";
 
 export type Task = {
   id: string;
@@ -25,6 +25,7 @@ export type Task = {
   mergedInto?: string;
   mergedAt?: string;
   rebaseAsked?: string;
+  workerClosed?: boolean;
   pausedFrom?: TaskStatus;
   pausedAt?: string;
   reviews?: number;
@@ -38,10 +39,14 @@ export function loadTasks(repo: Repo): Task[] {
   return (tasksStore(repo).read().tasks ?? []).map(upgrade);
 }
 
+type Saved = Omit<Task, "status"> & { status: TaskStatus | "exited"; rex?: { session: string; window: string; block: string } };
+
 // Tasks saved before terminal integrations kept their Rex tab under "rex", with the pane called a block.
-function upgrade(task: Task & { rex?: { session: string; window: string; block: string } }): Task {
-  const { rex, ...rest } = task;
-  return rex && !rest.tab ? { ...rest, tab: { session: rex.session, window: rex.window, pane: rex.block } } : rest;
+// A closed tab was once its own "exited" status, which lost what the task was doing.
+function upgrade(saved: Saved): Task {
+  const { rex, status, ...rest } = saved;
+  const task: Task = status === "exited" ? { ...rest, status: "running", workerClosed: true } : { ...rest, status };
+  return rex && !task.tab ? { ...task, tab: { session: rex.session, window: rex.window, pane: rex.block } } : task;
 }
 
 export function findTask(repo: Repo, id: string): Task {
@@ -54,18 +59,10 @@ export function inFlight(tasks: Task[]): Task[] {
   return tasks.filter((t) => t.status !== "torn-down");
 }
 
+// Only the lifecycle writes tasks, so every change to one is validated and logged.
 export function withTasks<T>(repo: Repo, fn: (tasks: Task[]) => T): T {
   return tasksStore(repo).update((saved) => {
     saved.tasks = (saved.tasks ?? []).map(upgrade);
     return fn(saved.tasks);
-  });
-}
-
-export function updateTask(repo: Repo, id: string, patch: Partial<Task>): Task {
-  return withTasks(repo, (tasks) => {
-    const task = tasks.find((t) => t.id === id);
-    if (!task) throw new Error(`no task ${id}`);
-    Object.assign(task, patch);
-    return task;
   });
 }

@@ -120,7 +120,7 @@ describe("which reports excuse a quiet stretch", () => {
 
   test("a rebase or a proposed decision leaves the worker working, so the gap after it still shows", () => {
     expect(quietAfter(ev("rebased", "00:23", "rebased onto main"))).toBe(true);
-    expect(quietAfter(ev("needs-decision", "00:23", "D-17 Fades are stored on the clip"))).toBe(true);
+    expect(quietAfter(ev("proposed", "00:23", "D-17 Fades are stored on the clip"))).toBe(true);
   });
 
   test("done, blocked or a question for the user hands the work back, so the gap after it is excused", () => {

@@ -136,3 +136,25 @@ test("status says when automerge leaves an open PR with the user because it touc
   expect(lines[at + 1]).toMatch(/^ +waits for you: touches protected paths migrations\/1\.sql$/);
   expect(gatherPane(repo).tasks[0]!.hold).toBe("waits for you: touches protected paths migrations/1.sql");
 });
+
+test("a task whose worker closed keeps its status, gains the note in status, the pane and the summary, and needs the user", () => {
+  const repo = tempRepo();
+  ensureForeman(repo);
+  writeFileSync(join(repo.foreman, "tasks.json"), JSON.stringify({ tasks: [task("T1", "running", { workerClosed: true }), task("T2", "running")] }));
+  const lines = statusView(repo, PLAIN, false).split("\n");
+  const at = (s: string) => lines.findIndex((l) => l.startsWith(s));
+  expect(at("Needs you")).toBeLessThan(at("  T1"));
+  expect(at("  T1")).toBeLessThan(at("In progress"));
+  expect(lines[at("  T1")]).toContain("working, worker closed");
+  expect(gatherPane(repo).tasks.find((t) => t.task.id === "T1")!.task.workerClosed).toBe(true);
+  expect(gather(repo, undefined).unfinished).toContainEqual({ id: "T1", title: "T1", reason: "still being built, worker closed" });
+});
+
+test("a done task whose worker closed stays in progress, with the note", () => {
+  const repo = tempRepo();
+  ensureForeman(repo);
+  writeFileSync(join(repo.foreman, "tasks.json"), JSON.stringify({ tasks: [task("T1", "done", { workerClosed: true })] }));
+  const lines = statusView(repo, PLAIN, false).split("\n");
+  expect(lines.some((l) => l.startsWith("Needs you"))).toBe(false);
+  expect(lines.find((l) => l.startsWith("  T1"))).toContain("finished, in review, worker closed");
+});
