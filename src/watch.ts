@@ -2,7 +2,6 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { logRun, readEvents, type TaskEvent } from "./events.ts";
 import { loadDecisions, type Decision } from "./ledger.ts";
-import { answerMs, loadQuestions, type Question } from "./questions.ts";
 import { run } from "./exec.ts";
 import type { Repo } from "./paths.ts";
 import type { Terminal } from "./terminal.ts";
@@ -28,7 +27,7 @@ import { holder, take } from "./lock.ts";
 export type PrState = { state: string; comments: number; base?: string; head?: string; sha?: string; draft?: boolean; checks?: Check[] };
 export type TrackedPr = { key: string; number: number; base?: string };
 export type Stall = { since: number; nudged: boolean; escalated: boolean; cpu?: CpuSample; measuredAt?: number; busyAt?: number };
-export type Cursor = { events: Record<string, number>; main?: string; prs?: Record<string, PrState>; budget?: Record<string, number>; stalls?: Record<string, Stall>; restarts?: Record<string, number>; unanswered?: string[]; unstoppable?: number[]; limit?: UsageLimit; limitEnded?: number; held?: string[]; unmergeable?: Record<string, string>; noChecks?: number[]; tooRisky?: number[]; protected?: number[]; blocks?: string[] };
+export type Cursor = { events: Record<string, number>; main?: string; prs?: Record<string, PrState>; budget?: Record<string, number>; stalls?: Record<string, Stall>; restarts?: Record<string, number>; unstoppable?: number[]; limit?: UsageLimit; limitEnded?: number; held?: string[]; unmergeable?: Record<string, string>; noChecks?: number[]; tooRisky?: number[]; protected?: number[]; blocks?: string[] };
 export type Nudge = { id: string; text: string };
 
 export type Probes = {
@@ -37,7 +36,6 @@ export type Probes = {
   alive(task: Task): boolean;
   pr?(number: number): PrState | undefined;
   lastActivity?(task: Task): number | undefined;
-  questions?(): Question[];
   processes?(task: Task): Proc[];
   limit?(task: Task): LimitHit | undefined;
   outlook?(task: Task, pr: PrState): Outlook;
@@ -50,7 +48,7 @@ export type Stop = { id: string; note: string };
 
 export type ScanResult = { reasons: string[]; cursor: Cursor; closed: string[]; nudge: Nudge[]; restart: string[]; pause: string[]; resume: string[]; merge: Merge[]; stop: Stop[]; sync: boolean; notice?: string };
 
-export type Clock = { now: number; stallMs: number; answerMs?: number; waiting?: (id: string) => string[] };
+export type Clock = { now: number; stallMs: number; waiting?: (id: string) => string[] };
 
 export const STALL_MINUTES = 20;
 export const MAX_RESTARTS = 2;
@@ -60,7 +58,7 @@ export const BUSY_STALLS = 4;
 const MIN_SAMPLE_MS = 10_000;
 
 export function scan(tasks: Task[], cursor: Cursor, probes: Probes, prs: TrackedPr[] = [], clock?: Clock): ScanResult {
-  const next: Cursor = { ...cursor, events: { ...cursor.events }, prs: { ...cursor.prs }, stalls: { ...cursor.stalls }, restarts: { ...cursor.restarts }, unanswered: [...(cursor.unanswered ?? [])], unmergeable: { ...cursor.unmergeable }, noChecks: [...(cursor.noChecks ?? [])], tooRisky: [...(cursor.tooRisky ?? [])], protected: [...(cursor.protected ?? [])], ...(cursor.limit ? { limit: { ...cursor.limit, paused: [...cursor.limit.paused] } } : {}) };
+  const next: Cursor = { ...cursor, events: { ...cursor.events }, prs: { ...cursor.prs }, stalls: { ...cursor.stalls }, restarts: { ...cursor.restarts }, unmergeable: { ...cursor.unmergeable }, noChecks: [...(cursor.noChecks ?? [])], tooRisky: [...(cursor.tooRisky ?? [])], protected: [...(cursor.protected ?? [])], ...(cursor.limit ? { limit: { ...cursor.limit, paused: [...cursor.limit.paused] } } : {}) };
   const reasons: string[] = [];
   const closed: string[] = [];
   const nudge: Nudge[] = [];
@@ -132,14 +130,6 @@ export function scan(tasks: Task[], cursor: Cursor, probes: Probes, prs: Tracked
   const told = new Set(cursor.blocks ?? []);
   for (const b of blocks) if (b.role !== "orchestrator" && !told.has(b.id)) reasons.push(`permission ${b.task}: ${blockLine(b)}`);
   next.blocks = blocks.map((b) => b.id);
-
-  const open = (probes.questions?.() ?? []).filter((q) => !q.answeredAt);
-  next.unanswered = next.unanswered!.filter((id) => open.some((q) => q.id === id));
-  for (const q of open) {
-    if (!clock?.answerMs || clock.now - Date.parse(q.askedAt) < clock.answerMs || next.unanswered.includes(q.id)) continue;
-    reasons.push(`unanswered ${q.id}${q.decision ? ` (${q.decision})` : ""}: ${clip(q.question, 100)}`);
-    next.unanswered.push(q.id);
-  }
 
   const sha = probes.mainSha();
   const moved = !!sha && !!next.main && sha !== next.main;
@@ -370,7 +360,6 @@ export async function watchFor(repo: Repo, base: string, term: Terminal, { signa
     mainSha: () => run(["git", "-C", repo.root, "rev-parse", baseRef(repo, base)]).stdout.trim() || undefined,
     alive: (task) => (task.tab ? term.alive(task.tab) : true),
     lastActivity: (task) => transcripts(repo, task).lastReply(),
-    questions: () => loadQuestions(repo),
     limit: (task) => transcripts(repo, task).limit(),
     outlook: (task, pr) => outlook(repo, task, pr),
     spend: (tasks) => ({ costs: tasks.map((t) => taskCost(repo, t)), plan: planSpend(repo, loadTasks(repo)), budget: budgetOf(repo) }),
@@ -423,7 +412,7 @@ export async function watchFor(repo: Repo, base: string, term: Terminal, { signa
         blocks = syncBlocks(repo, tasks);
       } catch {}
       const prs = trackedPrs(tasks, loadDecisions(repo)).filter((p) => !["MERGED", "CLOSED"].includes(cursor.prs?.[`${p.number}`]?.state ?? ""));
-      const result = scan(tasks, cursor, { ...probes, pr: ghDue ? (n) => ghPr(repo.root, n) : undefined, processes: (t) => procs.get(t.id) ?? [], blocks: () => blocks }, prs, { now: Date.now(), stallMs, answerMs: answerMs(repo), waiting });
+      const result = scan(tasks, cursor, { ...probes, pr: ghDue ? (n) => ghPr(repo.root, n) : undefined, processes: (t) => procs.get(t.id) ?? [], blocks: () => blocks }, prs, { now: Date.now(), stallMs, waiting });
       cursor = result.cursor;
       recordPrs(repo, tasks, prs, cursor.prs ?? {});
       result.reasons.unshift(...untidy);

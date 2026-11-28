@@ -6,7 +6,9 @@ import { findDecision, propose } from "../src/ledger.ts";
 import { respond, type Server } from "../src/mcp.ts";
 import type { Repo } from "../src/paths.ts";
 import { loadPlan, planPath } from "../src/plan.ts";
-import { loadQuestions } from "../src/questions.ts";
+import { callsFor, loadQuestions } from "../src/questions.ts";
+import { appendEvent } from "../src/events.ts";
+import { transition } from "../src/lifecycle.ts";
 import { ensureForeman } from "../src/paths.ts";
 import { findTask } from "../src/state.ts";
 import { ORCHESTRATOR_TOOLS } from "../src/tools/orchestrator.ts";
@@ -120,11 +122,28 @@ test("send reaches the worker and puts a blocked task back to running", async ()
   expect(findTask(repo, "T1").status).toBe("running");
 });
 
+test("send with a call records it against the task, for its PR", async () => {
+  const repo = crew({ T1: "needs-decision" });
+  appendEvent(repo, "T1", "needs-decision", "Should tags be case sensitive?");
+  const { ok } = server(repo);
+  expect(await ok("send", { task: "T1", message: "Lowercase them.", call: "Tags are lowercase, because search ignores case" })).toBe("sent to T1 via typed. The call shows in T1's PR");
+  expect(callsFor(repo, "T1")).toMatchObject([{ question: "Should tags be case sensitive?", call: "Tags are lowercase, because search ignores case" }]);
+});
+
+test("send refuses a task whose worker has closed", async () => {
+  const repo = crew({ T1: "blocked" });
+  transition(repo, "T1", { type: "worker-closed" });
+  const { call, term } = server(repo);
+  expect(await call("send", { task: "T1", message: "Carry on.", call: "Skip it" })).toEqual({ text: "T1's worker has closed, so it can't read messages. Resume it first", isError: true });
+  expect(term.sent).toEqual([]);
+  expect(callsFor(repo, "T1")).toEqual([]);
+});
+
 test("ask and answer record the question and the user's answer", async () => {
   const repo = crew();
   const { ok, call } = server(repo);
-  expect(await ok("ask", { question: "Tabs or spaces?", call: "spaces", task: "T1" })).toStartWith("recorded Q-1. Ask the user in your own words.");
-  expect((await call("answer", { question: "Q-1" })).isError).toBe(true);
+  expect(await ok("ask", { question: "Raise T1's budget to $8?", task: "T1" })).toBe("recorded Q-1. Ask the user in your own words. It waits for their answer");
+  await expect(call("answer", { question: "Q-1" })).rejects.toThrow("missing argument: answer");
   expect(await ok("answer", { question: "Q-1", answer: "tabs" })).toBe("recorded the user's answer to Q-1");
   expect(loadQuestions(repo)[0]).toMatchObject({ id: "Q-1", task: "T1", answer: "tabs" });
 });

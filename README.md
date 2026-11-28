@@ -28,7 +28,7 @@ A single Claude Code session won't chomp through that backlog. Five Claude Code 
 - :money_with_wings: Stops workers that exceed task or plan budgets.
 - :zzz: Restarts hung workers.
 - :repeat: Waits out usage limits, then resumes work.
-- :hourglass_flowing_sand: Makes routine decisions when you don't answer.
+- :hourglass_flowing_sand: Makes its own calls mid-run, and lists them in each PR for you to check.
 - :speech_balloon: Pings you on Telegram when you choose.
 
 ### Foreman ensures the work arrives ready to review
@@ -146,6 +146,8 @@ To keep its context small, the orchestrator starts with only the built-in tools 
 
 Give the orchestrator your backlog and deadline. It will ask about choices that change the work and writes a plan. A plan with one task per backlog item, no cuts and no open decisions can start straight away. Otherwise, it waits for your approval. `foreman help` lists the commands.
 
+Once the plan starts, the orchestrator doesn't stop to ask you things. When a worker proposes a decision or asks a question, the orchestrator makes the call and carries on. Each PR's Decisions section lists the calls Foreman made for that task, so approving the PR agrees with them. To change one, comment on the PR. Only four kinds of question wait for you mid-run: spending more money, losing work, merging, and anything that would break one of your never rules.
+
 Tasks with one unmerged dependency can start on top of its approved, open PR. Set `stackTasks` to `false` if you want them to wait for the merge.
 
 ### Status
@@ -225,7 +227,7 @@ A PR built on another task's branch waits until that task merges. Foreman uses s
 foreman summary
 ```
 
-This writes `.foreman/summary.md` and displays it. The summary lists PRs in review order, test steps and risk ratings. It also records unfinished work, open questions and decisions Foreman made for you.
+This writes `.foreman/summary.md` and displays it. The summary lists PRs in review order, test steps and risk ratings. It also records unfinished work, open questions and the calls Foreman made during the run.
 
 ### Timeline
 
@@ -290,7 +292,6 @@ All settings in your repo's `.foreman/config.json` are optional. The values belo
   "workerModel": "sonnet",
   "reviewerModel": "opus",
   "stackTasks": true,
-  "answerMinutes": 30,
   "stallMinutes": 20,
   "test": "bun install && bun test",
   "testMinutes": 15,
@@ -299,7 +300,7 @@ All settings in your repo's `.foreman/config.json` are optional. The values belo
   "never": ["Merge a release PR. I cut every release."],
   "automerge": { "allowNoChecks": false, "maxRisk": "low" },
   "protect": ["migrations/**", ".github/**"],
-  "telegram": { "when": "only when a question has waited 10 minutes, or the run is finished" }
+  "telegram": { "when": "only when a question needs my answer, or the run is finished" }
 }
 ```
 
@@ -311,7 +312,6 @@ All settings in your repo's `.foreman/config.json` are optional. The values belo
 | `workerModel` | Model for tasks with no model in the plan. Accepts an alias like `"sonnet"` or a full model ID. Falls back to Claude Code's default |
 | `reviewerModel` | Reviewer model. Falls back to Claude Code's default |
 | `stackTasks` | `false` makes a task wait for its dependency to merge, instead of starting on top of its approved PR |
-| `answerMinutes` | Minutes before the orchestrator can act on its stated decision for a recorded question. Defaults to 30. `0` makes it wait. Questions about money, lost work or permission to merge always wait for you |
 | `stallMinutes` | Minutes without a reply or CPU activity before Foreman nudges a worker. Defaults to 20. It restarts at twice this idle time, or four times this without a reply even if commands use CPU. After two restarts, another hang goes to the orchestrator |
 | `test` | Test command for the baseline and together checks. Include setup for a fresh checkout. The orchestrator works it out from the repo if it's missing |
 | `testMinutes` | How long one test run can take before Foreman stops it as hung |

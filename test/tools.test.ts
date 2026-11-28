@@ -15,7 +15,7 @@ function busyRepo() {
   const repo = tempRepo();
   ensureForeman(repo);
   writeFileSync(join(repo.foreman, "tasks.json"), JSON.stringify({ tasks: [task("T1", "running"), task("T2", "needs-decision")] }));
-  ask(repo, { question: "Tabs or spaces?", call: "spaces" });
+  ask(repo, { question: "Raise the plan's budget to $60?" });
   return repo;
 }
 

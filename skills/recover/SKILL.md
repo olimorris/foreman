@@ -13,7 +13,7 @@ description: Pick up Foreman work after a restart, a worker whose tab closed, or
    - **Status over-budget**: the watcher stopped the worker. Tell the user what it has spent, and resume it only after they raise the limit.
    - **Worktree missing**: the task can't continue. Tell the user, then call `teardown` for it, which still refuses while the branch has unmerged commits.
 3. If the plan is approved and `status` shows no `baseline:` line, or says `baseline: stopped before it finished`, the baseline stopped with your last session. Call `baseline` again.
-4. `status` lists questions still waiting on the user. Ask them again, with your call. The watcher reports any that run out of time.
+4. `status` lists questions still waiting on the user. Ask them again. They wait until the user answers.
 5. Call `watch` once anything is in flight. The watch task from your last session ended with it.
 
 When the user asks how the night went, point them at `foreman timeline` and the run summary, which the `summary` tool writes, rather than retelling either.
