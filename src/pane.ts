@@ -9,26 +9,25 @@ import { loadDecisions } from "./ledger.ts";
 import { statusLabel } from "./overview.ts";
 import { plainTitle } from "./brief.ts";
 import type { Repo } from "./paths.ts";
-import { loadPlan, maxWorkers, readyTasks, stackable, type Waiting } from "./plan.ts";
+import { loadPlan, maxWorkers } from "./plan.ts";
 import { latest, type Verdict } from "./rounds.ts";
+import { loadView, permissionLabel, type Entry, type View } from "./view.ts";
 import { loadTasks, type Task } from "./state.ts";
-import { isFinished, isMerged, needsUser } from "./lifecycle.ts";
+import { isFinished, isMerged } from "./lifecycle.ts";
 import type { Tab, Terminal } from "./terminal.ts";
 import { pluginRoot } from "./paths.ts";
 import { writeJson } from "./store.ts";
-import { seenPr, STALL_MINUTES, watcherArmed } from "./watch.ts";
-import { blockParts, openBlocks, type PermissionBlock } from "./permissions.ts";
-import { permissionLabel } from "./status.ts";
-import { holdLine, holdOn, outlook } from "./outlook.ts";
+import { STALL_MINUTES, watcherArmed } from "./watch.ts";
+import { blockParts } from "./permissions.ts";
 import { clip } from "./text.ts";
 
-export type PaneTask = { task: Task; title: string; spent: number; risk?: Verdict["risk"]; hold?: string; note?: string; activity?: Activity };
+export type PaneTask = Entry & { title: string; spent: number; risk?: Verdict["risk"]; note?: string; activity?: Activity };
 export type OpenDecision = { id: string; title: string; by: string };
 export type Recent = { at: number; text: string };
 export type PaneInput = {
   name: string; plan?: string; deadline?: string; approved: boolean; armed: boolean; now: number; stallMs: number;
-  spent: number; limit?: number; maxWorkers: number; tasks: PaneTask[]; waiting: (Waiting & { title: string })[]; recent: Recent[];
-  decisions: OpenDecision[]; usageLimit?: UsageLimit; blocks?: PermissionBlock[];
+  spent: number; limit?: number; maxWorkers: number; view: View<PaneTask>; recent: Recent[];
+  decisions: OpenDecision[]; usageLimit?: UsageLimit;
 };
 
 type Tone = "bold" | "dim" | "red" | "yellow" | "green" | "cyan" | "heading";
@@ -60,20 +59,18 @@ export function renderPane(p: PaneInput, width: number, colour = false, height =
   if (p.plan) out.push(c("bold", fit(p.plan + (p.approved ? "" : "  (not approved yet)"))));
   if (p.deadline) out.push(c("dim", fit(`Due ${p.deadline}`)));
   const spend = p.limit !== undefined ? `${usd(p.spent)} of ${usd(p.limit)} spent` : `${usd(p.spent)} spent`;
-  const active = p.tasks.filter((t) => !isFinished(t.task));
+  const v = p.view;
+  const active = v.all.filter((t) => !isFinished(t.task));
   const watcher = p.armed ? "watcher on" : "watcher off";
   const facts = fit(`${spend} · ${active.length} of ${p.maxWorkers} slots · ${watcher}`);
   out.push(facts.endsWith(watcher) ? c("dim", facts.slice(0, -watcher.length)) + c(p.armed ? "green" : "red", watcher) : c("dim", facts));
   if (p.usageLimit) out.push(c("yellow", fit(`Usage limit reached · work resumes at ${resetPhrase(p.usageLimit, p.now)}`)));
-  const blocksOf = (t: PaneTask) => (t.task.status === "pr-open" ? [] : (p.blocks ?? []).filter((b) => b.task === t.task.id));
-  // An open PR has its own section below, so it isn't listed twice.
-  const needsYou = (t: PaneTask) => (needsUser(t.task) && t.task.status !== "pr-open") || blocksOf(t).length > 0;
-  const own = (p.blocks ?? []).filter((b) => b.role === "orchestrator");
+  const own = v.orchestrator;
   const section = (title: string, rows: string[]) => rows.length && out.push("", c("heading", title.toUpperCase()), ...rows);
 
   // Runs started before workers were numbered have none to show, so the column only appears when it says something.
-  const workers = p.tasks.some((t) => t.task.worker);
-  const idWidth = Math.max(4, ...p.tasks.map((t) => t.task.id.length + 1), ...p.waiting.map((w) => w.id.length + 1));
+  const workers = v.all.some((t) => t.task.worker);
+  const idWidth = Math.max(4, ...v.all.map((t) => t.task.id.length + 1), ...v.waiting.map((w) => w.id.length + 1));
   const head = (t: PaneTask, right: string, rightTone: Tone = "dim") => line(t.task.id, t.task.worker ?? "", t.title, right, rightTone);
   const line = (id: string, worker: string, title: string, right: string, rightTone: Tone) => {
     const label = `${id.padEnd(idWidth)}${workers ? worker.padEnd(4) : ""}${title}`;
@@ -88,11 +85,9 @@ export function renderPane(p: PaneInput, width: number, colour = false, height =
 
   section("Needs you", [
     ...(own.length ? [twoSides(" The orchestrator", permissionLabel(own), "red"), ...own.flatMap((b) => blockParts(b).map((l) => detail(l, "red")))] : []),
-    ...active.filter(needsYou).flatMap((t) => {
-      const held = blocksOf(t);
+    ...v.needsYou.flatMap((t) => {
       const closed = !!t.task.workerClosed;
-      const blocked = !closed && (held.length > 0 || t.task.status === "blocked");
-      if (blocked) return [head(t, "[Blocked]", "red")];
+      if (t.blocks.length || (t.task.status === "blocked" && !closed)) return [head(t, "[Blocked]", "red")];
       return [head(t, statusLabel(t.task), "red"), ...(t.note && !closed ? [detail(t.note, "red")] : [])];
     }),
     ...p.decisions.map((d) => {
@@ -107,7 +102,7 @@ export function renderPane(p: PaneInput, width: number, colour = false, height =
     const tone: Tone = idle >= p.stallMs ? "red" : idle >= p.stallMs / 2 ? "yellow" : "dim";
     return { text: duration(idle), tone };
   };
-  section("Working", active.filter((t) => !needsYou(t) && ["running", "done", "limited"].includes(t.task.status)).flatMap((t) => {
+  section("Working", v.running.flatMap((t) => {
     if (t.task.status === "limited") return [head(t, usd(t.spent)), detail("paused until the usage limit resets", "yellow")];
     if (t.task.status === "done") {
       const review = p.usageLimit ? "review waits for the usage limit" : `in review, round ${(t.task.reviews ?? 0) || 1}`;
@@ -119,26 +114,26 @@ export function renderPane(p: PaneInput, width: number, colour = false, height =
     return [head(t, usd(t.spent)), detail(a.idle ? "idle" : a.what, a.idle ? q.tone : "cyan", q.text, q.tone)];
   }));
 
-  section("Ready to merge", active.filter((t) => t.task.status === "pr-open").flatMap((t) => [
+  section("Ready to merge", v.readyToMerge.flatMap((t) => [
     head(t, `#${t.task.pr ?? "?"}${t.risk ? ` risk ${t.risk}` : ""}`, t.risk === "high" ? "red" : t.risk === "medium" ? "yellow" : "green"),
     ...(t.hold ? [detail(t.hold, "yellow")] : []),
   ]));
 
-  const done = p.tasks.filter((t) => isMerged(t.task));
+  const done = v.finished.filter((t) => isMerged(t.task));
   const tail: string[] = [];
   if (done.length) tail.push("", c("dim", fit(`Merged: ${done.map((t) => t.task.id + (t.task.pr ? ` #${t.task.pr}` : "")).join(", ")}`)));
   if (p.recent.length) tail.push("", c("heading", "RECENT"), ...p.recent.map((r) => ` ${c("dim", clock(r.at))}  ${fit(r.text, width - 8)}`));
 
   // Up next is the one section that can run long, so it gives up rows to keep Merged and Recent on screen.
   const room = Math.max(1, height - out.length - tail.length - 2);
-  const shown = p.waiting.length > room ? p.waiting.slice(0, Math.max(1, room - 1)) : p.waiting;
+  const shown = v.waiting.length > room ? v.waiting.slice(0, Math.max(1, room - 1)) : v.waiting;
   section("Up next", [
     ...shown.map((w) => line(w.id, "", w.title, clip(w.reason, Math.max(4, width - 16)), "dim")),
-    ...(shown.length < p.waiting.length ? [c("dim", fit(` +${p.waiting.length - shown.length} more`))] : []),
+    ...(shown.length < v.waiting.length ? [c("dim", fit(` +${v.waiting.length - shown.length} more`))] : []),
   ]);
 
   out.push(...tail);
-  if (!p.tasks.length && !p.waiting.length) out.push("", c("dim", "No tasks yet. Give the orchestrator a backlog."));
+  if (!v.all.length && !v.waiting.length) out.push("", c("dim", "No tasks yet. Give the orchestrator a backlog."));
   return out;
 }
 
@@ -148,31 +143,22 @@ const EVENT_WORDS: Record<string, string> = { done: "finished", blocked: "blocke
 
 // costs holds each task's spend, the orchestrator's under "foreman" and what foreman budget counts for the plan under "plan", as spendByTask returns them.
 export function gatherPane(repo: Repo, now = Date.now(), costs: Map<string, number> = new Map()): PaneInput {
-  const tasks = loadTasks(repo);
   const plan = loadPlan(repo);
-  const max = maxWorkers(repo);
   const recent: Recent[] = [];
-  const paneTasks = tasks.map((task): PaneTask => {
+  const view = loadView(repo, (task) => {
     const events = readEvents(repo, task.id);
     // The open decision has its own row, and the worker carries on while it waits.
     for (const e of events.filter((e) => e.type !== "proposed")) recent.push({ at: Date.parse(e.at), text: `${task.id} ${EVENT_WORDS[e.type] ?? e.type}${e.note ? `: ${e.note}` : ""}` });
     recent.push({ at: Date.parse(task.createdAt), text: `${task.id} started${task.worker ? ` on ${task.worker}` : ""}` });
     if (task.mergedAt) recent.push({ at: Date.parse(task.mergedAt), text: `${task.id} merged${task.pr ? ` #${task.pr}` : ""}` });
-    const lastNote = [...events].reverse().find((e) => e.type === task.status)?.note;
-    const verdict = latest(repo, task)?.verdict;
-    const held = task.status === "pr-open" ? holdOn(outlook(repo, task, task.pr ? seenPr(repo, task.pr) : undefined)) : undefined;
-    const hold = held && holdLine(held);
     return {
-      task,
       title: plainTitle(task.title ?? plan?.tasks.find((t) => t.id === task.id)?.title ?? ""),
       spent: costs.get(task.id) ?? 0,
-      risk: verdict?.risk,
-      ...(hold ? { hold } : {}),
-      note: lastNote,
+      risk: latest(repo, task)?.verdict?.risk,
+      note: [...events].reverse().find((e) => e.type === task.status)?.note,
       activity: task.status === "running" ? transcripts(repo, task).activity() : undefined,
     };
   });
-  const waiting = plan?.approvedAt ? readyTasks(plan, tasks, max, stackable(repo)).waiting.map((w) => ({ ...w, title: plainTitle(plan.tasks.find((t) => t.id === w.id)?.title ?? "") })) : [];
   const budget = budgetOf(repo);
   return {
     name: basename(repo.root),
@@ -184,13 +170,11 @@ export function gatherPane(repo: Repo, now = Date.now(), costs: Map<string, numb
     stallMs: (loadConfig(repo).stallMinutes ?? STALL_MINUTES) * 60_000,
     spent: costs.get("plan") ?? 0,
     limit: budget.plan,
-    maxWorkers: max,
-    tasks: paneTasks,
-    waiting,
+    maxWorkers: maxWorkers(repo),
+    view,
     recent: recent.filter((r) => !Number.isNaN(r.at)).sort((a, b) => b.at - a.at).slice(0, RECENT),
     decisions: loadDecisions(repo).filter((d) => d.status === "proposed").map((d) => ({ id: d.id, title: d.title, by: d.by })),
     usageLimit: activeLimit(repo, now),
-    blocks: openBlocks(repo),
   };
 }
 
