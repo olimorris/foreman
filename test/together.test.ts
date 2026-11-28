@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,6 +14,9 @@ import { fakeTerminal, tempRepo, updateTask } from "./helpers.ts";
 
 process.env.CLAUDE_CONFIG_DIR = mkdtempSync(join(tmpdir(), "foreman-claude-"));
 writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, ".claude.json"), "{}");
+
+// Each test makes worktrees and real merges, which take 6-8s while other suites load the machine, past bun's 5s default.
+setDefaultTimeout(30_000);
 
 function withPrs(changes: Record<string, Record<string, string>>) {
   const repo = tempRepo();
