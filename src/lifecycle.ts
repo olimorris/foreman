@@ -32,7 +32,8 @@ export const holdsSlot = (t: Pick<Task, "status">) => !isFinished(t);
 export const isPaused = (t: Pick<Task, "status">) => t.status === "over-budget" || t.status === "limited";
 
 const NEEDS_USER: TaskStatus[] = ["needs-decision", "blocked", "over-budget", "pr-open"];
-export const needsUser = (t: Pick<Task, "status" | "workerClosed">) => NEEDS_USER.includes(t.status) || (!!t.workerClosed && !isFinished(t));
+// A worker that reports done and then closes has finished its part, so only a running worker closing looks like a crash.
+export const needsUser = (t: Pick<Task, "status" | "workerClosed">) => NEEDS_USER.includes(t.status) || (!!t.workerClosed && t.status === "running");
 
 // Foreman closed these workers' tabs itself, so their sessions are gone until a resume.
 const CLOSED: TaskStatus[] = ["over-budget", "limited", "torn-down"];

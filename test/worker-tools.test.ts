@@ -66,6 +66,15 @@ test("a report on a torn-down task tells the worker to stop and leaves events.js
   expect(readRunLog(repo)).toMatchObject([{ task: "T1", what: "late-report", note: "done: built tags" }]);
 });
 
+test("a proposal on a torn-down task is refused before the decision is recorded", async () => {
+  const { repo, call } = setup();
+  writeFileSync(join(repo.foreman, "tasks.json"), JSON.stringify({ tasks: [{ ...task("T1", repo.root), status: "torn-down" }] }));
+  const r = await call("propose", { decision: "Tags are lowercase", body: "Mixed case splits one tag in two." });
+  expect(r).toEqual({ text: "T1 was torn down, so Foreman didn't record this proposal. Stop working on T1", isError: true });
+  expect(loadDecisions(repo)).toEqual([]);
+  expect(readEvents(repo, "T1")).toEqual([]);
+});
+
 test("a proposal leaves the task running", async () => {
   const { repo, call } = setup();
   await call("propose", { decision: "Tags are lowercase", body: "Mixed case splits one tag in two." });

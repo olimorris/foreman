@@ -149,3 +149,12 @@ test("a task whose worker closed keeps its status, gains the note in status, the
   expect(gatherPane(repo).tasks.find((t) => t.task.id === "T1")!.task.workerClosed).toBe(true);
   expect(gather(repo, undefined).unfinished).toContainEqual({ id: "T1", title: "T1", reason: "still being built, worker closed" });
 });
+
+test("a done task whose worker closed stays in progress, with the note", () => {
+  const repo = tempRepo();
+  ensureForeman(repo);
+  writeFileSync(join(repo.foreman, "tasks.json"), JSON.stringify({ tasks: [task("T1", "done", { workerClosed: true })] }));
+  const lines = statusView(repo, PLAIN, false).split("\n");
+  expect(lines.some((l) => l.startsWith("Needs you"))).toBe(false);
+  expect(lines.find((l) => l.startsWith("  T1"))).toContain("finished, in review, worker closed");
+});

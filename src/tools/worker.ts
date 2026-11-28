@@ -60,6 +60,7 @@ export const WORKER_TOOLS: Tool[] = [
     roles: ["worker"],
     handler: (args, s) => {
       const by = taskOf(s);
+      if (findTask(s.repo, by).status === "torn-down") throw new Error(`${by} was torn down, so Foreman didn't record this proposal. Stop working on ${by}`);
       const paths = typeof args.paths === "string" ? args.paths.split(/\s+/).filter(Boolean) : [];
       const d = propose(s.repo, { title: String(args.decision).trim(), body: String(args.body), paths, supersedes: [], by });
       transition(s.repo, by, { type: "proposed", decision: d.id, title: d.title });

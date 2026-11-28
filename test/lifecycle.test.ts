@@ -387,7 +387,7 @@ describe("the task lifecycle", () => {
     const closed = (f: (t: Task) => boolean) => statuses.filter((status) => f(task({ status, workerClosed: true })));
     expect(which(isFinished)).toEqual(["merged", "torn-down"]);
     expect(which(needsUser)).toEqual(["over-budget", "blocked", "needs-decision", "pr-open"]);
-    expect(closed(needsUser)).toEqual(["running", "over-budget", "limited", "done", "blocked", "needs-decision", "pr-open"]);
+    expect(closed(needsUser)).toEqual(["running", "over-budget", "blocked", "needs-decision", "pr-open"]);
     expect(closed(tabOpen)).toEqual([]);
     expect(closed(canHear)).toEqual([]);
     expect(which(tabOpen)).toEqual(["running", "done", "blocked", "needs-decision", "pr-open", "merged"]);

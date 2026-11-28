@@ -253,7 +253,7 @@ A pane beside the orchestrator shows the run's status:
 - **Up next**: planned tasks in the order they'll start, with each task's dependencies. A short pane shows as many as fit and counts the rest
 - **Recent**: the last few things that happened
 
-A worker that goes quiet turns yellow, then red. When a worker's tab closes, its task keeps its status and moves to Needs you with "worker closed" beside it, such as "working, worker closed". `foreman status` and the run summary show the same note. The orchestrator asks you whether to resume the worker or tear the task down.
+A worker that goes quiet turns yellow, then red. When a worker's tab closes, its task keeps its status and shows "worker closed" beside it. A task that was still being built moves to Needs you as "working, worker closed", and the orchestrator asks you whether to resume the worker or tear the task down. A task whose worker reported done before closing stays where it was. `foreman status` and the run summary show the same note.
 
 ## :gear: Configuration
 

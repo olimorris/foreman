@@ -109,7 +109,10 @@ export function renderPane(p: PaneInput, width: number, colour = false, height =
   };
   section("Working", active.filter((t) => !needsYou(t) && ["running", "done", "limited"].includes(t.task.status)).flatMap((t) => {
     if (t.task.status === "limited") return [head(t, usd(t.spent)), detail("paused until the usage limit resets", "yellow")];
-    if (t.task.status === "done") return [head(t, usd(t.spent)), detail(p.usageLimit ? "review waits for the usage limit" : `in review, round ${(t.task.reviews ?? 0) || 1}`, p.usageLimit ? "yellow" : "cyan")];
+    if (t.task.status === "done") {
+      const review = p.usageLimit ? "review waits for the usage limit" : `in review, round ${(t.task.reviews ?? 0) || 1}`;
+      return [head(t, usd(t.spent)), detail(`${review}${t.task.workerClosed ? ", worker closed" : ""}`, p.usageLimit ? "yellow" : "cyan")];
+    }
     const a = t.activity;
     if (!a) return [head(t, usd(t.spent)), detail("starting")];
     const q = quiet(a);
