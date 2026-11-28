@@ -198,7 +198,17 @@ const runningPlan = (repo: Repo, stored: Plan): boolean => {
   return !stored.tasks.every((t) => done(t.id));
 };
 
+// A finished plan's ids are all spent: reusing them makes next say every task has started and run nothing.
+function reusedIds(repo: Repo, plan: Plan): string[] {
+  const stored = loadPlan(repo);
+  const own = new Set(stored && runningPlan(repo, stored) ? stored.tasks.map((t) => t.id) : []);
+  const used = new Set(loadTasks(repo).map((t) => t.id));
+  return plan.tasks.map((t) => t.id).filter((id) => used.has(id) && !own.has(id));
+}
+
 export function savePlan(repo: Repo, plan: Plan): void {
+  const reused = reusedIds(repo, plan);
+  if (reused.length) throw new Error(`${reused.join(", ")} ${reused.length > 1 ? "are" : "is"} already used by earlier tasks. Give the plan's tasks new ids`);
   mkdirSync(join(repo.foreman, "plan"), { recursive: true });
   for (const t of plan.tasks) writeFileSync(planBrief(repo, t.id), `# ${t.id}: ${t.title}\n\n${t.brief}`);
   // Re-storing an edited plan mid-run would otherwise switch automerge off and leave approved PRs unmerged.

@@ -134,6 +134,29 @@ test("checkModel takes Claude Code's aliases and full ids, and nothing that look
   expect(() => checkModel("")).toThrow("the model is empty");
 });
 
+describe("reused task ids", () => {
+  test("a plan reusing a finished task's id is refused with the ids named", () => {
+    const repo = tempRepo();
+    withTasks(repo, (tasks) => void tasks.push(task("T1", ["a"], { status: "merged", mergedAt: "now" }), task("T2", ["b"], { status: "torn-down" })));
+    expect(() => savePlan(repo, parsePlan(PLAN))).toThrow("T1, T2 are already used by earlier tasks. Give the plan's tasks new ids");
+  });
+
+  test("a finished plan's ids are spent even though the old plan held them", () => {
+    const repo = tempRepo();
+    savePlan(repo, parsePlan(PLAN));
+    const ids = parsePlan(PLAN).tasks.map((t) => t.id);
+    withTasks(repo, (tasks) => void tasks.push(...ids.map((id) => task(id, ["x"], { status: "merged", mergedAt: "now" }))));
+    expect(() => savePlan(repo, parsePlan(PLAN))).toThrow("already used by earlier tasks");
+  });
+
+  test("re-saving a plan with its own ids still works while it runs", () => {
+    const repo = tempRepo();
+    savePlan(repo, parsePlan(PLAN));
+    withTasks(repo, (tasks) => void tasks.push(task("T1", ["src/types.ts"], { status: "merged", mergedAt: "now" })));
+    expect(() => savePlan(repo, parsePlan(PLAN))).not.toThrow();
+  });
+});
+
 describe("foreman workers", () => {
   const option = process.env.CLAUDE_PLUGIN_OPTION_MAXWORKERS;
   beforeEach(() => void delete process.env.CLAUDE_PLUGIN_OPTION_MAXWORKERS);
