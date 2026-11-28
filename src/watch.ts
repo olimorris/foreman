@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { logRun, readEvents, type TaskEvent } from "./events.ts";
 import { loadDecisions, type Decision } from "./ledger.ts";
@@ -23,6 +23,7 @@ import { blockLine, syncBlocks, type PermissionBlock } from "./permissions.ts";
 import { busy, commandName, isWorker, pidAlive, processesIn, sample, tidy, unstoppableLine, type CpuSample, type Proc } from "./procs.ts";
 import { andList, clip } from "./text.ts";
 import { needsOrchestrator, sync } from "./sync.ts";
+import { holder, take } from "./lock.ts";
 
 export type PrState = { state: string; comments: number; base?: string; head?: string; sha?: string; draft?: boolean; checks?: Check[] };
 export type TrackedPr = { key: string; number: number; base?: string };
@@ -352,11 +353,9 @@ export type Watching = { signal?: AbortSignal; notice?: (notice: string) => void
 
 // Runs the watcher's passes until one finds something for the orchestrator, and returns that line.
 export async function watchFor(repo: Repo, base: string, term: Terminal, { signal, notice, wait = waitForChange }: Watching = {}): Promise<string> {
-  const pidFile = join(repo.foreman, "watch.pid");
-  const other = readPid(pidFile);
-  if (other && pidAlive(other)) return `watcher: already running (pid ${other})`;
+  const lock = take(repo, "watcher");
+  if (typeof lock === "string") return lock;
   mkdirSync(join(repo.foreman, "tasks"), { recursive: true });
-  writeFileSync(pidFile, String(process.pid));
 
   const cursorFile = join(repo.foreman, "watch.cursor");
   let cursor: Cursor = existsSync(cursorFile) ? JSON.parse(readFileSync(cursorFile, "utf8")) : { events: {}, exited: [] };
@@ -432,14 +431,8 @@ export async function watchFor(repo: Repo, base: string, term: Terminal, { signa
       if (lastGh) await wait(watched, POLL_MS, signal);
     }
   } finally {
-    release(repo);
+    lock.release();
   }
-}
-
-// Only the watcher that armed may disarm, so a second one turned away can't clear the first one's pid.
-function release(repo: Repo): void {
-  const pidFile = join(repo.foreman, "watch.pid");
-  if (readPid(pidFile) === process.pid) rmSync(pidFile, { force: true });
 }
 
 export const resumePrompt = (repo: Repo, id: string) =>
@@ -474,16 +467,7 @@ const waitForChange: WaitForChange = async (paths, ms, signal) => {
   proc.kill();
 };
 
-export function readPid(file: string): number | undefined {
-  if (!existsSync(file)) return undefined;
-  const pid = Number(readFileSync(file, "utf8").trim());
-  return Number.isInteger(pid) && pid > 0 ? pid : undefined;
-}
-
-export function watcherArmed(repo: Repo): boolean {
-  const pid = readPid(join(repo.foreman, "watch.pid"));
-  return pid !== undefined && pidAlive(pid);
-}
+export const watcherArmed = (repo: Repo) => holder(repo, "watcher") !== undefined;
 
 // What GitHub said about a PR on the watcher's last poll, so status and the pane can tell a PR with no checks from one whose checks haven't run.
 export function seenPr(repo: Repo, number: number): PrState | undefined {
