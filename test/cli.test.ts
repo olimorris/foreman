@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -31,4 +32,46 @@ test("foreman remove refuses outside a git repo without touching anything", () =
   const r = cli("remove");
   expect(r.err).toContain("not inside a git repository");
   expect(r.code).toBe(1);
+});
+
+describe("bin/foreman", () => {
+  // A stand-in cli.ts next to a copy of the script, so the handoff runs without a real claude or tab.
+  const launcher = (cli: string) => {
+    const dir = mkdtempSync(join(tmpdir(), "foreman-bin-"));
+    mkdirSync(join(dir, "bin"));
+    mkdirSync(join(dir, "src"));
+    copyFileSync(join(import.meta.dir, "..", "bin", "foreman"), join(dir, "bin", "foreman"));
+    writeFileSync(join(dir, "src", "cli.ts"), cli);
+    const tmp = mkdtempSync(join(tmpdir(), "foreman-tmp-"));
+    return (...args: string[]) => {
+      const p = Bun.spawnSync(["sh", join(dir, "bin", "foreman"), ...args], { env: { ...process.env, TMPDIR: tmp } });
+      return { out: p.stdout.toString(), code: p.exitCode, left: readdirSync(tmp) };
+    };
+  };
+  const handsOff = launcher(`
+    const file = process.env.FOREMAN_EXEC;
+    if (Bun.argv[2] === "up" && file && Bun.argv[3] !== "--refuse") require("node:fs").writeFileSync(file, "exec sh -c 'echo \\"handed [$FOREMAN_EXEC]\\"; exit 7'");
+    console.log("foreman " + Bun.argv[2] + " [" + (file ?? "") + "]");
+    process.exitCode = 3;
+  `);
+
+  test("foreman up runs the command it was handed after Foreman exits, with claude's exit code", () => {
+    const r = handsOff("up");
+    expect(r.out).toMatch(/^foreman up \[.+\]\nhanded \[\]\n$/);
+    expect(r.code).toBe(7);
+    expect(r.left).toEqual([]);
+  });
+
+  test("foreman up that hands nothing over exits with Foreman's own code", () => {
+    const r = handsOff("up", "--refuse");
+    expect(r.out).toMatch(/^foreman up \[.+\]\n$/);
+    expect(r.code).toBe(3);
+    expect(r.left).toEqual([]);
+  });
+
+  test("other commands get no handoff file", () => {
+    const r = handsOff("status");
+    expect(r.out).toBe("foreman status []\n");
+    expect(r.code).toBe(3);
+  });
 });

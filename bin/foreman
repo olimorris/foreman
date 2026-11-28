@@ -1,4 +1,14 @@
 #!/bin/sh
 # Resolve symlinks first, so a link in ~/.local/bin still finds the source next to the real script.
 root="$(cd "$(dirname "$(realpath "$0")")/.." && pwd -P)"
+# foreman up hands its process to claude, so the user's shell waits on claude itself and quitting it gives the pane back, the same as typing claude.
+if [ "$1" = up ]; then
+  handoff="$(mktemp "${TMPDIR:-/tmp}/foreman-up.XXXXXX")" || exit 1
+  FOREMAN_EXEC="$handoff" bun "$root/src/cli.ts" "$@"
+  code=$?
+  cmd="$(cat "$handoff")"
+  rm -f "$handoff"
+  [ -n "$cmd" ] && eval "$cmd"
+  exit "$code"
+fi
 exec bun "$root/src/cli.ts" "$@"
