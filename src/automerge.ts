@@ -46,10 +46,6 @@ export function changedFiles(repo: Repo, base: string, head: string): string[] |
   return r.code === 0 ? r.stdout.split("\n").filter(Boolean) : undefined;
 }
 
-// Whether automerge would merge this PR once its checks pass, for the line in the PR that says who merges it.
-export const foremanMerges = (automerge: boolean, risk: Risk | undefined, max: Risk, hits: string[] | undefined): boolean =>
-  automerge && !aboveRisk(risk, max) && !hits;
-
 type Rollup = { __typename?: string; name?: string; context?: string; status?: string; conclusion?: string; state?: string };
 
 const PASSED = ["SUCCESS", "NEUTRAL", "SKIPPED"];

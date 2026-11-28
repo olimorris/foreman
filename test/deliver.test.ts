@@ -58,37 +58,28 @@ test("the packet carries intent, change, screenshots, verdict and risk", () => {
   expect(md).toContain("- D-1 Notes carry tags (accepted)");
   expect(md).toContain('| home | <img src="https://x/b.png" width="400"> | <img src="https://x/a.png" width="400"> |');
   expect(md).toContain("**low**: Copy change only.");
-  expect(md).toContain("A person set its scope and merges it.");
+  expect(md).toContain("AI made this PR.");
 });
 
-test("with automerge on, the packet says Foreman merges the PR", () => {
+test("the AI Usage line says AI made the PR and never who merges it", () => {
   const { repo } = setup(["T1"]);
-  const md = renderPacket({ task: findTask(repo, "T1"), intent: "Greet.", stat: "", verdict: approve, round: 1, decisions: [], shots: [], automerge: true, models: { worker: [], reviewer: [] } });
-  expect(md).toContain("AI wrote this change. A person set its scope, and Foreman merges it once its checks pass.");
+  const packet = (verdict: Verdict) => renderPacket({ task: findTask(repo, "T1"), intent: "Greet.", stat: "", verdict, round: 1, decisions: [], shots: [], models: { worker: [], reviewer: [] } });
+  for (const risk of ["low", "medium", "high"] as const) expect(packet({ ...approve, risk })).toContain("## AI Usage\n\nAI made this PR.\n\n**Tools and models used:**");
+  expect(packet(approve)).not.toMatch(/merges it/);
 });
 
-test("a PR above maxRisk, or one that touches a protected path, says a person merges it", () => {
-  const { repo } = setup(["T1"]);
-  const packet = (extra: object) => renderPacket({ task: findTask(repo, "T1"), intent: "Greet.", stat: "", verdict: approve, round: 1, decisions: [], shots: [], automerge: true, models: { worker: [], reviewer: [] }, ...extra });
-  const person = "AI wrote this change. A person set its scope and merges it.";
-  expect(packet({ verdict: { ...approve, risk: "medium" } })).toContain(person);
-  expect(packet({ verdict: { ...approve, risk: "medium" }, maxRisk: "medium" })).toContain("Foreman merges it once its checks pass");
-  expect(packet({ protectedFiles: ["migrations/0004.sql"] })).toContain(person);
-  expect(packet({ protectedFiles: [] })).toContain(person);
-});
-
-test("deliver checks the branch's files against the protect list", () => {
+test("deliver writes the same line with automerge on, off and a protected path", () => {
   const { repo, commit } = setup(["T1"]);
   commit("T1");
   writeRound(repo, "T1", 1, { verdict: approve });
   updateTask(repo, "T1", { reviews: 1 });
-  savePlan(repo, { title: "Greet", automerge: true, tasks: [] });
   const usage = () => readFileSync(deliver(repo, "T1", { dryRun: true, title: "feat: greet" }).packet, "utf8");
-  expect(usage()).toContain("Foreman merges it once its checks pass");
+  expect(usage()).toContain("AI made this PR.");
+  savePlan(repo, { title: "Greet", automerge: true, tasks: [] });
+  expect(usage()).toContain("AI made this PR.");
   saveConfig(repo, { protect: ["*.txt"] });
-  expect(usage()).toContain("A person set its scope and merges it.");
-  saveConfig(repo, { protect: ["migrations/**"] });
-  expect(usage()).toContain("Foreman merges it once its checks pass");
+  expect(usage()).toContain("AI made this PR.");
+  expect(usage()).not.toMatch(/merges it/);
 });
 
 test("deliver refuses until the latest review approves, then writes the packet", () => {
