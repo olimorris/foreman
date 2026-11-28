@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeAdrs } from "../src/adrwrite.ts";
 import { saveConfig } from "../src/config.ts";
-import { accept, overlaps, recipients, reject, writeIndex } from "../src/decisions.ts";
+import { accept, findContext, overlaps, recipients, reject, writeIndex } from "../src/decisions.ts";
 import { must, run } from "../src/exec.ts";
 import { findDecision, propose, recordPath } from "../src/ledger.ts";
 import type { Repo } from "../src/paths.ts";
@@ -95,4 +95,16 @@ test("writeAdrs commits records on their own branch without touching the main ch
   expect(run(["git", "-C", repo.root, "worktree", "list"]).stdout.trim().split("\n")).toHaveLength(1);
   expect(findDecision(repo, "D-1").adr).toEqual({ number: 3, file: "docs/decisions/0003-workers-own-their-folders.md", pr: undefined });
   expect(() => writeAdrs(repo, { dryRun: false, push: false, base: "main" })).toThrow("no accepted decisions");
+});
+
+test("the repo's glossary is found as CONTEXT.md or GLOSSARY.md, at the root or in docs", () => {
+  const { root } = tempRepo();
+  expect(findContext(root)).toBeUndefined();
+  mkdirSync(join(root, "docs"));
+  writeFileSync(join(root, "docs", "GLOSSARY.md"), "# Terms\n");
+  expect(findContext(root)).toBe("docs/GLOSSARY.md");
+  writeFileSync(join(root, "GLOSSARY.md"), "# Terms\n");
+  expect(findContext(root)).toBe("GLOSSARY.md");
+  writeFileSync(join(root, "CONTEXT.md"), "# Terms\n");
+  expect(findContext(root)).toBe("CONTEXT.md");
 });

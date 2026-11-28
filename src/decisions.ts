@@ -111,5 +111,5 @@ export function writeIndex(repo: Repo, base = defaultBase(repo)): string {
 }
 
 export function findContext(root: string): string | undefined {
-  return ["CONTEXT.md", "docs/CONTEXT.md"].find((p) => existsSync(join(root, p)));
+  return ["CONTEXT.md", "docs/CONTEXT.md", "GLOSSARY.md", "docs/GLOSSARY.md"].find((p) => existsSync(join(root, p)));
 }

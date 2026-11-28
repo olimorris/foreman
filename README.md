@@ -15,7 +15,7 @@ Here's my backlog: BACKLOG.md. The deadline is tomorrow. Do it as cheaply as you
 
 ## :firecracker: The problem
 
-A single Claude Code session won't chomp through that backlog. Five Claude Code sessions might, but you'll have to review every PR. Which one goes first? What did each worker assume? Do the changes conflict?! **Congratulations - you've just become the bottleneck**.
+A single Claude Code session won't chomp through that backlog. Five Claude Code sessions might, but you'll be relying on your prompting skills to enable the orchestration, covering every edge case. Which item goes first? How are dependencies resolved? When should the main agent reach out to me?! **Congratulations - you've just become the bottleneck**.
 
 ## :sunrise: What you wake up to
 
@@ -85,11 +85,9 @@ Every PR in that list has already passed the reviewer. The reviewer can send a c
 - :hammer_and_wrench: Uses your skills to build, review and document work
 - :raised_hand: Leaves merging to you unless you enable automerge
 
-[What Foreman guarantees](#what-foreman-guarantees)
-
 ## How Foreman works
 
-You talk to one Claude Code session, the orchestrator. It turns your backlog into tasks and starts a worker for each one in its own tab.
+You talk to one Claude Code session, the orchestrator. It turns your backlog into tasks (`Tn`) and starts a worker (`Wn`) for each one in its own tab.
 
 Each worker gets its own git worktree. A worktree is a second checkout of your repo, with its own branch and its own copy of the files. Workers can edit, build and run tests at the same time without touching each other's files or the checkout you're working in. Each task also owns a set of paths, and a task that shares paths with a running one waits its turn.
 
@@ -163,19 +161,52 @@ Read https://raw.githubusercontent.com/olimorris/foreman/main/docs/agents.md and
 
 ## :rocket: Usage
 
-In your repo, start Foreman with:
+In your repo, run:
 
 ```sh
 foreman up
 ```
 
-The orchestrator starts in the pane you ran `foreman up` from, the same as running `claude` there. The status pane opens beside it, and worker tabs open in the same session. In Rex, Foreman renames that tab to "Foreman" and leaves your session's name alone. Outside a terminal Foreman supports, `foreman up` opens a new session named `foreman-<repo>` for the orchestrator instead.
+This starts the orchestrator in your current pane, with the status pane beside it. Tell it your backlog and deadline. It asks about anything that changes the work, writes a plan and starts once you approve it.
+
+`foreman up --new` starts a new conversation instead of carrying on the last one.
+
+### Check on a run
+
+| Command | What it shows |
+| --- | --- |
+| `foreman status` | What each task is doing |
+| `foreman summary` | The PRs to review, in order, and what still needs you |
+| `foreman timeline` | What happened when, and who waited |
+| `foreman budget` | What each task has spent against its limit |
+| `foreman pane` | Opens the status pane again beside this tab |
+
+### Steer a run
+
+| Command | What it does |
+| --- | --- |
+| `foreman workers 5` | Lets up to 5 workers run at once for this plan |
+| `foreman automerge on` | Lets Foreman merge approved PRs for this plan |
+| `foreman budget <task> <usd>` | Changes one task's spend limit |
+| `foreman note "<fact>"` | Tells every worker about a known problem, like a flaky test |
+| `foreman resume <task>` | Reopens a stopped worker |
+| `foreman restart <task>` | Closes a worker and reopens its session |
+
+`foreman help` lists every command.
+
+## :mag: In more detail
+
+### Starting the orchestrator
+
+The orchestrator starts in the pane you ran `foreman up` from, the same as running `claude` there. The status pane opens beside it, or in its own tab in Orca, and worker tabs open in the same session. In Rex, Foreman renames that tab to "Foreman" and leaves your session's name alone. Outside a terminal Foreman supports, `foreman up` opens a new session named `foreman-<repo>` for the orchestrator instead.
 
 The orchestrator resumes its last conversation in this repo. Use `foreman up --new` to start a new one. While an orchestrator is running for the repo, a second `foreman up` refuses to start another.
 
 To keep its context small, the orchestrator starts with only the built-in tools it needs and with Foreman's MCP server, not your own. With Telegram pings on, it keeps your MCP servers so the Telegram plugin can run. Your skills and plugins still load.
 
-Give the orchestrator your backlog and deadline. It asks about choices that change the work, then writes a plan. A plan with one task per backlog item, no cuts and no open decisions can start straight away. Otherwise, it waits for your approval. `foreman help` lists the commands.
+### During a run
+
+A plan with one task per backlog item, no cuts and no open decisions starts straight away. Any other plan waits for your approval.
 
 Once the plan starts, the orchestrator doesn't stop to ask you things. When a worker proposes a decision or asks a question, the orchestrator makes the call and carries on. Each PR's Decisions section lists the calls Foreman made for that task, so approving the PR agrees with them. To change one, comment on the PR. Only four kinds of question wait for you mid-run: spending more money, losing work, merging, and anything that would break one of your never rules.
 
@@ -183,19 +214,21 @@ Each task in the plan gets an ID like T1. IDs keep counting across plans in the 
 
 Tasks with one unmerged dependency can start on top of its approved, open PR. Set `stackTasks` to `false` if you want them to wait for the merge.
 
-### Status
-
-```sh
-foreman status
-```
+### Watching a run
 
 <img alt="foreman status" src="assets/README/foreman-status.png">
 
-### Cost
+`foreman summary` writes `.foreman/summary.md` and displays it. [What you wake up to](#sunrise-what-you-wake-up-to) shows an example.
 
-```sh
-foreman budget
-```
+<img alt="foreman timeline" src="assets/README/foreman-timeline.png">
+
+The timeline shows when each task started, when its worker went quiet and which tasks waited on it.
+
+<img alt="foreman pane" src="assets/README/foreman-pane.png">
+
+A pane beside the orchestrator shows the run's status. A worker that goes quiet turns yellow, then red. When the pane is too short for every planned task, "Up next" counts the ones it leaves out. When a worker's tab closes, its task keeps its status and shows "worker closed" beside it. A task that was still being built moves to Needs you as "working, worker closed", and the orchestrator asks you whether to resume the worker or tear the task down. A task whose worker reported done before closing stays where it was. `foreman status` and the run summary show the same note.
+
+### Cost
 
 <img alt="foreman budget" src="assets/README/foreman-budget.png">
 
@@ -224,19 +257,11 @@ Allowing `Bash(gh pr merge *)` cannot override Foreman's block on a worker's `gh
 
 ### Workers
 
-```sh
-foreman workers 5
-```
-
 This allows up to 5 workers for the current plan. The next plan uses `maxWorkers` from [Configuration](#gear-configuration).
 
 Lowering the limit lets running workers finish; new tasks wait until there's room. After raising it, ask the orchestrator to start the waiting tasks. `foreman workers` on its own shows the limit and where it comes from.
 
 ### Auto-merging PRs
-
-```sh
-foreman automerge on
-```
 
 Automerge applies to the current plan. You can also tell the orchestrator "feel free to merge". Foreman merges approved task PRs when their GitHub checks allow it. Pending or failing checks hold the merge. The orchestrator sends failures back to the worker unless they also fail on the base branch.
 
@@ -253,34 +278,6 @@ Foreman only merges its own task PRs, from `foreman/<task>` branches. Release PR
 The reviewer is instructed to reject a PR covered by a `never` rule about merging, such as "Merge a PR that changes a migration". Switching automerge on lists those rules.
 
 A PR built on another task's branch waits until that task merges. Foreman uses squash merges when the repo allows them. `foreman automerge off` hands merging back to you, and `foreman status` shows when it's on.
-
-### Summary
-
-```sh
-foreman summary
-```
-
-This writes `.foreman/summary.md` and displays it. [What you wake up to](#sunrise-what-you-wake-up-to) shows an example.
-
-### Timeline
-
-```sh
-foreman timeline
-```
-
-<img alt="foreman timeline" src="assets/README/foreman-timeline.png">
-
-The timeline shows when each task started, when its worker went quiet and which tasks waited on it.
-
-### Status pane
-
-```sh
-foreman pane
-```
-
-<img alt="foreman pane" src="assets/README/foreman-pane.png">
-
-A pane beside the orchestrator shows the run's status. A worker that goes quiet turns yellow, then red. When the pane is too short for every planned task, "Up next" counts the ones it leaves out. When a worker's tab closes, its task keeps its status and shows "worker closed" beside it. A task that was still being built moves to Needs you as "working, worker closed", and the orchestrator asks you whether to resume the worker or tear the task down. A task whose worker reported done before closing stays where it was. `foreman status` and the run summary show the same note.
 
 ## :gear: Configuration
 

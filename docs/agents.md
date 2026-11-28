@@ -6,12 +6,12 @@ You're helping someone use Foreman. This file tells you how it works, how to set
 
 Foreman is a Claude Code plugin. One Claude session, the orchestrator, runs a small crew of worker Claude sessions on one git repo. The orchestrator never writes code. It plans, writes a brief for each task and hands it to a worker. Each worker builds one task in its own git worktree, on a branch named `foreman/<task>`, in its own tab. A reviewer checks each finished task against the user's intent. Approved work becomes a PR, and the user merges every PR themselves, unless they switch on automerge.
 
-Tasks are named T1, T2 and so on. Workers are numbered W1, W2 and so on. Decisions are named D-1, D-2 and so on, and questions Q-1, Q-2 and so on.
+Tasks are named T1, T2 and so on, and the numbers keep counting across plans in the same repo. Workers are numbered W1, W2 and so on, and a finished task hands its number to the next one. Decisions are named D-1, D-2 and so on, and questions Q-1, Q-2 and so on.
 
 ## Requirements
 
 - macOS, inside a terminal app Foreman can drive. Rex (https://www.superlogical.com) is the default. Foreman detects the terminal it's in, so `FOREMAN_TERMINAL=<name>` is only needed to override that and pick another. `foreman doctor` lists the ones available, and each terminal's setup is in its folder under `src/integrations/`.
-- Claude Code 2.1.224 or later: `brew install --cask claude-code`.
+- Claude Code 2.1.331 or later: `brew install --cask claude-code`.
 - git, and gh signed in with `gh auth login`. Homebrew installs Bun, jq, fswatch and gh along with Foreman.
 - Web screenshots need Playwright's Chromium: `bunx playwright install chromium`.
 - macOS app screenshots need Xcode, and Screen Recording permission for the terminal in System Settings > Privacy & Security > Screen & System Audio Recording.
@@ -31,7 +31,7 @@ Uninstall: `brew uninstall foreman` removes the command and the plugin, but not 
 
 ## How a run goes
 
-1. The user opens their terminal in their repo and runs `foreman up`. This opens a terminal session named `foreman-<repo>` with the orchestrator, and a status pane beside it. If the user has run it in this repo before, the orchestrator carries on its last conversation.
+1. The user opens their terminal in their repo and runs `foreman up`. The orchestrator starts in that pane, with the status pane beside it, or in its own tab in Orca. Worker tabs open in the same terminal session. Outside a terminal Foreman supports, it opens a new session named `foreman-<repo>` instead. If the user has run it in this repo before, the orchestrator carries on its last conversation.
 2. The user gives the orchestrator a backlog and a deadline in plain words, or points it at a file.
 3. The orchestrator asks about anything unclear, then writes one plan: the tasks, what runs first, which model each task runs on and what it would cut. If each backlog item became one task, nothing is cut and no decision is open, it starts straight away and shows the plan. Otherwise it waits for the user to approve it.
 4. Workers start, up to `maxWorkers` at once. A task waits for the tasks it depends on, and for any running task that owns the same files.
@@ -113,7 +113,7 @@ Sessions that are already running keep working after an upgrade. Their hooks run
 - `foreman --version`: print the installed version.
 - `foreman up`: start the orchestrator and status pane in the current repo. The orchestrator carries on its last conversation in that repo, or starts a new one if it has none. Takes `--model <name>` to pick the orchestrator's model for that run, and `--new` to start a new conversation.
 - `foreman status`: what each task is doing, what's waiting to start and the questions waiting on the user.
-- `foreman pane`: reopen the status pane beside the current tab.
+- `foreman pane`: reopen the status pane beside the current tab, or in its own tab in Orca.
 - `foreman budget`: what each task has spent against its limit. `foreman cost` splits it into workers and reviews.
 - `foreman budget <usd>`, `foreman budget <task> <usd>`, `foreman budget --plan <usd>`: set the limit for every task, one task, or the plan.
 - `foreman budget reset`: start the plan's count again at $0 from now. The plan, its limit, every task's limit and every task's own spend stay as they are. `foreman budget`, the watcher's over-budget check and the spending room given to reviews and resumed workers all use the count since the reset. It's stored on the plan as `budgetResetAt`, so the next plan starts its own count. The orchestrator has no tool for it.
@@ -122,7 +122,7 @@ Sessions that are already running keep working after an upgrade. Their hooks run
 - `foreman restart <task>`: close a worker and reopen its session. Takes `--model <name>`.
 - `foreman summary`: write and show the run summary.
 - `foreman timeline [<task>]`: what happened to each task and when, and which tasks waited on a quiet worker.
-- `foreman automerge on`: let Foreman merge each task's PR once the reviewer approves it and every check passes, until the current plan finishes. The user can also tell the orchestrator "feel free to merge". It only merges task PRs from `foreman/<task>` branches, so release PRs, the decisions PR and the user's own PRs are never touched. A failing check never merges, and Foreman sends the worker to fix it. The `never` list still applies: the reviewer won't approve a PR that a rule about merging covers. A PR built on another task's branch waits until that task merges. Merges use squash when the repo allows it, then a merge commit, then rebase. `foreman automerge off` hands merging back, and `foreman automerge` prints whether it's on. `foreman status` shows "Automerge on" while it is.
+- `foreman automerge on`: let Foreman merge each task's PR once the reviewer approves it and every check passes, until the current plan finishes. The user can also tell the orchestrator "feel free to merge". It only merges task PRs from `foreman/<task>` branches, so release PRs, the decisions PR and the user's own PRs are never touched. A failing check never merges, and Foreman sends the worker to fix it unless the same check fails on the base branch too. A PR with no checks, a PR rated above `automerge.maxRisk` or a PR that touches a `protect` path stays with the user, and `foreman status` lists it under "Ready to merge" with the reason. The `never` list still applies: the reviewer won't approve a PR that a rule about merging covers. A PR built on another task's branch waits until that task merges. Merges use squash when the repo allows it, then a merge commit, then rebase. `foreman automerge off` hands merging back, and `foreman automerge` prints whether it's on. `foreman status` shows "Automerge on" while it is.
 - `foreman notes`, `foreman note "<fact>"`, `foreman note --remove <n>`: list, add or remove known problems every worker should know about, such as a test that deadlocks.
 - `foreman remove`: take Foreman's worktrees, branches and files out of the current repo. Takes `--discard` to remove them even when a task has unmerged work.
 
@@ -143,10 +143,13 @@ Settings live in `.foreman/config.json` in the user's repo. The file is plain JS
 - `testMinutes` (number, default 15): how long one test run can take before Foreman stops it as hung. Raise it for a slow suite.
 - `screenshots` (object): how to run the app for before and after screenshots. See below.
 - `prScreenshots` (`"local"` or `"branch"`, default `"local"`): `"local"` keeps screenshots on the user's machine and lists their paths in the PR. `"branch"` pushes them to a `foreman-screenshots` branch so they show in the PR on GitHub.
-- `never` (array of strings): things Foreman must never do in this repo, one plain sentence each, like `"Merge a release PR. The user cuts every release."`. The orchestrator gets the list in its session-start context and follows it above any other instruction. Every new brief lists it, and the reviewer treats a change that breaks one as an issue. An empty or missing list adds nothing. Nothing blocks these actions yet, so the list relies on each session following it.
+- `never` (array of strings): things Foreman must never do in this repo, one plain sentence each, like `"Merge a release PR. The user cuts every release."`. The orchestrator gets the list in its session-start context and follows it above any other instruction. Every new brief lists it, and the reviewer treats a change that breaks one as an issue. An empty or missing list adds nothing. Nothing blocks these actions in code, so the list relies on each session following it.
+- `always` (array of strings): things Foreman always does in this repo, one plain sentence each, like `"Fix a broken test, but get another worker to do it."`. They reach the orchestrator, every brief and the reviewer the same way as `never`. Where the two disagree, `never` wins.
+- `automerge` (object): `allowNoChecks` (boolean, default false) lets automerge merge an approved PR that has no checks, for repos with no CI. `maxRisk` (`"low"`, `"medium"` or `"high"`, default `"low"`) is the highest reviewer risk automerge accepts. Unknown values count as `"low"`.
+- `protect` (array of globs): files whose PRs automerge always leaves to the user, like `"migrations/**"`. Workers can still edit them.
 - `telegram` (object): turns on pings through Claude Code's Telegram plugin, like `{ "when": "only when a question has waited 10 minutes, or the run is finished" }`. `when` is free text in the user's own words, and the orchestrator gets it in its session-start context. Without `when`, the orchestrator pings when a question needs the user's answer or the run is finished. Without `telegram`, nothing changes. See "Telegram" below for setting up the plugin.
 - `prices` (object): prices for models Foreman doesn't know, so it can work out their cost. Maps a model id to dollars per million tokens: `{ "my-model": { "input": 3, "output": 15, "cacheRead": 0.3 } }`. Foreman already knows claude-fable-5-2, claude-opus-5-5, claude-sonnet-5-5 and claude-haiku-5-5.
-- `context` (string): the path to the repo's glossary of domain terms, which every brief points workers at. Foreman finds `CONTEXT.md` or `docs/CONTEXT.md` on its own.
+- `context` (string): the path to the repo's glossary of domain terms, which every brief points workers at. Foreman finds `CONTEXT.md` or `GLOSSARY.md`, at the repo root or in `docs/`, on its own.
 - `adr` (object): how the repo writes its architecture decision records. The orchestrator fills it in from the repo's ADR folder, or sets up a new one. Don't write it by hand.
 
 ### Screenshots
@@ -240,7 +243,7 @@ Put it in `~/.config/foreman/skills/pull-request` instead to use it in every rep
 - Something won't start: run `foreman doctor`.
 - Telegram pings stopped: another Claude Code session with the Telegram plugin on took the bot. Close it, then restart the orchestrator.
 - The orchestrator came back with an old conversation the user doesn't want: exit it and run `foreman up --new`.
-- `foreman up` says the session already exists: the orchestrator is already running in that terminal session. Switch to it in your terminal.
+- `foreman up` says the orchestrator is already running: one is running for this repo. Switch to its pane, or quit it first. Outside a supported terminal, it says the `foreman-<repo>` session already exists: switch to that session or close it.
 - The status pane is gone: run `foreman pane` from the orchestrator's tab.
 - A task stopped over budget: `foreman budget <task> <usd>`, then `foreman resume <task>`.
 - The orchestrator sits idle with tasks in flight: tell it to call `watch`.

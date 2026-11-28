@@ -218,7 +218,7 @@ function adr(repo: Repo, args: Args): string {
   const base = defaultBase(repo);
   switch (args.action) {
     case "detect": {
-      const snap = snapshot(repo, baseRef(repo, base), ["docs", "doc", "adr", "decisions", ".adr-dir", "CONTEXT.md"]);
+      const snap = snapshot(repo, baseRef(repo, base), ["docs", "doc", "adr", "decisions", ".adr-dir", "CONTEXT.md", "GLOSSARY.md"]);
       const conv = detectAdr(snap);
       const context = findContext(snap);
       saveConfig(repo, { ...(conv ? { adr: conv } : {}), ...(context ? { context } : {}) });
