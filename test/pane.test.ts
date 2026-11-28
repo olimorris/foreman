@@ -42,12 +42,15 @@ test("every line fits the pane, and a worker quiet past the stall time shows red
   expect(quiet).toContain("\x1b[31midle");
 });
 
-test("a running task whose worker tab has closed moves to Needs you", () => {
-  const closed = { ...sample, tasks: sample.tasks.map((t) => (t.task.id === "T2" ? { ...t, closed: true } : t)) };
-  const lines = renderPane(closed, 60);
+test("a task whose worker tab has closed moves to Needs you, keeping its status", () => {
+  const closed = { ...sample, tasks: [...sample.tasks.map((t) => (t.task.id === "T2" ? { ...t, task: { ...t.task, workerClosed: true } } : t)), row(task("T7", "done", { workerClosed: true }), { title: "tag chips" })] };
+  const lines = renderPane(closed, 80);
   const t2 = lines.findIndex((l) => l.includes("filter notes by tag"));
   expect(t2).toBeLessThan(lines.indexOf("WORKING"));
-  expect(lines[t2]).toContain("worker closed");
+  expect(lines[t2]).toContain("working, worker closed");
+  const t7 = lines.findIndex((l) => l.includes("tag chips"));
+  expect(t7).toBeLessThan(lines.indexOf("WORKING"));
+  expect(lines[t7]).toContain("finished, in review, worker closed");
 });
 
 test("while the account waits for its usage limit, the pane says when work resumes and which workers are paused", () => {

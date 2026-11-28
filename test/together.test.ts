@@ -5,12 +5,12 @@ import { join } from "node:path";
 import { saveConfig } from "../src/config.ts";
 import { must, run } from "../src/exec.ts";
 import { spawn } from "../src/spawn.ts";
-import { findTask, loadTasks, updateTask } from "../src/state.ts";
+import { findTask, loadTasks } from "../src/state.ts";
 import { gather, openPrs, renderSummary } from "../src/summary.ts";
 import { loadPlan } from "../src/plan.ts";
 import { mkdirSync } from "node:fs";
 import { failureHint, outputPath, staleness, together, togetherDir, togetherLine, type Together } from "../src/together.ts";
-import { fakeTerminal, tempRepo } from "./helpers.ts";
+import { fakeTerminal, tempRepo, updateTask } from "./helpers.ts";
 
 process.env.CLAUDE_CONFIG_DIR = mkdtempSync(join(tmpdir(), "foreman-claude-"));
 writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, ".claude.json"), "{}");

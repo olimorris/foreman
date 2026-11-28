@@ -15,8 +15,8 @@ import { loadPlan, readyTasks, maxWorkers, stackable } from "./plan.ts";
 import { pauseForLimit, restartWorker, resume, stopWorker } from "./stop.ts";
 import { clockAt, loadLimit, resetPhrase, resumeDue, saveLimit, type LimitHit, type UsageLimit } from "./limits.ts";
 import { taskDir } from "./paths.ts";
-import { inFlight, loadTasks, updateTask, type Task } from "./state.ts";
-import { tabOpen } from "./lifecycle.ts";
+import { inFlight, loadTasks, type Task } from "./state.ts";
+import { next, tabOpen, transition, type Event } from "./lifecycle.ts";
 import { checksOf, mergePr, repoMergeMethod, type Check, type Merge, type MergeMethod } from "./automerge.ts";
 import { outlook, type Outlook } from "./outlook.ts";
 import { blockLine, syncBlocks, type PermissionBlock } from "./permissions.ts";
@@ -28,7 +28,7 @@ import { holder, take } from "./lock.ts";
 export type PrState = { state: string; comments: number; base?: string; head?: string; sha?: string; draft?: boolean; checks?: Check[] };
 export type TrackedPr = { key: string; number: number; base?: string };
 export type Stall = { since: number; nudged: boolean; escalated: boolean; cpu?: CpuSample; measuredAt?: number; busyAt?: number };
-export type Cursor = { events: Record<string, number>; main?: string; exited: string[]; prs?: Record<string, PrState>; budget?: Record<string, number>; stalls?: Record<string, Stall>; restarts?: Record<string, number>; unanswered?: string[]; unstoppable?: number[]; limit?: UsageLimit; limitEnded?: number; held?: string[]; unmergeable?: Record<string, string>; noChecks?: number[]; tooRisky?: number[]; protected?: number[]; blocks?: string[] };
+export type Cursor = { events: Record<string, number>; main?: string; prs?: Record<string, PrState>; budget?: Record<string, number>; stalls?: Record<string, Stall>; restarts?: Record<string, number>; unanswered?: string[]; unstoppable?: number[]; limit?: UsageLimit; limitEnded?: number; held?: string[]; unmergeable?: Record<string, string>; noChecks?: number[]; tooRisky?: number[]; protected?: number[]; blocks?: string[] };
 export type Nudge = { id: string; text: string };
 
 export type Probes = {
@@ -48,7 +48,7 @@ export type Probes = {
 export type Spend = { costs: TaskCost[]; plan: number; budget: Budget };
 export type Stop = { id: string; note: string };
 
-export type ScanResult = { reasons: string[]; cursor: Cursor; nudge: Nudge[]; restart: string[]; pause: string[]; resume: string[]; merge: Merge[]; stop: Stop[]; sync: boolean; notice?: string };
+export type ScanResult = { reasons: string[]; cursor: Cursor; closed: string[]; nudge: Nudge[]; restart: string[]; pause: string[]; resume: string[]; merge: Merge[]; stop: Stop[]; sync: boolean; notice?: string };
 
 export type Clock = { now: number; stallMs: number; answerMs?: number; waiting?: (id: string) => string[] };
 
@@ -60,8 +60,9 @@ export const BUSY_STALLS = 4;
 const MIN_SAMPLE_MS = 10_000;
 
 export function scan(tasks: Task[], cursor: Cursor, probes: Probes, prs: TrackedPr[] = [], clock?: Clock): ScanResult {
-  const next: Cursor = { ...cursor, events: { ...cursor.events }, exited: [...cursor.exited], prs: { ...cursor.prs }, stalls: { ...cursor.stalls }, restarts: { ...cursor.restarts }, unanswered: [...(cursor.unanswered ?? [])], unmergeable: { ...cursor.unmergeable }, noChecks: [...(cursor.noChecks ?? [])], tooRisky: [...(cursor.tooRisky ?? [])], protected: [...(cursor.protected ?? [])], ...(cursor.limit ? { limit: { ...cursor.limit, paused: [...cursor.limit.paused] } } : {}) };
+  const next: Cursor = { ...cursor, events: { ...cursor.events }, prs: { ...cursor.prs }, stalls: { ...cursor.stalls }, restarts: { ...cursor.restarts }, unanswered: [...(cursor.unanswered ?? [])], unmergeable: { ...cursor.unmergeable }, noChecks: [...(cursor.noChecks ?? [])], tooRisky: [...(cursor.tooRisky ?? [])], protected: [...(cursor.protected ?? [])], ...(cursor.limit ? { limit: { ...cursor.limit, paused: [...cursor.limit.paused] } } : {}) };
   const reasons: string[] = [];
+  const closed: string[] = [];
   const nudge: Nudge[] = [];
   const restart: string[] = [];
   const working: string[] = [];
@@ -89,12 +90,7 @@ export function scan(tasks: Task[], cursor: Cursor, probes: Probes, prs: Tracked
 
     if (!tabOpen(task)) continue;
     const alive = probes.alive(task);
-    // A resumed worker can exit again, and that exit must be reported too.
-    if (alive) next.exited = next.exited.filter((id) => id !== task.id);
-    else if (!next.exited.includes(task.id)) {
-      reasons.push(`exited ${task.id}`);
-      next.exited.push(task.id);
-    }
+    if (!alive) closed.push(task.id);
     if (alive && task.status === "running") working.push(task.id);
     if (prompted.has(task.id)) delete next.stalls![task.id];
     else if (alive && clock && !next.limit) checkStall(task, probes, clock, next, reasons, nudge, restart);
@@ -155,7 +151,7 @@ export function scan(tasks: Task[], cursor: Cursor, probes: Probes, prs: Tracked
 
   const stop = checkBudget(probes.spend?.(tasks), next, reasons);
   const { pause, resume, notice } = waitOutLimit(tasks, next, working, reasons, clock?.now);
-  return { reasons, cursor: next, nudge, restart, pause, resume, merge, stop, sync: syncNow, notice };
+  return { reasons, cursor: next, closed, nudge, restart, pause, resume, merge, stop, sync: syncNow, notice };
 }
 
 // Words a worker uses when a rebase didn't go cleanly. A false match only costs the orchestrator a look.
@@ -180,6 +176,8 @@ function checkBudget(spend: Spend | undefined, cursor: Cursor, reasons: string[]
 
 // What a pass does to the workers and PRs. The watcher's own adapter acts for real, and tests record the calls.
 export type Effects = {
+  // Records that the worker's tab closed, which wakes the orchestrator on the next pass.
+  closed(task: Task): void;
   pause(task: Task, note: string): void;
   resume(task: Task): void;
   nudge(task: Task, text: string): void;
@@ -197,6 +195,11 @@ export function applyPass(result: ScanResult, tasks: Task[], effects: Effects, n
   const task = (id: string) => tasks.find((t) => t.id === id)!;
   const why = (err: unknown) => (err instanceof Error ? err.message : String(err));
   let merged = 0;
+  for (const id of result.closed) {
+    try {
+      effects.closed(task(id));
+    } catch {}
+  }
   if (result.sync) {
     const moved = `main-moved ${result.cursor.main!.slice(0, 8)}`;
     try {
@@ -337,15 +340,18 @@ function ghPr(root: string, number: number): PrState | undefined {
 }
 
 // A closed or early-merged PR stays "pr-open" in the task's status, and foreman next must not start new work on its branch.
-export function prPatches(tasks: Task[], prs: TrackedPr[], seen: Record<string, PrState>): [string, Partial<Task>][] {
-  return prs.flatMap(({ key, number, base }): [string, Partial<Task>][] => {
-    const task = tasks.find((t) => t.id === key);
+function recordPrs(repo: Repo, tasks: Task[], prs: TrackedPr[], seen: Record<string, PrState>): void {
+  for (const { key, number } of prs) {
     const s = seen[`${number}`];
-    if (!task || !s) return [];
-    if (s.state === "CLOSED" && !task.prClosed) return [[key, { prClosed: true }]];
-    if (s.state === "MERGED" && s.base && s.base !== base && !task.mergedInto) return [[key, { mergedInto: s.base }]];
-    return [];
-  });
+    const task = tasks.find((t) => t.id === key);
+    if (!s || !task) continue;
+    const event: Event = { type: "pr-seen", state: s.state, base: s.base };
+    // Passes come every 30 seconds, and most see the same PR as the last one did.
+    if (!Object.keys(next(task, event)).length) continue;
+    try {
+      transition(repo, key, event);
+    } catch {}
+  }
 }
 
 export type WaitForChange = (paths: string[], ms: number, signal?: AbortSignal) => Promise<void>;
@@ -358,7 +364,7 @@ export async function watchFor(repo: Repo, base: string, term: Terminal, { signa
   mkdirSync(join(repo.foreman, "tasks"), { recursive: true });
 
   const cursorFile = join(repo.foreman, "watch.cursor");
-  let cursor: Cursor = existsSync(cursorFile) ? JSON.parse(readFileSync(cursorFile, "utf8")) : { events: {}, exited: [] };
+  let cursor: Cursor = existsSync(cursorFile) ? JSON.parse(readFileSync(cursorFile, "utf8")) : { events: {} };
   const probes: Probes = {
     events: (id) => readEvents(repo, id),
     mainSha: () => run(["git", "-C", repo.root, "rev-parse", baseRef(repo, base)]).stdout.trim() || undefined,
@@ -378,6 +384,7 @@ export async function watchFor(repo: Repo, base: string, term: Terminal, { signa
   let lastGh = 0;
   let method: MergeMethod | undefined;
   const effects: Effects = {
+    closed: (task) => void transition(repo, task.id, { type: "worker-closed" }),
     pause: (task, note) => pauseForLimit(repo, task, term, note),
     resume: (task) => void resume(repo, task.id, term, task.tab!.session, { prompt: resumePrompt(repo, task.id), note: "the usage limit reset" }),
     nudge: (task, text) => {
@@ -390,7 +397,6 @@ export async function watchFor(repo: Repo, base: string, term: Terminal, { signa
     sync: () => {
       const r = sync(repo, base, term);
       for (const id of r.retargeted) logRun(repo, id, "pr-updated", `moved to ${base} by the watcher's sync`);
-      for (const id of r.asked) logRun(repo, id, "rebase-asked");
       return needsOrchestrator(repo, base, r);
     },
   };
@@ -419,7 +425,7 @@ export async function watchFor(repo: Repo, base: string, term: Terminal, { signa
       const prs = trackedPrs(tasks, loadDecisions(repo)).filter((p) => !["MERGED", "CLOSED"].includes(cursor.prs?.[`${p.number}`]?.state ?? ""));
       const result = scan(tasks, cursor, { ...probes, pr: ghDue ? (n) => ghPr(repo.root, n) : undefined, processes: (t) => procs.get(t.id) ?? [], blocks: () => blocks }, prs, { now: Date.now(), stallMs, answerMs: answerMs(repo), waiting });
       cursor = result.cursor;
-      for (const [id, patch] of prPatches(tasks, prs, cursor.prs ?? {})) updateTask(repo, id, patch);
+      recordPrs(repo, tasks, prs, cursor.prs ?? {});
       result.reasons.unshift(...untidy);
       saveLimit(repo, cursor.limit);
       // The next pass polls GitHub straight away, so the usual merged line wakes the orchestrator.
@@ -428,7 +434,8 @@ export async function watchFor(repo: Repo, base: string, term: Terminal, { signa
       writeFileSync(cursorFile, JSON.stringify(cursor));
       if (result.notice) notice?.(result.notice);
       if (result.reasons.length) return result.reasons.join("; ");
-      if (lastGh) await wait(watched, POLL_MS, signal);
+      // A closed tab's line is in events.jsonl now, and waiting would hold it until the next file change or poll.
+      if (lastGh && !result.closed.length) await wait(watched, POLL_MS, signal);
     }
   } finally {
     lock.release();

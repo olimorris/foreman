@@ -34,7 +34,7 @@ test("notes are numbered, kept in a readable file, and removed by number", () =>
 
 test("a new note reaches every running worker except the one that added it", () => {
   const repo = tempRepo();
-  withTasks(repo, (tasks) => tasks.push(task("T1"), task("T2", "done"), task("T3"), task("T4", "exited"), task("T5", "torn-down"), task("T6", "over-budget"), task("T7", "limited"), task("T8", "merged")));
+  withTasks(repo, (tasks) => tasks.push(task("T1"), task("T2", "done"), task("T3"), { ...task("T4"), workerClosed: true }, task("T5", "torn-down"), task("T6", "over-budget"), task("T7", "limited"), task("T8", "merged")));
   const term = fakeTerminal();
   const note = addNote(repo, "port 3000 is taken on this machine", "T3")!;
   expect(shareNote(repo, newNoteMessage(repo, note), "T3", term)).toEqual({ sent: ["T1", "T2"], failed: [] });

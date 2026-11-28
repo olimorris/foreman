@@ -91,7 +91,6 @@ const UNFINISHED: Record<string, string> = {
   done: "finished and waiting for review",
   blocked: "blocked, waiting on you",
   "needs-decision": "waiting for a decision",
-  exited: "its worker stopped unexpectedly",
 };
 
 export function gather(repo: Repo, plan: Plan | undefined): SummaryInput {
@@ -105,7 +104,7 @@ export function gather(repo: Repo, plan: Plan | undefined): SummaryInput {
     if (task.pr || (task.status === "done" && verdict?.verdict === "approve")) {
       const blocks = plan?.tasks.filter((p) => p.deps.includes(task.id) && !merged.includes(p.id)).map((p) => p.id) ?? [];
       ready.push({ task, title: titleOf(task.id), verdict, done: lastDone(repo, task.id), blocks });
-    } else unfinished.push({ id: task.id, title: titleOf(task.id), reason: UNFINISHED[task.status] ?? task.status });
+    } else unfinished.push({ id: task.id, title: titleOf(task.id), reason: `${UNFINISHED[task.status] ?? task.status}${task.workerClosed ? ", worker closed" : ""}` });
   }
   for (const p of plan?.tasks ?? []) if (!tasks.some((t) => t.id === p.id)) unfinished.push({ id: p.id, title: p.title, reason: "not started" });
   const result = loadTogether(repo);

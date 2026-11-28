@@ -26,9 +26,7 @@ const MIN = 60_000;
 // A worker's closing reply lands seconds after its foreman report, so a gap starting this close to a report is it waiting for the orchestrator, not hanging.
 const REPORT_SLACK = 5 * MIN;
 const ENDS_WORK: RunWhat[] = ["stopped", "paused", "merged", "torn-down"];
-// foreman propose writes a needs-decision event led by the decision's id, but the worker carries on working.
-const PROPOSAL = /^D-\d+ /;
-const handsBack = (e: TaskEvent) => e.type === "done" || e.type === "blocked" || (e.type === "needs-decision" && !PROPOSAL.test(e.note ?? ""));
+const handsBack = (e: TaskEvent) => e.type === "done" || e.type === "blocked" || e.type === "needs-decision";
 
 export function quietStretches(replies: number[], reports: number[], cuts: number[], minGap: number, now?: number): Quiet[] {
   const times = [...new Set(replies)].sort((a, b) => a - b);
@@ -73,6 +71,7 @@ const PHRASE: Record<RunWhat, (note?: string) => string> = {
   "rebase-asked": (n) => `asked to rebase${n ? ` onto ${n}` : ""}`,
   merged: (n) => `merged${n ? ` PR ${n}` : ""}`,
   "torn-down": (n) => `torn down${n ? `, ${n}` : ""}`,
+  "late-report": (n) => `reported after it was torn down${n ? `: ${n}` : ""}`,
 };
 const WARNS: RunWhat[] = ["nudged", "restarted", "stopped"];
 
@@ -86,7 +85,7 @@ function limitWait(task: string, paused: RunEntry, resumed?: RunEntry): Line {
   return { at, task, tone: "warn", text: `waited ${duration(to - at)} for the usage limit to reset`, until: to };
 }
 
-const EVENT_LABEL: Record<TaskEvent["type"], string> = { done: "done", blocked: "blocked", "needs-decision": "needs a decision", rebased: "rebased", reviewed: "reviewed", exited: "worker closed" };
+const EVENT_LABEL: Record<TaskEvent["type"], string> = { done: "done", blocked: "blocked", "needs-decision": "needs a decision", rebased: "rebased", reviewed: "reviewed", proposed: "proposed", "worker-closed": "worker closed" };
 
 export function buildTimeline(input: TimelineInput): Line[] {
   const { now, stallMs, approvedAt, log } = input;
@@ -123,7 +122,8 @@ export function buildTimeline(input: TimelineInput): Line[] {
     }
     for (const e of t.events) lines.push({ at: Date.parse(e.at), task: t.id, text: `${EVENT_LABEL[e.type]}${e.note ? `: ${e.note}` : ""}`, ...(e.type === "blocked" ? { tone: "warn" as const } : {}) });
     const reports = t.events.filter(handsBack).map((e) => Date.parse(e.at));
-    const cuts = [...own.filter((e) => ENDS_WORK.includes(e.what)).map((e) => Date.parse(e.at)), ...(t.mergedAt !== undefined ? [t.mergedAt] : [])];
+    const closed = t.events.filter((e) => e.type === "worker-closed").map((e) => Date.parse(e.at));
+    const cuts = [...own.filter((e) => ENDS_WORK.includes(e.what)).map((e) => Date.parse(e.at)), ...closed, ...(t.mergedAt !== undefined ? [t.mergedAt] : [])];
     for (const q of quietStretches(t.replies, reports, cuts, minGap, t.working ? now : undefined)) {
       lines.push({ at: q.from, task: t.id, text: `quiet for ${duration(q.to - q.from)}${q.open ? " so far" : ""}`, tone: q.to - q.from >= stallMs ? "alarm" : "warn", ...(q.open ? {} : { until: q.to }) });
       if (q.to - q.from >= stallMs) lines.push(...waits(t, q));
@@ -182,7 +182,7 @@ export function gatherTimeline(repo: Repo, now = Date.now(), only?: string): Tim
     return {
       id: t.id, title: taskTitle(repo, t), status: `${statusLabel(t)}${t.pr ? `, PR #${t.pr}` : ""}`, worker: t.worker ?? undefined,
       owns: t.owns, planOwns: p?.owns ?? t.owns, deps: p?.deps ?? [], planned: !!p,
-      createdAt: ms(t.createdAt), mergedAt: ms(t.mergedAt), working: t.status === "running", events: [], replies: [],
+      createdAt: ms(t.createdAt), mergedAt: ms(t.mergedAt), working: t.status === "running" && !t.workerClosed, events: [], replies: [],
     };
   });
   for (const p of plan?.tasks ?? []) {

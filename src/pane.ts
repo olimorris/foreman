@@ -22,7 +22,7 @@ import { permissionLabel } from "./status.ts";
 import { holdLine, holdOn, outlook } from "./outlook.ts";
 import { clip } from "./text.ts";
 
-export type PaneTask = { task: Task; title: string; spent: number; risk?: Verdict["risk"]; hold?: string; note?: string; activity?: Activity; closed?: boolean };
+export type PaneTask = { task: Task; title: string; spent: number; risk?: Verdict["risk"]; hold?: string; note?: string; activity?: Activity };
 export type OpenDecision = { id: string; title: string; by: string };
 export type Recent = { at: number; text: string };
 export type PaneInput = {
@@ -67,7 +67,7 @@ export function renderPane(p: PaneInput, width: number, colour = false, height =
   if (p.usageLimit) out.push(c("yellow", fit(`Usage limit reached · work resumes at ${resetPhrase(p.usageLimit, p.now)}`)));
   const blocksOf = (t: PaneTask) => (t.task.status === "pr-open" ? [] : (p.blocks ?? []).filter((b) => b.task === t.task.id));
   // An open PR has its own section below, so it isn't listed twice.
-  const needsYou = (t: PaneTask) => (needsUser(t.task) && t.task.status !== "pr-open") || !!t.closed || blocksOf(t).length > 0;
+  const needsYou = (t: PaneTask) => (needsUser(t.task) && t.task.status !== "pr-open") || blocksOf(t).length > 0;
   const own = (p.blocks ?? []).filter((b) => b.role === "orchestrator");
   const section = (title: string, rows: string[]) => rows.length && out.push("", c("heading", title.toUpperCase()), ...rows);
 
@@ -90,9 +90,10 @@ export function renderPane(p: PaneInput, width: number, colour = false, height =
     ...(own.length ? [twoSides(" The orchestrator", permissionLabel(own), "red"), ...own.flatMap((b) => blockParts(b).map((l) => detail(l, "red")))] : []),
     ...active.filter(needsYou).flatMap((t) => {
       const held = blocksOf(t);
-      const blocked = !t.closed && (held.length > 0 || t.task.status === "blocked");
+      const closed = !!t.task.workerClosed;
+      const blocked = !closed && (held.length > 0 || t.task.status === "blocked");
       if (blocked) return [head(t, "[Blocked]", "red")];
-      return [head(t, t.closed ? "worker closed" : statusLabel(t.task), "red"), ...(t.note && !t.closed ? [detail(t.note, "red")] : [])];
+      return [head(t, statusLabel(t.task), "red"), ...(t.note && !closed ? [detail(t.note, "red")] : [])];
     }),
     ...p.decisions.map((d) => {
       const right = `decision from ${d.by}`;
@@ -140,17 +141,18 @@ export function renderPane(p: PaneInput, width: number, colour = false, height =
 
 const RECENT = 6;
 
-const EVENT_WORDS: Record<string, string> = { done: "finished", blocked: "blocked", "needs-decision": "needs a decision", rebased: "rebased", exited: "worker closed", reviewed: "reviewed" };
+const EVENT_WORDS: Record<string, string> = { done: "finished", blocked: "blocked", "needs-decision": "needs a decision", rebased: "rebased", "worker-closed": "worker closed", reviewed: "reviewed" };
 
 // costs holds each task's spend, the orchestrator's under "foreman" and what foreman budget counts for the plan under "plan", as spendByTask returns them.
-export function gatherPane(repo: Repo, now = Date.now(), costs: Map<string, number> = new Map(), closed: Set<string> = new Set()): PaneInput {
+export function gatherPane(repo: Repo, now = Date.now(), costs: Map<string, number> = new Map()): PaneInput {
   const tasks = loadTasks(repo);
   const plan = loadPlan(repo);
   const max = maxWorkers(repo);
   const recent: Recent[] = [];
   const paneTasks = tasks.map((task): PaneTask => {
     const events = readEvents(repo, task.id);
-    for (const e of events) recent.push({ at: Date.parse(e.at), text: `${task.id} ${EVENT_WORDS[e.type] ?? e.type}${e.note ? `: ${e.note}` : ""}` });
+    // The open decision has its own row, and the worker carries on while it waits.
+    for (const e of events.filter((e) => e.type !== "proposed")) recent.push({ at: Date.parse(e.at), text: `${task.id} ${EVENT_WORDS[e.type] ?? e.type}${e.note ? `: ${e.note}` : ""}` });
     recent.push({ at: Date.parse(task.createdAt), text: `${task.id} started${task.worker ? ` on ${task.worker}` : ""}` });
     if (task.mergedAt) recent.push({ at: Date.parse(task.mergedAt), text: `${task.id} merged${task.pr ? ` #${task.pr}` : ""}` });
     const lastNote = [...events].reverse().find((e) => e.type === task.status)?.note;
@@ -165,7 +167,6 @@ export function gatherPane(repo: Repo, now = Date.now(), costs: Map<string, numb
       ...(hold ? { hold } : {}),
       note: lastNote,
       activity: task.status === "running" ? transcripts(repo, task).activity() : undefined,
-      closed: task.status === "running" && closed.has(task.id),
     };
   });
   const waiting = plan?.approvedAt ? readyTasks(plan, tasks, max, stackable(repo)).waiting.map((w) => ({ ...w, title: plainTitle(plan.tasks.find((t) => t.id === w.id)?.title ?? "") })) : [];
@@ -202,25 +203,19 @@ export function spendByTask(repo: Repo): Map<string, number> {
 const REDRAW_MS = 2_000;
 const SPEND_MS = 30_000;
 
-// Checking whether each worker's tab is still open asks the terminal, so it's refreshed with the spend rather than on every redraw.
-function closedTabs(repo: Repo, term: Terminal): Set<string> {
-  return new Set(loadTasks(repo).filter((t) => t.status === "running" && t.tab && !term.alive(t.tab)).map((t) => t.id));
-}
-
-export async function livePane(repo: Repo, term: Terminal): Promise<never> {
+export async function livePane(repo: Repo, _term: Terminal): Promise<never> {
   const out = process.stdout;
   out.write("\x1b[?25l");
   const restore = () => (out.write("\x1b[?25h\n"), process.exit(0));
   process.on("SIGINT", restore);
   process.on("SIGTERM", restore);
   let costs = new Map<string, number>();
-  let closed = new Set<string>();
   let checkedAt = 0;
   // A half-written config or a transcript removed mid-read must not kill the pane, or foreman pane would open a second one beside the dead one.
   const draw = () => {
     try {
-      if (Date.now() - checkedAt >= SPEND_MS) (costs = spendByTask(repo)), (closed = closedTabs(repo, term)), (checkedAt = Date.now());
-      const lines = renderPane(gatherPane(repo, Date.now(), costs, closed), Math.max(30, (out.columns ?? 60) - 1), !process.env.NO_COLOR, out.rows ?? Infinity);
+      if (Date.now() - checkedAt >= SPEND_MS) (costs = spendByTask(repo)), (checkedAt = Date.now());
+      const lines = renderPane(gatherPane(repo, Date.now(), costs), Math.max(30, (out.columns ?? 60) - 1), !process.env.NO_COLOR, out.rows ?? Infinity);
       // Rewriting in place instead of clearing first stops the pane flickering on every redraw.
       out.write("\x1b[H" + lines.map((l) => l + "\x1b[K").join("\n") + "\x1b[J");
     } catch (err) {

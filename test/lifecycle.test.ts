@@ -7,13 +7,13 @@ import { must, run } from "../src/exec.ts";
 import { checkBrief } from "../src/brief.ts";
 import { spawn, tabLabel, workerCommand } from "../src/spawn.ts";
 import { saveConfig } from "../src/config.ts";
-import { findTask, loadTasks, updateTask, type Task } from "../src/state.ts";
+import { findTask, loadTasks, type Task } from "../src/state.ts";
 import { canHear, isFinished, isMerged, needsUser, next, nextWorker, tabOpen, transition, type Event } from "../src/lifecycle.ts";
 import { teardown } from "../src/teardown.ts";
 import { restartWorker, resume, stopWorker } from "../src/stop.ts";
 import { pidAlive, processesIn } from "../src/procs.ts";
 import { recordSession, sessionsFile } from "../src/transcripts.ts";
-import { fakeTerminal, tempRepo } from "./helpers.ts";
+import { fakeTerminal, tempRepo, updateTask } from "./helpers.ts";
 
 process.env.CLAUDE_CONFIG_DIR = mkdtempSync(join(tmpdir(), "foreman-claude-"));
 const config = join(process.env.CLAUDE_CONFIG_DIR, ".claude.json");
@@ -307,8 +307,21 @@ describe("the task lifecycle", () => {
   const tab = { session: "s", window: "w2", pane: "p2" };
   const task = (patch: Partial<Task> = {}): Task => ({ id: "T1", status: "running", branch: "foreman/T1", base: "main", worktree: "/w", owns: [], socket: "/s", createdAt: "", tab: { session: "s", window: "w", pane: "p" }, ...patch });
   const cases: [string, Partial<Task>, Event, Partial<Task>][] = [
-    ["a report sets the status", {}, { type: "reported", report: "done" }, { status: "done" }],
-    ["a rebase report changes nothing", { status: "done" }, { type: "reported", report: "rebased" }, {}],
+    ["a report sets the status", {}, { type: "reported", report: "done", note: "built it" }, { status: "done" }],
+    ["a rebase report changes nothing", { status: "done" }, { type: "reported", report: "rebased", note: "onto main" }, {}],
+    ["a proposal leaves the worker running", {}, { type: "proposed", decision: "D-4", title: "one file per layer" }, {}],
+    ["a review round is counted", { status: "done", reviews: 1 }, { type: "review-started" }, { reviews: 2 }],
+    ["a verdict changes nothing", { status: "done" }, { type: "reviewed", note: "approve" }, {}],
+    ["a closed PR is marked", { status: "pr-open" }, { type: "pr-seen", state: "CLOSED" }, { prClosed: true }],
+    ["a reopened PR is open again", { status: "pr-open", prClosed: true }, { type: "pr-seen", state: "OPEN" }, { prClosed: undefined }],
+    ["an open PR seen again changes nothing", { status: "pr-open" }, { type: "pr-seen", state: "OPEN" }, {}],
+    ["a PR merged into another task's branch hasn't reached the base", { status: "pr-open" }, { type: "pr-seen", state: "MERGED", base: "foreman/T0" }, { mergedInto: "foreman/T0" }],
+    ["a PR merged into the base leaves the merge to sync", { status: "pr-open" }, { type: "pr-seen", state: "MERGED", base: "main" }, {}],
+    ["an early merge is kept once found", { status: "pr-open", mergedInto: "foreman/T0" }, { type: "pr-seen", state: "MERGED", base: "foreman/T9" }, {}],
+    ["a rebase ask remembers where to", {}, { type: "rebase-asked", onto: "abc123" }, { rebaseAsked: "abc123" }],
+    ["following the parent moves the start point", { stackedOn: "T0", parentSha: "old" }, { type: "on-parent", sha: "new" }, { parentSha: "new" }],
+    ["unstacking forgets the parent", { stackedOn: "T0", parentSha: "old" }, { type: "unstacked" }, { stackedOn: undefined, parentSha: undefined }],
+    ["a closed tab keeps the status and adds the note", { status: "done" }, { type: "worker-closed" }, { workerClosed: true }],
     ["a message gets a blocked worker going", { status: "blocked" }, { type: "messaged" }, { status: "running" }],
     ["a message to a working worker changes nothing", { status: "done" }, { type: "messaged" }, {}],
     ["feedback sends the worker back to work and counts a revision", { status: "done", revisions: 1 }, { type: "feedback" }, { status: "running", revisions: 2 }],
@@ -319,30 +332,64 @@ describe("the task lifecycle", () => {
     ["the usage limit pauses it", {}, { type: "paused", why: "limit" }, { status: "limited", pausedFrom: "running", pausedAt: NOW.toISOString() }],
     ["a second pause keeps the first one's starting point", { status: "limited", pausedFrom: "done", pausedAt: "x" }, { type: "paused", why: "budget" }, { status: "over-budget" }],
     ["pausing a stopped worker again changes nothing", { status: "over-budget", pausedFrom: "done" }, { type: "paused", why: "budget" }, {}],
-    ["a resume goes back to what it was doing", { status: "limited", pausedFrom: "done", pausedAt: "x" }, { type: "resumed", tab }, { tab, status: "done", pausedFrom: undefined, pausedAt: undefined }],
-    ["a restart of a working worker keeps it working, on its new model", {}, { type: "resumed", tab, model: "opus", restarted: true }, { tab, model: "opus", status: "running", pausedFrom: undefined, pausedAt: undefined }],
+    ["a resume goes back to what it was doing", { status: "limited", pausedFrom: "done", pausedAt: "x" }, { type: "resumed", tab }, { tab, status: "done", pausedFrom: undefined, pausedAt: undefined, workerClosed: undefined }],
+    ["a restart of a working worker keeps it working, on its new model", {}, { type: "resumed", tab, model: "opus", restarted: true }, { tab, model: "opus", status: "running", pausedFrom: undefined, pausedAt: undefined, workerClosed: undefined }],
+    ["a resume of a closed worker clears the note", { workerClosed: true }, { type: "resumed", tab }, { tab, status: "running", pausedFrom: undefined, pausedAt: undefined, workerClosed: undefined }],
     ["teardown", { status: "merged" }, { type: "torn-down" }, { status: "torn-down" }],
   ];
   for (const [name, from, event, patch] of cases) test(name, () => expect(next(task(from), event, NOW)).toEqual(patch));
 
   test("nothing happens to a torn-down task", () => {
-    expect(() => next(task({ status: "torn-down" }), { type: "reported", report: "done" })).toThrow("T1 is torn down");
+    expect(() => next(task({ status: "torn-down" }), { type: "pr-seen", state: "CLOSED" })).toThrow("T1 is torn down");
   });
 
   test("a transition saves the change and logs what Foreman did, but a report goes only to events.jsonl", () => {
     const { repo } = spawned();
-    transition(repo, "T1", { type: "reported", report: "done" });
+    transition(repo, "T1", { type: "reported", report: "done", note: "built it", handover: { test: ["Open it"], assumptions: [] } });
+    expect(readEvents(repo, "T1")).toMatchObject([{ type: "done", note: "built it", test: ["Open it"] }]);
+    expect(readEvents(repo, "T1")[0]!.assumptions).toBeUndefined();
     transition(repo, "T1", { type: "paused", why: "budget", note: "over budget, $6.00 of $5.00" });
     transition(repo, "T1", { type: "resumed", tab, restarted: true, note: "no reply for 40m" });
     expect(findTask(repo, "T1")).toMatchObject({ status: "done", tab });
     expect(readRunLog(repo).map((e) => [e.what, e.note])).toEqual([["started", "W1"], ["stopped", "over budget, $6.00 of $5.00"], ["restarted", "no reply for 40m"]]);
   });
 
+  test("a proposal and a closed tab wake the orchestrator, and Foreman's own steps go to the run log", () => {
+    const { repo } = spawned();
+    transition(repo, "T1", { type: "proposed", decision: "D-4", title: "one file per layer" });
+    transition(repo, "T1", { type: "rebase-asked", onto: "0123456789abcdef" });
+    transition(repo, "T1", { type: "pr-seen", state: "OPEN" });
+    transition(repo, "T1", { type: "worker-closed" });
+    expect(readEvents(repo, "T1").map((e) => [e.type, e.note])).toEqual([["proposed", "D-4 one file per layer"], ["worker-closed", undefined]]);
+    expect(readRunLog(repo).map((e) => [e.what, e.note])).toEqual([["started", "W1"], ["rebase-asked", "01234567"]]);
+    expect(findTask(repo, "T1")).toMatchObject({ status: "running", workerClosed: true, rebaseAsked: "0123456789abcdef" });
+  });
+
+  test("a report on a torn-down task is refused before anything is written, and only the run log keeps it", () => {
+    const { repo } = spawned();
+    transition(repo, "T1", { type: "torn-down" });
+    expect(() => transition(repo, "T1", { type: "reported", report: "done", note: "built it" })).toThrow("T1 was torn down, so Foreman didn't pass this report on. Stop working on T1");
+    expect(readEvents(repo, "T1")).toEqual([]);
+    expect(findTask(repo, "T1").status).toBe("torn-down");
+    expect(readRunLog(repo).at(-1)).toMatchObject({ what: "late-report", note: "done: built it" });
+  });
+
+  test("tasks saved with the old exited status come back running, with the worker closed", () => {
+    const { repo } = spawned();
+    const file = join(repo.foreman, "tasks.json");
+    writeFileSync(file, readFileSync(file, "utf8").replace('"status": "running"', '"status": "exited"'));
+    expect(findTask(repo, "T1")).toMatchObject({ status: "running", workerClosed: true });
+  });
+
   test("each question about a task has one answer", () => {
-    const statuses: Task["status"][] = ["running", "over-budget", "limited", "done", "blocked", "needs-decision", "exited", "pr-open", "merged", "torn-down"];
+    const statuses: Task["status"][] = ["running", "over-budget", "limited", "done", "blocked", "needs-decision", "pr-open", "merged", "torn-down"];
     const which = (f: (t: Task) => boolean) => statuses.filter((status) => f(task({ status })));
+    const closed = (f: (t: Task) => boolean) => statuses.filter((status) => f(task({ status, workerClosed: true })));
     expect(which(isFinished)).toEqual(["merged", "torn-down"]);
-    expect(which(needsUser)).toEqual(["over-budget", "blocked", "needs-decision", "exited", "pr-open"]);
+    expect(which(needsUser)).toEqual(["over-budget", "blocked", "needs-decision", "pr-open"]);
+    expect(closed(needsUser)).toEqual(["running", "over-budget", "limited", "done", "blocked", "needs-decision", "pr-open"]);
+    expect(closed(tabOpen)).toEqual([]);
+    expect(closed(canHear)).toEqual([]);
     expect(which(tabOpen)).toEqual(["running", "done", "blocked", "needs-decision", "pr-open", "merged"]);
     expect(which(canHear)).toEqual(["running", "done", "blocked", "needs-decision", "pr-open"]);
     expect(isMerged(task({ status: "torn-down", mergedAt: "x" }))).toBe(true);

@@ -5,6 +5,7 @@ import { must } from "../src/exec.ts";
 import { findRepo, type Repo } from "../src/paths.ts";
 import { roundDir, roundFiles, type Verdict } from "../src/rounds.ts";
 import type { Terminal } from "../src/terminal.ts";
+import { withTasks, type Task } from "../src/state.ts";
 
 export function tempRepo(): Repo {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "foreman-test-")));
@@ -56,4 +57,13 @@ export function writeRound(repo: Repo, id: string, n: number, round: { verdict?:
     }
   }
   return dir;
+}
+
+// Sets up a task's state for a test without going through the lifecycle's rules.
+export function updateTask(repo: Repo, id: string, patch: Partial<Task>): Task {
+  return withTasks(repo, (tasks) => {
+    const task = tasks.find((t) => t.id === id);
+    if (!task) throw new Error(`no task ${id}`);
+    return Object.assign(task, patch);
+  });
 }

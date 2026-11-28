@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { readEvents } from "../src/events.ts";
+import { readEvents, readRunLog } from "../src/events.ts";
 import { loadDecisions } from "../src/ledger.ts";
 import { respond, type Server } from "../src/mcp.ts";
 import { loadNotes } from "../src/notes.ts";
@@ -56,6 +56,22 @@ test("report blocked and needs-decision set the task's status, and rebased leave
   expect(readEvents(repo, "T1").map((e) => e.type)).toEqual(["blocked", "needs-decision", "rebased"]);
 });
 
+test("a report on a torn-down task tells the worker to stop and leaves events.jsonl unchanged", async () => {
+  const { repo, call } = setup();
+  const file = join(repo.foreman, "tasks.json");
+  writeFileSync(file, JSON.stringify({ tasks: [{ ...task("T1", repo.root), status: "torn-down" }] }));
+  const r = await call("report", { type: "done", summary: "built tags", tests: "Open the list." });
+  expect(r).toEqual({ text: "T1 was torn down, so Foreman didn't pass this report on. Stop working on T1", isError: true });
+  expect(readEvents(repo, "T1")).toEqual([]);
+  expect(readRunLog(repo)).toMatchObject([{ task: "T1", what: "late-report", note: "done: built tags" }]);
+});
+
+test("a proposal leaves the task running", async () => {
+  const { repo, call } = setup();
+  await call("propose", { decision: "Tags are lowercase", body: "Mixed case splits one tag in two." });
+  expect(findTask(repo, "T1").status).toBe("running");
+});
+
 test("report refuses a type it doesn't know", async () => {
   const { call } = setup();
   expect(await call("report", { type: "finished", summary: "x" })).toEqual({ text: "type must be one of done, blocked, needs-decision, rebased", isError: true });
@@ -66,7 +82,7 @@ test("propose records the decision as the worker's, with each path, and tells th
   const r = await call("propose", { decision: "Tags are lowercase", body: "Mixed case splits one tag in two. Rejected: folding case on read.", paths: "src/tags.ts  test/tags.test.ts" });
   expect(r.text).toBe("proposed D-1. Carry on with the parts of your work it doesn't block.");
   expect(loadDecisions(repo)).toMatchObject([{ id: "D-1", title: "Tags are lowercase", body: "Mixed case splits one tag in two. Rejected: folding case on read.", paths: ["src/tags.ts", "test/tags.test.ts"], status: "proposed", by: "T1" }]);
-  expect(readEvents(repo, "T1")).toMatchObject([{ type: "needs-decision", note: "D-1 Tags are lowercase" }]);
+  expect(readEvents(repo, "T1")).toMatchObject([{ type: "proposed", note: "D-1 Tags are lowercase" }]);
 });
 
 test("note records the fact as the worker's and sends it to the other workers", async () => {

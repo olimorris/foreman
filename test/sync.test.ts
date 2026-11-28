@@ -6,9 +6,9 @@ import { deliver, parentOf } from "../src/deliver.ts";
 import { must } from "../src/exec.ts";
 import type { Verdict } from "../src/rounds.ts";
 import { spawn } from "../src/spawn.ts";
-import { findTask, updateTask } from "../src/state.ts";
+import { findTask } from "../src/state.ts";
 import { sync, type SyncProbes } from "../src/sync.ts";
-import { fakeTerminal, tempRepo, writeRound } from "./helpers.ts";
+import { fakeTerminal, tempRepo, writeRound, updateTask } from "./helpers.ts";
 
 process.env.CLAUDE_CONFIG_DIR = mkdtempSync(join(tmpdir(), "foreman-claude-"));
 writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, ".claude.json"), "{}");

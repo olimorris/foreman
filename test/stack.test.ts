@@ -8,12 +8,12 @@ import { must, run } from "../src/exec.ts";
 import { parsePlan, readyTasks, stackable } from "../src/plan.ts";
 import type { Verdict } from "../src/rounds.ts";
 import { spawn } from "../src/spawn.ts";
-import { findTask, updateTask, type Task } from "../src/state.ts";
+import { findTask, type Task } from "../src/state.ts";
 import { diffBase } from "../src/base.ts";
 import { renderSummary, reviewOrder, type Ready } from "../src/summary.ts";
 import { sync, type SyncProbes } from "../src/sync.ts";
-import { prPatches, scan } from "../src/watch.ts";
-import { fakeTerminal, tempRepo, writeRound } from "./helpers.ts";
+import { scan } from "../src/watch.ts";
+import { fakeTerminal, tempRepo, writeRound, updateTask } from "./helpers.ts";
 
 process.env.CLAUDE_CONFIG_DIR = mkdtempSync(join(tmpdir(), "foreman-claude-"));
 writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, ".claude.json"), "{}");
@@ -190,13 +190,13 @@ describe("a stacked task", () => {
     const { repo, term, git, t1, lastMessage } = setup();
     git(repo.root, "merge", "-q", "--squash", "foreman/T1");
     git(repo.root, "commit", "-qm", "T1 (#7)");
-    updateTask(repo, "T2", { status: "exited" });
+    updateTask(repo, "T2", { workerClosed: true });
     expect(sync(repo, "main", term, probes({ prState: (n) => (n === 7 ? "MERGED" : undefined) }))).toMatchObject({ merged: ["T1"], asked: [] });
     git(repo.root, "worktree", "remove", "--force", findTask(repo, "T1").worktree);
     git(repo.root, "branch", "-D", "foreman/T1");
     updateTask(repo, "T1", { status: "torn-down" });
 
-    updateTask(repo, "T2", { status: "running" });
+    updateTask(repo, "T2", { workerClosed: undefined });
     expect(sync(repo, "main", term, probes()).asked).toEqual(["T2"]);
     expect(lastMessage()).toContain(`git rebase --onto main ${t1}`);
     expect(diffBase(repo, findTask(repo, "T2"))).toBe(t1);
@@ -251,18 +251,10 @@ describe("a PR that didn't reach the base", () => {
     expect(r).toMatchObject({ merged: ["T1", "T2"], asked: [] });
   });
 
-  test("the watcher records closed and early-merged PRs on their tasks", () => {
-    const tasks = [task("T1", { pr: 7 }), task("T2", { pr: 8, stackedOn: "T1" })];
-    const prs = [{ key: "T1", number: 7, base: "main" }, { key: "T2", number: 8, base: "main" }];
-    expect(prPatches(tasks, prs, { "7": { state: "CLOSED", comments: 0 }, "8": { state: "MERGED", comments: 0, base: "foreman/T1" } }))
-      .toEqual([["T1", { prClosed: true }], ["T2", { mergedInto: "foreman/T1" }]]);
-    expect(prPatches(tasks, prs, { "8": { state: "MERGED", comments: 0, base: "main" } })).toEqual([]);
-  });
-
   test("the watcher reports a stacked PR merged into its parent's branch on its own line", () => {
     const p = (state: string) => ({ events: () => [], mainSha: () => "aaa", alive: () => true, pr: () => ({ state, comments: 0, base: "foreman/T1" }) });
     const prs = [{ key: "T2", number: 8, base: "main" }];
-    const first = scan([], { events: {}, exited: [], main: "aaa" }, p("OPEN"), prs);
+    const first = scan([], { events: {}, main: "aaa" }, p("OPEN"), prs);
     expect(scan([], first.cursor, p("MERGED"), prs).reasons).toEqual(["merged-early T2 #8 into foreman/T1"]);
   });
 });
@@ -270,7 +262,7 @@ describe("a PR that didn't reach the base", () => {
 test("the watcher's closed line names the tasks stacked on that PR", () => {
   const tasks = [task("T1", { pr: 7, status: "pr-open" }), task("T2", { stackedOn: "T1" }), task("T3", { stackedOn: "T1" })];
   const p = (state: string) => ({ events: () => [], mainSha: () => "aaa", alive: () => true, pr: () => ({ state, comments: 0 }) });
-  const first = scan(tasks, { events: {}, exited: [], main: "aaa" }, p("OPEN"), [{ key: "T1", number: 7 }]);
+  const first = scan(tasks, { events: {}, main: "aaa" }, p("OPEN"), [{ key: "T1", number: 7 }]);
   expect(scan(tasks, first.cursor, p("CLOSED"), [{ key: "T1", number: 7 }]).reasons).toEqual(["closed T1 #7, which T2 and T3 build on"]);
 });
 

@@ -8,10 +8,10 @@ import { must } from "../src/exec.ts";
 import { savePlan } from "../src/plan.ts";
 import type { Verdict } from "../src/rounds.ts";
 import { spawn } from "../src/spawn.ts";
-import { findTask, updateTask } from "../src/state.ts";
+import { findTask } from "../src/state.ts";
 import { sync } from "../src/sync.ts";
 import { teardown } from "../src/teardown.ts";
-import { fakeTerminal, tempRepo, writeRound } from "./helpers.ts";
+import { fakeTerminal, tempRepo, writeRound, updateTask } from "./helpers.ts";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 

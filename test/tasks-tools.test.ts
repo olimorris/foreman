@@ -58,7 +58,7 @@ test("watch asks the session's terminal whether each worker's tab is still open"
   withTasks(repo, (tasks) => (tasks[0]!.tab = { session: "s", window: "w", pane: "p" }));
   const s: Server = { ...orchestrator(repo), session: { role: "orchestrator", repo, term: () => fakeTerminal(false) } };
   const started = await ask(s, "tools/call", { name: "watch", arguments: {}, _meta: offer });
-  expect(text(await settled(s, started.taskId))).toBe("exited T1");
+  expect(text(await settled(s, started.taskId))).toBe("worker-closed T1");
 });
 
 test("a second watch while one runs says the watcher is already running", async () => {
