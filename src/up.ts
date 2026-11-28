@@ -75,6 +75,13 @@ export function orchestratorCommand(plugin: string[], socket: string, model?: st
   ];
 }
 
+const shellQuote = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`;
+
+// bin/foreman runs this once foreman up exits, so claude replaces it and the user's shell waits on claude itself.
+export function handoffCommand(cmd: string[], cwd: string): string {
+  return `cd ${shellQuote(cwd)} && exec ${cmd.map(shellQuote).join(" ")}`;
+}
+
 export function orchestratorSessionName(repo: Repo): string {
   return `foreman-${basename(repo.root)}`;
 }

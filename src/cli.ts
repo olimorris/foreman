@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync } from "node:fs";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { doctor } from "./doctor.ts";
 import { printBanner } from "./banner.ts";
 import { goneText, helpText, usageError, UsageError } from "./help.ts";
@@ -15,7 +15,7 @@ import { terminal } from "./integrations/index.ts";
 import { requireSession, type Terminal } from "./terminal.ts";
 import { budgetOverview } from "./overview.ts";
 import { findTask, loadTasks } from "./state.ts";
-import { lastOrchestratorSession, orchestratorCommand, orchestratorModel, orchestratorPlugins, whereToStart } from "./up.ts";
+import { handoffCommand, lastOrchestratorSession, orchestratorCommand, orchestratorModel, orchestratorPlugins, whereToStart } from "./up.ts";
 import { setTrust } from "./trust.ts";
 import { workers } from "./plan.ts";
 import { forTerminal, page, summaryText, writeSummary } from "./summary.ts";
@@ -79,6 +79,8 @@ async function main(argv: string[]): Promise<number> {
       return 1;
     }
     case "up": {
+      const handoff = process.env.FOREMAN_EXEC;
+      delete process.env.FOREMAN_EXEC;
       printBanner();
       const repo = findRepo();
       ensureForeman(repo);
@@ -93,6 +95,7 @@ async function main(argv: string[]): Promise<number> {
       if ("here" in start) {
         tryOpenPane(repo, term, start.here, start.pane);
         console.log(`Starting the orchestrator here${onModel({ model })}, ${conversation}`);
+        if (handoff) return writeFileSync(handoff, handoffCommand(cmd, repo.root)), 0;
         return runHere(cmd, repo.root);
       }
       const session = term.newSession(start.newSession, repo.root, cmd);
@@ -198,7 +201,7 @@ function tryOpenPane(repo: Repo, term: Terminal, session: string, anchor?: strin
   }
 }
 
-// Ctrl-C belongs to claude while it runs in this pane, so Foreman mustn't exit and leave it orphaned.
+// Only bun src/cli.ts up runs claude itself, without bin/foreman. Ctrl-C belongs to claude, so Foreman mustn't exit and leave it orphaned.
 async function runHere(cmd: string[], cwd: string): Promise<number> {
   const ignore = () => {};
   process.on("SIGINT", ignore);

@@ -52,6 +52,7 @@ How Claude Code, Rex, git and gh behave, as checked against Claude Code 2.1.331 
 - A hung `timeout 900 swift test -j 3` showed as `timeout`, `swift-test` and `swiftpm-testing-helper`, all at 0% CPU.
 - Outside Rex, `bun` running the orchestrator's full command with inherited stdio and SIGINT ignored exits as soon as claude does, under zsh and fish, also after a resumed conversation prints "Resume this session with". No process is left behind and the shell gets the terminal back blocking, canonical and echoing. Nothing `foreman up` imports keeps Bun's event loop open.
 - `await Bun.spawn(...).exited` gives 128 plus the signal number for a child killed by a signal, such as 130 for SIGINT.
+- Bun can't replace itself with another program, so `foreman up` writes claude's command to a file and `bin/foreman` runs it with `exec` once Bun exits. `exec` keeps the process id, so claude is then the user's shell's own child, with the id the shell started `foreman up` under, and `env` in the command replaces itself the same way.
 
 ## Base branch
 

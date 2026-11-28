@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { saveConfig, telegramPlugins, telegramSetup } from "../src/config.ts";
 import { telegramChecks } from "../src/doctor.ts";
-import { lastOrchestratorSession, orchestratorCommand, orchestratorModel, orchestratorRunning, orchestratorSessionName, orchestratorTelegram, socketAnswers, whereToStart } from "../src/up.ts";
+import { handoffCommand, lastOrchestratorSession, orchestratorCommand, orchestratorModel, orchestratorRunning, orchestratorSessionName, orchestratorTelegram, socketAnswers, whereToStart } from "../src/up.ts";
 import { recordSession, sessionsFile, transcriptDir } from "../src/transcripts.ts";
 import { socketPath, stableRoot } from "../src/paths.ts";
 import { fakeTerminal, tempRepo } from "./helpers.ts";
@@ -239,5 +239,19 @@ describe("whether the orchestrator is running", () => {
     const asked: string[] = [];
     expect(orchestratorRunning(repo, (p) => (asked.push(p), true))).toBe(true);
     expect(asked).toEqual([socketPath(repo, "orchestrator")]);
+  });
+});
+
+describe("handing the pane to claude", () => {
+  test("the shell runs the exact command in the repo root, quotes and JSON included", () => {
+    const root = mkdtempSync(join(tmpdir(), "it's here "));
+    const cmd = ["sh", "-c", `pwd -P; printf '%s\\n' "$@"`, "sh", "a'b", `{"k": "v w"}`, "$HOME", ""];
+    const out = Bun.spawnSync(["sh", "-c", 'eval "$0"', handoffCommand(cmd, root)]).stdout.toString();
+    expect(out).toBe(`${realpathSync(root)}\na'b\n{"k": "v w"}\n$HOME\n\n`);
+  });
+
+  test("claude replaces the shell rather than running as its child", () => {
+    const out = Bun.spawnSync(["sh", "-c", 'echo $$; eval "$0"', handoffCommand(["sh", "-c", "echo $$"], tmpdir())]).stdout.toString().trim().split("\n");
+    expect(out[0]).toBe(out[1]);
   });
 });
