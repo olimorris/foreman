@@ -6,7 +6,10 @@ docs/roadmap.md
 
 # Only the images the README shows are kept. Design sources and drafts stay local.
 assets/*
-!assets/foreman-banner-dark.png
-!assets/foreman-banner-light.png
+!assets/logo.pxd
+!assets/STYLE.md
+!assets/foreman-night-dark.svg
+!assets/foreman-night-light.svg
+!assets/README/
 !assets/how-it-works-dark.svg
 !assets/how-it-works-light.svg

@@ -11,7 +11,7 @@ The user gives you a backlog (a list, a file or an issue query) and usually a de
 
 - Read every backlog item in full. Quote the user's own words for each one, because they become that task's Intent.
 - Look at the code the items touch, enough to name the files each task changes. Don't design the solutions yet.
-- Read the decisions index (`.foreman/decisions/index.md`, or call `adr` with the action `index`) and `CONTEXT.md` when there is one.
+- Read the decisions index (`.foreman/decisions/index.md`, or call `adr` with the action `index`) and the repo's `AGENTS.md` when there is one.
 - If `.foreman/config.json` has no `test`, work out the command that runs the repo's tests from `package.json`, `Package.swift`, a `Makefile` or the CI config. It runs in a fresh checkout, so include any install step, like `bun install && bun test`. You save it in step 5.
 
 ## 2. Ask only what changes the plan

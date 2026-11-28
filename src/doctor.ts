@@ -5,7 +5,7 @@ import { findRepo, pluginRoot } from "./paths.ts";
 import { availableTerminals, terminal } from "./integrations/index.ts";
 import type { Check, Terminal } from "./terminal.ts";
 
-const MIN_CLAUDE = [2, 1, 224];
+const MIN_CLAUDE = [2, 1, 331];
 
 export function doctor(): Check[] {
   const has = (bin: string) => run(["sh", "-c", `command -v ${bin}`]).code === 0;
