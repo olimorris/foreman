@@ -198,10 +198,11 @@ const runningPlan = (repo: Repo, stored: Plan): boolean => {
   return !stored.tasks.every((t) => done(t.id));
 };
 
-// A finished plan's ids are all spent: reusing them makes next say every task has started and run nothing.
+// A new whole plan has no startedAt, so a finished plan's ids are spent for it. Reusing them makes next say every task has started and run nothing.
 function reusedIds(repo: Repo, plan: Plan): string[] {
   const stored = loadPlan(repo);
-  const own = new Set(stored && runningPlan(repo, stored) ? stored.tasks.map((t) => t.id) : []);
+  const sameRun = !!stored && (runningPlan(repo, stored) || (!!plan.startedAt && plan.startedAt === stored.startedAt));
+  const own = new Set(stored && sameRun ? stored.tasks.map((t) => t.id) : []);
   const used = new Set(loadTasks(repo).map((t) => t.id));
   return plan.tasks.map((t) => t.id).filter((id) => used.has(id) && !own.has(id));
 }
