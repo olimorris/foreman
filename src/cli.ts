@@ -15,12 +15,12 @@ import { terminal } from "./integrations/index.ts";
 import { requireSession, type Terminal } from "./terminal.ts";
 import { budgetOverview } from "./overview.ts";
 import { findTask, loadTasks } from "./state.ts";
-import { lastOrchestratorSession, orchestratorCommand, orchestratorModel, orchestratorPlugins } from "./up.ts";
+import { lastOrchestratorSession, orchestratorCommand, orchestratorModel, orchestratorPlugins, whereToStart } from "./up.ts";
 import { setTrust } from "./trust.ts";
 import { workers } from "./plan.ts";
 import { forTerminal, page, summaryText, writeSummary } from "./summary.ts";
 import { timelineText } from "./timeline.ts";
-import { orchestratorSessionName, removeForeman } from "./remove.ts";
+import { removeForeman } from "./remove.ts";
 import { automerge } from "./automerge.ts";
 import { budgetLine, costText, resetBudget, setBudget } from "./cost.ts";
 import { recordSession, sessionsFile } from "./transcripts.ts";
@@ -83,19 +83,21 @@ async function main(argv: string[]): Promise<number> {
       const repo = findRepo();
       ensureForeman(repo);
       const model = orchestratorModel(repo, opts.model?.[0]);
-      const name = orchestratorSessionName(repo);
-      const existing = term.findSession(name);
-      if (existing) return console.log(`${term.name} session ${name} already exists (${existing})`), 0;
+      const start = whereToStart(repo, term);
+      if ("refused" in start) return console.log(start.refused), 1;
       // Claude Code's trust prompt would otherwise swallow the user's first message and exit.
       setTrust(repo.root, true);
       const last = opts.new ? undefined : lastOrchestratorSession(repo);
-      const session = term.newSession(name, repo.root, orchestratorCommand([...orchestratorPlugins(repo), ...mcpArgs("orchestrator")], socketPath(repo, "orchestrator"), model, undefined, last));
-      console.log(`Started the orchestrator in ${term.name} session ${name} (${session})${onModel({ model })}, ${last ? "carrying on its last conversation" : "in a new conversation"}`);
-      try {
-        openPane(repo, term, session);
-      } catch (err) {
-        console.log(`Couldn't open the status pane: ${err instanceof Error ? err.message : err}. Run foreman pane to try again`);
+      const cmd = orchestratorCommand([...orchestratorPlugins(repo), ...mcpArgs("orchestrator")], socketPath(repo, "orchestrator"), model, undefined, last);
+      const conversation = last ? "carrying on its last conversation" : "in a new conversation";
+      if ("here" in start) {
+        tryOpenPane(repo, term, start.here, start.pane);
+        console.log(`Starting the orchestrator here${onModel({ model })}, ${conversation}`);
+        return runHere(cmd, repo.root);
       }
+      const session = term.newSession(start.newSession, repo.root, cmd);
+      console.log(`Started the orchestrator in ${term.name} session ${start.newSession} (${session})${onModel({ model })}, ${conversation}`);
+      tryOpenPane(repo, term, session);
       return 0;
     }
     // The review tool opens a tab that runs this, so it stays off the help page.
@@ -185,6 +187,25 @@ async function main(argv: string[]): Promise<number> {
       if (goneText(cmd)) return console.error(goneText(cmd)), 2;
       console.error(`foreman: there's no command "${cmd}". Run foreman help to see every command.`);
       return 2;
+  }
+}
+
+function tryOpenPane(repo: Repo, term: Terminal, session: string, anchor?: string): void {
+  try {
+    openPane(repo, term, session, anchor);
+  } catch (err) {
+    console.log(`Couldn't open the status pane: ${err instanceof Error ? err.message : err}. Run foreman pane to try again`);
+  }
+}
+
+// Ctrl-C belongs to claude while it runs in this pane, so Foreman mustn't exit and leave it orphaned.
+async function runHere(cmd: string[], cwd: string): Promise<number> {
+  const ignore = () => {};
+  process.on("SIGINT", ignore);
+  try {
+    return await Bun.spawn(cmd, { cwd, stdio: ["inherit", "inherit", "inherit"] }).exited;
+  } finally {
+    process.off("SIGINT", ignore);
   }
 }
 

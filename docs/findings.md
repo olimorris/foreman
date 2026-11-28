@@ -7,6 +7,7 @@ How Claude Code, Rex, git and gh behave, as checked against Claude Code 2.1.331 
 - `claude --messaging-socket-path <path>` sets where a session binds its inbox. Foreman picks the path at spawn time, so it never has to discover a worker's socket.
 - The socket's directory must be a real directory with mode 700. `/tmp` is refused because it's a symlink.
 - One line per message: `{"type":"user","message":{"role":"user","content":"..."}}`. No auth line is needed on macOS for a socket you own.
+- A running session accepts a connection on its socket. A socket file can outlive its session, but a connection to it is refused. `foreman up` and `foreman remove` connect with `nc -U` and send nothing to tell whether the repo's orchestrator is running.
 - An idle session starts a turn with the message. The receiver is told the message came from another session, along with a warning against permission laundering.
 
 ## Waking the orchestrator
@@ -36,6 +37,7 @@ How Claude Code, Rex, git and gh behave, as checked against Claude Code 2.1.331 
 - Auto mode refuses every Edit and Write inside the directory of a loaded `--plugin-dir` plugin, with "the classifier gave no verdict". Scratch repos for testing Foreman must live outside the plugin folder.
 - A new repo root shows the trust prompt too, and a message typed into it answers "No" and exits. `foreman up` pre-trusts the repo root.
 - Any `claude` started with `REX_SESSION` set follows the user's hook and renames that Rex session. Workers start without `REX_SESSION` and `REX_BLOCK`.
+- `foreman up` runs the orchestrator in the user's own pane, so it keeps `REX_SESSION` and `REX_BLOCK`. Its MCP server needs them to open worker tabs in that session, and a user hook that names Rex sessions renames the user's session, the same as any `claude` they start there.
 
 ## Processes
 

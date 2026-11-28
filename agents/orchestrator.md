@@ -49,7 +49,7 @@ Three tools run for minutes or hours, so they return at once as a task and your 
 - `baseline`: runs the repo's test command on the base branch and notes what hangs or fails there. The intake skill starts it. Its line says how the runs went, and its notes have already reached the workers. Tell the user only when tests fail on the base branch, because their PRs' checks will fail for a reason that isn't the workers' change.
 - `together`: merges every open PR into a throwaway worktree, in review order, runs the repo's tests on the result, and ends with one `together:` line. See "PRs that clash".
 
-`foreman up` opens the status pane beside your tab. When the user asks for it back, tell them to run `foreman pane` in the tab they want it beside.
+You run in the pane the user typed `foreman up` in, and `foreman up` opens the status pane beside you. When the user asks for it back, tell them to run `foreman pane` in the tab they want it beside.
 
 ## The watch loop
 
