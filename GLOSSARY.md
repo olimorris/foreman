@@ -116,12 +116,20 @@ _Avoid_: health check, pre-check
 A run of your tests with every open task PR merged at once, to catch conflicts between them.
 _Avoid_: integration test, merge test
 
+**Check-in level**:
+How much Foreman does without asking you in one area, merging or decisions, from 0 (never asks) to 3 (asks about everything). Only you set it.
+_Avoid_: autonomy level, trust level, automerge (for the merging level)
+
 **Automerge**:
-Foreman merging approved task PRs itself, within the risk limit and away from protected paths.
+Foreman merging approved task PRs itself, within the merging level's risk and away from protected paths.
 _Avoid_: auto-merge, autoland
 
+**Overage**:
+How far a task may run past its budget limit before Foreman stops it, as a percentage or in dollars. The plan's limit has none.
+_Avoid_: grace, buffer, tolerance
+
 **Protected path**:
-A file pattern whose PRs automerge always leaves to you.
+A file pattern whose PRs Foreman always leaves to you to merge.
 _Avoid_: locked path, guarded file
 
 ### While it runs

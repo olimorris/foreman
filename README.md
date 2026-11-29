@@ -83,7 +83,7 @@ Every PR in that list has already passed the reviewer. The reviewer can send a c
 - :robot: Keeps planning with the orchestrator and coding with workers
 - :books: Gives workers your ADRs and accepted decisions
 - :hammer_and_wrench: Uses your skills to build, review and document work
-- :raised_hand: Leaves merging to you unless you enable automerge
+- :raised_hand: Leaves merging to you unless you lower its check-in level
 
 ## How Foreman works
 
@@ -91,7 +91,7 @@ You talk to one Claude Code session, the orchestrator. It turns your backlog int
 
 Each worker gets its own git worktree. A worktree is a second checkout of your repo, with its own branch and its own copy of the files. Workers can edit, build and run tests at the same time without touching each other's files or the checkout you're working in. Each task also owns a set of paths, and a task that shares paths with a running one waits its turn.
 
-When a worker finishes, a separate reviewer reads the change and either approves it or sends it back. Foreman pushes approved branches and opens their PRs. It also opens a PR that adds accepted decisions to your ADR folder. You merge the PRs unless you turn on [automerge](#auto-merging-prs).
+When a worker finishes, a separate reviewer reads the change and either approves it or sends it back. Foreman pushes approved branches and opens their PRs. It also opens a PR that adds accepted decisions to your ADR folder. You merge the PRs unless your [merging level](#check-ins) lets Foreman merge some.
 
 Foreman saves its state as it goes, so it picks up where it left off after a restart.
 
@@ -103,7 +103,8 @@ Foreman saves its state as it goes, so it picks up where it left off after a res
 - A running task only gets more paths when no other unfinished task owns them
 - Orchestrator edit tools are limited to Foreman's state, excluding worktrees
 - The reviewer is read-only and must approve before Foreman pushes or opens a task PR
-- Automerge follows the [merge rules](#auto-merging-prs)
+- Merging follows your [merging level](#check-ins)
+- No Foreman session can edit `.foreman/config.json`, so only you change your check-in levels and budgets. Bash checks cannot catch every program that writes to it
 - While running, the watcher enforces budgets, restarts hung workers and handles usage limits
 - Cleanup refuses unmerged or uncommitted work unless told to discard it
 
@@ -186,7 +187,6 @@ This starts the orchestrator in your current pane, with the status pane beside i
 | Command | What it does |
 | --- | --- |
 | `foreman workers 5` | Lets up to 5 workers run at once for this plan |
-| `foreman automerge on` | Lets Foreman merge approved PRs for this plan |
 | `foreman budget <task> <usd>` | Changes one task's spend limit |
 | `foreman note "<fact>"` | Tells every worker about a known problem, like a flaky test |
 | `foreman resume <task>` | Reopens a stopped worker |
@@ -232,7 +232,9 @@ A pane beside the orchestrator shows the run's status. A worker that goes quiet 
 
 <img alt="foreman budget" src="assets/README/foreman-budget.png">
 
-The default budget is $5 per task and $40 for the plan. While the watcher runs, Foreman stops a worker that exceeds its task budget. Exceeding the plan budget stops all running workers. The orchestrator asks you before raising either limit.
+The default budget is $5 per task and $40 for the plan. While the watcher runs, Foreman stops a worker that exceeds its task budget. Exceeding the plan budget stops all running workers. Only you raise a limit, so the orchestrator asks you when a task or the plan needs more.
+
+Set `budget.overage` to let a task run past its limit before Foreman stops it, as a percentage such as `"25%"` or in dollars such as `"$5"`. With `"25%"` and a $20 limit, a task stops at $25. The plan's limit is always a hard stop. `foreman status` shows the overage in dollars.
 
 | Command | What it does |
 | --- | --- |
@@ -253,7 +255,7 @@ Workers run in Claude Code's auto mode. A permission refusal or prompt can still
 
 The orchestrator names the session, the blocked call and the permission rule to add. Use `/permissions` in that session's tab, or tell the orchestrator to skip the step. `foreman status` and the status pane show open blocks under "Needs you". In the pane, a blocked worker shows as one `[Blocked]` line, and the orchestrator keeps the detail. A worker waiting at a permission prompt is not treated as hung.
 
-Allowing `Bash(gh pr merge *)` cannot override Foreman's block on a worker's `gh pr merge 41` call. Use automerge or merge the PR yourself.
+Allowing `Bash(gh pr merge *)` cannot override Foreman's block on a worker's `gh pr merge 41` call. Lower the [merging level](#check-ins) or merge the PR yourself.
 
 ### Workers
 
@@ -261,23 +263,42 @@ This allows up to 5 workers for the current plan. The next plan uses `maxWorkers
 
 Lowering the limit lets running workers finish; new tasks wait until there's room. After raising it, ask the orchestrator to start the waiting tasks. `foreman workers` on its own shows the limit and where it comes from.
 
-### Auto-merging PRs
+### Check-ins
 
-Automerge applies to the current plan. You can also tell the orchestrator "feel free to merge". Foreman merges approved task PRs when their GitHub checks allow it. Pending or failing checks hold the merge. The orchestrator sends failures back to the worker unless they also fail on the base branch.
+Check-in levels set how much Foreman does without asking you, from 0 to 3 for each area. At 0 the orchestrator never checks in with you, and at 3 it checks in on everything. `foreman status` and the status pane show each level with its meaning.
+
+Set them under `checkIns` in `.foreman/config.json`:
+
+```json
+{ "checkIns": { "merging": 2, "decisions": 1 } }
+```
+
+| Level | `merging` | `decisions` |
+| --- | --- | --- |
+| 0 | Foreman merges PRs up to high risk | The orchestrator never asks, and lists its calls in the PR |
+| 1 | Foreman merges PRs up to medium risk | It asks only when a call would reverse an accepted decision or touch a protected path. The default |
+| 2 | Foreman merges low-risk PRs | It also asks about anything that changes what a person sees or uses, such as CLI output, config, UI or an API |
+| 3 | You merge every PR. The default | It asks about every call |
+
+When the orchestrator asks you something, the task carries on with whatever the question doesn't block.
+
+Only you change these levels. No Foreman session can edit `.foreman/config.json`, and the orchestrator never sets a level, even a stricter one. A value other than 0, 1, 2 or 3 shows as an error naming the setting in `foreman status`.
+
+#### Merging
+
+Foreman merges an approved task PR at or below your merging level's risk once its GitHub checks pass. Pending or failing checks hold the merge. The orchestrator sends failures back to the worker unless they also fail on the base branch.
 
 You need to merge these PRs yourself. The orchestrator flags each one once. Each shows under "Ready to merge" in `foreman status` and the status pane, with a line saying why:
 
 - A PR with no checks, unless `automerge.allowNoChecks` is on
-- A PR the reviewer rated above `automerge.maxRisk`, which is low unless you change it
+- A PR the reviewer rated riskier than your merging level allows
 - A PR that changes a file matching `protect`. Workers can still edit those files
-
-`foreman automerge on` lists the risk limit and any protected paths. It also tells you when `allowNoChecks` is on.
 
 Foreman only merges its own task PRs, from `foreman/<task>` branches. Release PRs, the decisions PR and your own PRs stay with you.
 
-The reviewer is instructed to reject a PR covered by a `never` rule about merging, such as "Merge a PR that changes a migration". Switching automerge on lists those rules.
+The reviewer is instructed to reject a PR covered by a `never` rule about merging, such as "Merge a PR that changes a migration". Protected paths and the never list hold at every level.
 
-A PR built on another task's branch waits until that task merges. Foreman uses squash merges when the repo allows them. `foreman automerge off` hands merging back to you, and `foreman status` shows when it's on.
+A PR built on another task's branch waits until that task merges. Foreman uses squash merges when the repo allows them.
 
 ## :gear: Configuration
 
@@ -313,7 +334,7 @@ List what Foreman must never do in a repo under `never` in its `.foreman/config.
 }
 ```
 
-The orchestrator reads both lists when it starts and every worker's brief includes them. The reviewer treats a change that breaks a rule as an issue. Where the two lists disagree, `never` wins. A question that would break a `never` rule always waits for you, and the reviewer is told to reject a PR that a `never` rule about merging covers, which keeps automerge away from it.
+The orchestrator reads both lists when it starts and every worker's brief includes them. The reviewer treats a change that breaks a rule as an issue. Where the two lists disagree, `never` wins. A question that would break a `never` rule always waits for you, and the reviewer is told to reject a PR that a `never` rule about merging covers, which keeps Foreman from merging it.
 
 ### Settings
 
@@ -324,7 +345,8 @@ Every setting is optional. The values below are defaults, or examples where no d
 ```json
 {
   "maxWorkers": 3,
-  "budget": { "perTask": 5, "plan": 40, "tasks": { "T3": 15 } },
+  "budget": { "perTask": 5, "plan": 40, "tasks": { "T3": 15 }, "overage": "25%" },
+  "checkIns": { "merging": 3, "decisions": 1 },
   "orchestratorModel": "opus",
   "workerModel": "sonnet",
   "reviewerModel": "opus",
@@ -336,7 +358,7 @@ Every setting is optional. The values below are defaults, or examples where no d
   "prScreenshots": "local",
   "never": ["Merge a release PR. I cut every release."],
   "always": ["Fix a broken test, but get another worker to do it."],
-  "automerge": { "allowNoChecks": false, "maxRisk": "low" },
+  "automerge": { "allowNoChecks": false },
   "protect": ["migrations/**", ".github/**"],
   "telegram": { "when": "only when a question needs my answer, or the run is finished" }
 }
@@ -346,7 +368,9 @@ Every setting is optional. The values below are defaults, or examples where no d
 | --- | --- |
 | `maxWorkers` | How many workers run at once. See [Workers](#workers) |
 | `agent` | The coding agent every session runs in. Only `"claude"`, the default, exists so far |
-| `budget` | Spend limits in dollars: `perTask` for every task, `plan` for the whole plan and `tasks` for one task. `foreman budget` sets these for you |
+| `budget` | Spend limits in dollars: `perTask` for every task, `plan` for the whole plan and `tasks` for one task. `foreman budget` sets these for you. `overage` lets a task run past its limit, as `"25%"` or `"$5"`. No overage by default. See [Cost](#cost) |
+| `checkIns.merging` | Which PRs Foreman merges, from 0 (up to high risk) to 3 (none). Defaults to 3. See [Check-ins](#check-ins) |
+| `checkIns.decisions` | When the orchestrator asks you about a call, from 0 (never) to 3 (every call). Defaults to 1. See [Check-ins](#check-ins) |
 | `orchestratorModel` | Orchestrator model alias or full model ID. `foreman up --model <name>` overrides it for one run. `foreman up` uses Claude Code's default when neither is set |
 | `statusPane` | Set to `false` to stop `foreman up` opening the status pane. `foreman up --no-status-pane` does the same for one run, and `foreman pane` still opens it |
 | `workerModel` | Model for tasks with no model in the plan. Accepts an alias like `"sonnet"` or a full model ID. Falls back to Claude Code's default |
@@ -359,9 +383,8 @@ Every setting is optional. The values below are defaults, or examples where no d
 | `prScreenshots` | `"local"` lists screenshot paths in the PR. `"branch"` pushes them to a `foreman-screenshots` branch so they show on GitHub |
 | `never` | Things Foreman must never do in this repo. See [Rules](#rules) |
 | `always` | Things Foreman always does in this repo. See [Rules](#rules) |
-| `automerge.allowNoChecks` | `true` lets automerge merge PRs that have no checks. Defaults to `false`. See [Auto-merging PRs](#auto-merging-prs) |
-| `automerge.maxRisk` | Highest reviewer risk automerge accepts: `"low"`, `"medium"` or `"high"`. Defaults to `"low"`, and unknown values count as `"low"` |
-| `protect` | File globs, such as `migrations/**`, whose PRs automerge leaves to you. No default |
+| `automerge.allowNoChecks` | `true` lets Foreman merge PRs that have no checks. Defaults to `false`. See [Merging](#merging) |
+| `protect` | File globs, such as `migrations/**`, whose PRs Foreman always leaves to you to merge. No default |
 | `telegram` | Enables pings through Claude Code's Telegram plugin after you install and pair it. `when` tells the orchestrator when to ping you. Without `when`, it pings for questions and a finished run. See [setup instructions](docs/agents.md) |
 
 For a macOS app, `screenshots` builds the app instead of starting a server:
