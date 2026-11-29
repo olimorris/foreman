@@ -40,7 +40,7 @@ export function orchestratorCost(repo: Repo, since?: number): Spend {
 export const usd = (n: number) => `$${n.toFixed(2)}`;
 
 export type Budget = { perTask?: number; plan?: number; tasks?: Record<string, number>; overage?: string };
-export const DEFAULT_BUDGET: Budget = { perTask: 5, plan: 40 };
+export const DEFAULT_BUDGET: Budget = { perTask: 5, plan: 50 };
 
 export const budgetOf = (repo: Repo): Budget => ({ ...DEFAULT_BUDGET, ...loadConfig(repo).budget });
 
