@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { run } from "./exec.ts";
 import type { Agent } from "./agent.ts";
 import { agent, availableAgents } from "./agents/index.ts";
-import { loadConfig, type Config } from "./config.ts";
+import { loadConfig, movedKeyLines, type Config } from "./config.ts";
 import { findRepo, pluginRoot } from "./paths.ts";
 import { availableTerminals, terminal } from "./terminals/index.ts";
 import type { Check, Terminal } from "./terminal.ts";
@@ -37,6 +37,7 @@ export function doctor(): Check[] {
     checks.push({ name: "gh auth", ok, detail: ok ? "logged in" : "run: gh auth login" });
   }
   const config = repoConfig();
+  checks.push(...movedKeyLines(config).map((detail) => ({ name: "config", ok: false, detail })));
   checks.push(...(coder?.checks?.(config) ?? []));
   const capture = run(["swift", join(pluginRoot, "scripts", "windows.swift"), "check"]).stdout.trim();
   checks.push({

@@ -6,7 +6,27 @@ import type { ShotsConfig } from "./shots.ts";
 import type { Budget } from "./cost.ts";
 import { jsonStore } from "./store.ts";
 
-export type Config = { agent?: string; adr?: AdrConvention | false; context?: string; screenshots?: ShotsConfig; maxWorkers?: number; prScreenshots?: "branch" | "local"; budget?: Budget; prices?: Record<string, Price>; stallMinutes?: number; stackTasks?: boolean; test?: string; testMinutes?: number; workerModel?: string; reviewerModel?: string; orchestratorModel?: string; statusPane?: boolean; never?: string[]; always?: string[]; protect?: string[]; telegram?: { when?: string }; checkIns?: CheckIns; automerge?: { allowNoChecks?: boolean }; breaking?: Breaking };
+export type Models = { orchestrator?: string; worker?: string; reviewer?: string };
+export type Workers = { max?: number; stallMinutes?: number; stack?: boolean };
+export type Rules = { never?: string[]; always?: string[]; protect?: string[]; breaking?: Breaking };
+export type Tests = { command?: string; minutes?: number };
+/** "ledger" keeps decisions only in Foreman's ledger, with no ADR folder or decisions PR. */
+export type Decisions = { record?: "adr" | "ledger"; adr?: AdrConvention };
+
+export type Config = {
+  agent?: string;
+  context?: string;
+  statusPane?: boolean;
+  models?: Models;
+  workers?: Workers;
+  rules?: Rules;
+  checkIns?: CheckIns & { allowNoChecks?: boolean };
+  budget?: Budget & { prices?: Record<string, Price> };
+  tests?: Tests;
+  decisions?: Decisions;
+  screenshots?: ShotsConfig & { inPRs?: "branch" | "local" };
+  telegram?: { when?: string };
+};
 
 /** How the user defines a breaking change in this repo, in their words, and the parts of it other people rely on. */
 export type Breaking = { means?: string; surface?: string[] };
@@ -14,14 +34,14 @@ export type Breaking = { means?: string; surface?: string[] };
 // Blank entries would print as empty bullets under a heading that promises rules.
 const rules = (list: string[] | undefined): string[] => (list ?? []).map((r) => r.trim()).filter(Boolean);
 
-export const neverRules = (config: Config): string[] => rules(config.never);
+export const neverRules = (config: Config): string[] => rules(config.rules?.never);
 
-export const alwaysRules = (config: Config): string[] => rules(config.always);
+export const alwaysRules = (config: Config): string[] => rules(config.rules?.always);
 
 export const DEFAULT_BREAKING = "a user's existing setup stops working or needs changing";
 
 export function breakingOf(config: Config): { means?: string; surface: string[] } {
-  const set = config.breaking ?? {};
+  const set = config.rules?.breaking ?? {};
   const means = typeof set.means === "string" ? set.means.trim() : "";
   return { ...(means ? { means } : {}), surface: rules(Array.isArray(set.surface) ? set.surface : []) };
 }
@@ -45,15 +65,65 @@ export const breakingRule = (config: Config): string[] => [definition(config), C
 export const breakingBriefLine = (config: Config): string =>
   `- Breaking changes: ${definition(config)} Take a backwards-compatible route whenever one exists, such as still reading an old setting and printing a line that points at the new one, and list it in your done report's assumptions. When none exists, report needs-decision before you make the change. The reviewer marks a breaking PR, and Foreman never merges one itself`;
 
-export const protectedGlobs = (config: Config): string[] => (config.protect ?? []).map((g) => g.trim()).filter(Boolean);
+export const protectedGlobs = (config: Config): string[] => (config.rules?.protect ?? []).map((g) => g.trim()).filter(Boolean);
 
 const configStore = (repo: Repo) => jsonStore<Config>(join(repo.foreman, "config.json"), () => ({}));
 
 export const loadConfig = (repo: Repo): Config => configStore(repo).read();
 
+const isGroup = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+// Merges each group one level deep, so saving budget.perTask keeps budget.prices. A key set to undefined is dropped.
 export function saveConfig(repo: Repo, patch: Partial<Config>): Config {
-  return configStore(repo).update((config) => Object.assign(config, patch));
+  return configStore(repo).update((config) => {
+    const into = config as Record<string, unknown>;
+    for (const [key, value] of Object.entries(patch)) into[key] = isGroup(value) && isGroup(into[key]) ? { ...into[key], ...value } : value;
+    return config;
+  });
 }
+
+export const ledgerOnly = (config: Config): boolean => config.decisions?.record === "ledger";
+
+// A convention left behind under "ledger" is ignored, so it never sends a decisions PR the user turned off.
+export const adrConvention = (config: Config): AdrConvention | undefined => (ledgerOnly(config) ? undefined : config.decisions?.adr);
+
+const MOVED: Record<string, string> = {
+  orchestratorModel: "models.orchestrator",
+  workerModel: "models.worker",
+  reviewerModel: "models.reviewer",
+  maxWorkers: "workers.max",
+  stallMinutes: "workers.stallMinutes",
+  stackTasks: "workers.stack",
+  never: "rules.never",
+  always: "rules.always",
+  protect: "rules.protect",
+  breaking: "rules.breaking",
+  prices: "budget.prices",
+  test: "tests.command",
+  testMinutes: "tests.minutes",
+  prScreenshots: "screenshots.inPRs",
+};
+
+function newPlace(key: string, value: unknown): string | undefined {
+  if (key === "adr") return value === false ? 'decisions.record, set to "ledger"' : 'decisions.adr, with decisions.record set to "adr"';
+  if (key === "automerge") {
+    const old = isGroup(value) ? value : {};
+    return [
+      ...(old.allowNoChecks !== undefined ? ["checkIns.allowNoChecks"] : []),
+      ...(old.maxRisk !== undefined ? ["checkIns.merging, where 2 merges low-risk PRs, 1 up to medium and 0 up to high"] : []),
+    ].join(", and its maxRisk to ") || "checkIns";
+  }
+  return MOVED[key];
+}
+
+/** One line for each top-level key Foreman no longer reads, naming where it moved. Foreman never rewrites the file itself. */
+export function movedKeyLines(config: Config): string[] {
+  return Object.entries(config as Record<string, unknown>).flatMap(([key, value]) => {
+    const place = newPlace(key, value);
+    return place ? [`.foreman/config.json still has "${key}", which Foreman no longer reads. Move it to ${place}`] : [];
+  });
+}
+
 
 const DEFAULT_WHEN = "when a question needs the user's answer, or the run is finished";
 

@@ -12,7 +12,7 @@ import { fakeTerminal, tempRepo } from "./helpers.ts";
 test("orchestratorModel comes from the config, and --model wins", () => {
   const repo = tempRepo();
   expect(orchestratorModel(repo)).toBeUndefined();
-  saveConfig(repo, { orchestratorModel: "opus" });
+  saveConfig(repo, { models: { orchestrator: "opus" } });
   expect(orchestratorModel(repo)).toBe("opus");
   expect(orchestratorModel(repo, "haiku")).toBe("haiku");
 });
@@ -30,8 +30,8 @@ test("the status pane opens unless the config or --no-status-pane turns it off",
 
 test("a bad model name fails and says where it came from", () => {
   const repo = tempRepo();
-  saveConfig(repo, { orchestratorModel: "opuss" });
-  expect(() => orchestratorModel(repo)).toThrow("orchestratorModel in .foreman/config.json");
+  saveConfig(repo, { models: { orchestrator: "opuss" } });
+  expect(() => orchestratorModel(repo)).toThrow("models.orchestrator in .foreman/config.json");
   expect(() => orchestratorModel(repo, "sonet")).toThrow("--model");
 });
 

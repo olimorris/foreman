@@ -25,11 +25,11 @@ export function orchestratorModel(repo: Repo, flag?: string): string | undefined
     }
     return flag;
   }
-  const model = loadConfig(repo).orchestratorModel;
+  const model = loadConfig(repo).models?.orchestrator;
   try {
     if (model !== undefined) checkModel(model);
   } catch (err) {
-    throw new Error(`orchestratorModel in .foreman/config.json: ${(err as Error).message}`);
+    throw new Error(`models.orchestrator in .foreman/config.json: ${(err as Error).message}`);
   }
   return model;
 }

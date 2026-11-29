@@ -78,7 +78,7 @@ export const tooRiskyText = (hold: { tooRisky: Risk; merging: Level }): string =
 export function holdLine(hold: Hold): string {
   if ("breaking" in hold) return `waits for you: it's a breaking change, ${hold.breaking}`;
   if ("tooRisky" in hold) return `waits for you: ${tooRiskyText(hold)}`;
-  if ("noChecks" in hold) return "waits for you: no checks ran on it, and automerge.allowNoChecks is off";
+  if ("noChecks" in hold) return "waits for you: no checks ran on it, and checkIns.allowNoChecks is off";
   if (!hold.protected.length) return "waits for you: it may touch a protected path, as its changed files couldn't be listed";
   return `waits for you: touches protected paths ${hold.protected.join(", ")}`;
 }

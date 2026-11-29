@@ -98,12 +98,12 @@ test("baseline returns a task, saves the test command and completes with the lin
   const s = orchestrator(repo);
   const done = await settled(s, await start(s, "baseline", { test: "test -f README.md", runs: 1 }));
   expect(done).toMatchObject({ status: "completed", result: { content: [{ type: "text", text: "`test -f README.md` passed 1 of 1 runs on main" }] } });
-  expect(loadConfig(repo).test).toBe("test -f README.md");
+  expect(loadConfig(repo).tests?.command).toBe("test -f README.md");
 });
 
 test("baseline notes what fails on the base branch, and says so in its line", async () => {
   const repo = tempRepo();
-  saveConfig(repo, { test: "echo '(fail) tags > always'; exit 1" });
+  saveConfig(repo, { tests: { command: "echo '(fail) tags > always'; exit 1" } });
   const s = orchestrator(repo);
   const done = await settled(s, await start(s, "baseline", { runs: 1 }));
   expect(text(done)).toBe("`echo '(fail) tags > always'; exit 1` passed 0 of 1 runs on main. Added 1 note. Read them with foreman notes");
@@ -151,7 +151,7 @@ function withPrs(ids: string[]): Repo {
 
 test("together returns a task and completes with its together line", async () => {
   const repo = withPrs(["T1", "T2"]);
-  saveConfig(repo, { test: "test -f T1.txt && test -f T2.txt" });
+  saveConfig(repo, { tests: { command: "test -f T1.txt && test -f T2.txt" } });
   const s = orchestrator(repo);
   expect(text(await settled(s, await start(s, "together")))).toBe("together: 2 PRs merge cleanly and the tests pass");
 });

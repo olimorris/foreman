@@ -24,7 +24,7 @@ export const taskTools = (wait?: WaitForChange): TaskTool[] => [
     inputSchema: {
       type: "object",
       properties: {
-        test: { type: "string", description: "The command that runs the repo's tests. Saved to .foreman/config.json, so give it only the first time or to change it" },
+        test: { type: "string", description: "The command that runs the repo's tests. Saved to tests.command in .foreman/config.json, so give it only the first time or to change it" },
         runs: { type: "integer", description: `How many times to run the tests, to tell flaky tests from failing ones. ${BASELINE_RUNS} by default` },
       },
     },

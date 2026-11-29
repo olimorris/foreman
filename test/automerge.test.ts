@@ -216,7 +216,7 @@ describe("the merging level", () => {
   test("allowNoChecks is off unless the config turns it on", () => {
     const repo = tempRepo();
     expect(allowNoChecks(repo)).toBe(false);
-    saveConfig(repo, { automerge: { allowNoChecks: true } });
+    saveConfig(repo, { checkIns: { allowNoChecks: true } });
     expect(allowNoChecks(repo)).toBe(true);
   });
 });
@@ -231,6 +231,6 @@ describe("protected paths", () => {
 
   test("every brief lists them, saying the PR then stays with the user", () => {
     expect(protectedLines({})).toEqual([]);
-    expect(protectedLines({ protect: ["migrations/**", ".github/**"] })).toEqual(["- Protected paths: `migrations/**`, `.github/**`. You can edit these, but a PR that touches one never automerges and stays with the user"]);
+    expect(protectedLines({ rules: { protect: ["migrations/**", ".github/**"] } })).toEqual(["- Protected paths: `migrations/**`, `.github/**`. You can edit these, but a PR that touches one never automerges and stays with the user"]);
   });
 });

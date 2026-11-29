@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { defaultConvention, detectAdr } from "../adr.ts";
 import { LEDGER_ONLY, writeAdrs } from "../adrwrite.ts";
-import { loadConfig, saveConfig } from "../config.ts";
+import { adrConvention, ledgerOnly, loadConfig, saveConfig } from "../config.ts";
 import { budgetLeft } from "../cost.ts";
 import { accept, findContext, reject, writeIndex } from "../decisions.ts";
 import { deliver } from "../deliver.ts";
@@ -96,7 +96,7 @@ function planTool(repo: Repo, args: Args): string {
   if (!whole && !changed) {
     const p = loadPlan(repo);
     if (!p) return "no plan";
-    return describePlan(p, loadConfig(repo).workerModel) + (p.approvedAt ? `\napproved ${p.approvedAt}` : "\nnot approved yet");
+    return describePlan(p, loadConfig(repo).models?.worker) + (p.approvedAt ? `\napproved ${p.approvedAt}` : "\nnot approved yet");
   }
   const file = planFile(repo);
   let md = whole;
@@ -113,7 +113,7 @@ function planTool(repo: Repo, args: Args): string {
   const before = changed ? loadPlan(repo) : undefined;
   const kept = (["maxWorkers", "startedAt", "budgetResetAt"] as const).filter((k) => before?.[k] !== undefined).map((k) => [k, before![k]]);
   savePlan(repo, { ...p, ...Object.fromEntries(kept) });
-  return `${describePlan(p, loadConfig(repo).workerModel)}\nSaved as a draft in .foreman/plan.md. Show the user, and once they approve call plan with approve`;
+  return `${describePlan(p, loadConfig(repo).models?.worker)}\nSaved as a draft in .foreman/plan.md. Show the user, and once they approve call plan with approve`;
 }
 
 function next(repo: Repo, args: Args, term: Terminal): string {
@@ -208,22 +208,22 @@ async function shots(repo: Repo, id: string): Promise<string> {
 
 function adr(repo: Repo, args: Args): string {
   const base = defaultBase(repo);
-  if (loadConfig(repo).adr === false && args.action !== "index") throw new Error(LEDGER_ONLY);
+  if (ledgerOnly(loadConfig(repo)) && args.action !== "index") throw new Error(LEDGER_ONLY);
   switch (args.action) {
     case "detect": {
       const snap = snapshot(repo, baseRef(repo, base), ["docs", "doc", "adr", "decisions", ".adr-dir", "CONTEXT.md"]);
       const conv = detectAdr(snap);
       const context = findContext(snap);
-      saveConfig(repo, { ...(conv ? { adr: conv } : {}), ...(context ? { context } : {}) });
+      saveConfig(repo, { ...(conv ? { decisions: { record: "adr", adr: conv } } : {}), ...(context ? { context } : {}) });
       if (!conv) return `No ADR folder on ${base}. To start one, call adr with action init`;
       writeIndex(repo, base);
       return JSON.stringify({ base, ...conv, ...(context ? { context } : {}) }, null, 2);
     }
     case "init": {
-      if (loadConfig(repo).adr) throw new Error("this repo already has an ADR convention; see .foreman/config.json");
+      if (adrConvention(loadConfig(repo))) throw new Error("this repo already has an ADR convention; see .foreman/config.json");
       const layout = adrLayout(loadSkills(repo));
       const conv = defaultConvention(text(args, "dir"), layout);
-      saveConfig(repo, { adr: conv });
+      saveConfig(repo, { decisions: { record: "adr", adr: conv } });
       return `New decisions will go to ${conv.dir}, with its README, in the first decisions PR.${layout ? " They follow the layout in your adr skill." : ""}`;
     }
     case "write": {

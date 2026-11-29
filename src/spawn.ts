@@ -24,7 +24,7 @@ export function spawn(repo: Repo, opts: SpawnOptions, term: Terminal): Task {
   if (!owns.length) throw new Error("a task needs at least one owns path");
   if (opts.title !== undefined && !CONVENTIONAL.test(opts.title)) throw new Error(`a task's title becomes its PR title, so it must be a conventional commit, like "feat: add tags to notes"`);
   const config = loadConfig(repo);
-  const model = opts.model ?? config.workerModel;
+  const model = opts.model ?? config.models?.worker;
   if (model !== undefined) checkModel(model);
   const briefText = readFileSync(opts.brief, "utf8");
   checkBrief(briefText);

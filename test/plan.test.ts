@@ -114,7 +114,7 @@ test("a task's model shows in the plan, and a line that isn't a model name is re
   expect(describePlan(parsePlan(PLAN))).toContain("tasks with no Model line run on Claude Code's default model");
   const withDefault = describePlan(parsePlan(PLAN), "sonnet");
   expect(withDefault).toContain("wave 1: T1 (contract, sonnet), T3 (sonnet), T4 (haiku)");
-  expect(withDefault).toContain("tasks with no Model line run on sonnet, from workerModel in .foreman/config.json");
+  expect(withDefault).toContain("tasks with no Model line run on sonnet, from models.worker in .foreman/config.json");
   const plan = (model: string) => validatePlan(parsePlan(`# P\n\n## A: fix: a\n- Owns: x\n- Model: ${model}\n\n### Intent\ni\n\n### Spec\ns\n`));
   expect(plan("sonnet, it's small")).toEqual([`A: "sonnet, it's small" isn't a model name. Use sonnet, opus, haiku, fable, opusplan or default, or a full id like claude-sonnet-5-5`]);
   expect(plan("sonet")).toHaveLength(1);
@@ -176,7 +176,7 @@ describe("foreman workers", () => {
   test("the plan's limit wins over the config, and --max wins over the plan for one call", () => {
     const repo = tempRepo();
     savePlan(repo, parsePlan(PLAN));
-    saveConfig(repo, { maxWorkers: 2 });
+    saveConfig(repo, { workers: { max: 2 } });
     expect(workers(repo, ["5"])).toEqual(["5 workers at once until this plan finishes"]);
     expect(maxWorkers(repo)).toBe(5);
     expect(maxWorkers(repo, "1")).toBe(1);
@@ -195,8 +195,8 @@ describe("foreman workers", () => {
   test("with no number it names where the limit comes from", () => {
     const repo = tempRepo();
     expect(workers(repo, [])).toEqual(["3 workers at once, from Foreman's default"]);
-    saveConfig(repo, { maxWorkers: 2 });
-    expect(workers(repo, [])).toEqual(["2 workers at once, from maxWorkers in .foreman/config.json"]);
+    saveConfig(repo, { workers: { max: 2 } });
+    expect(workers(repo, [])).toEqual(["2 workers at once, from workers.max in .foreman/config.json"]);
     savePlan(repo, parsePlan(PLAN));
     workers(repo, ["1"]);
     expect(workers(repo, [])).toEqual(["1 worker at once, from this plan, set with foreman workers"]);

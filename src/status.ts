@@ -1,5 +1,5 @@
 import { budgetOf, overageLine, planSpending, taskCost, usd } from "./cost.ts";
-import { breakingLine, checkInLines, checkIns, loadConfig } from "./config.ts";
+import { breakingLine, checkInLines, checkIns, loadConfig, movedKeyLines } from "./config.ts";
 import { sectionLines, statusLabel, taskTitle, type Row, type Section } from "./overview.ts";
 import { clip } from "./text.ts";
 import type { Repo } from "./paths.ts";
@@ -67,8 +67,6 @@ export function statusView(repo: Repo, style: Style, armed: boolean, now = Date.
   return [...head, ...(tasks.length || waiting.length || own.length ? body : ["", "No tasks yet."])].join("\n");
 }
 
-const MAX_RISK_GONE = "automerge.maxRisk in .foreman/config.json does nothing now. Set checkIns.merging instead: 2 merges low-risk PRs, 1 up to medium and 0 up to high";
-
 // A bad value comes back as a problem line, so status and the pane still show the run while the user fixes the setting.
 export function settingLines(repo: Repo): { line: string; bad?: true }[] {
   const config = loadConfig(repo);
@@ -79,7 +77,7 @@ export function settingLines(repo: Repo): { line: string; bad?: true }[] {
       return [{ line: (err as Error).message, bad: true as const }];
     }
   };
-  const retired = (config.automerge as Record<string, unknown> | undefined)?.maxRisk !== undefined ? [{ line: MAX_RISK_GONE, bad: true as const }] : [];
+  const retired = movedKeyLines(config).map((line) => ({ line, bad: true as const }));
   return [...shown(() => checkInLines(checkIns(config))), ...retired, ...shown(() => [breakingLine(config)]), ...shown(() => [overageLine(budgetOf(repo))])];
 }
 

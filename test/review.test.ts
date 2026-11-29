@@ -56,9 +56,9 @@ test("the reviewer runs on reviewerModel when it's set, within the task's budget
 test("a bad reviewerModel fails before the review opens or a round is counted", async () => {
   const repo = tempRepo();
   withTasks(repo, (ts) => ts.push({ id: "T1", status: "done", branch: "foreman/T1", base: "main", worktree: repo.root, owns: ["src/"], socket: "/nonexistent.sock", createdAt: "" }));
-  saveConfig(repo, { reviewerModel: "sonet" });
+  saveConfig(repo, { models: { reviewer: "sonet" } });
   const term = fakeTerminal();
-  expect(() => startReview(repo, "T1", term)).toThrow('reviewerModel in .foreman/config.json: "sonet" isn\'t a model name');
+  expect(() => startReview(repo, "T1", term)).toThrow('models.reviewer in .foreman/config.json: "sonet" isn\'t a model name');
   expect(term.labels).toEqual([]);
   expect(await runReview(repo, "T1")).toStartWith("failed before round 1: reviewerModel");
   expect(findTask(repo, "T1").reviews).toBeUndefined();

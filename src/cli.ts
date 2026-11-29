@@ -1,5 +1,6 @@
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { doctor } from "./doctor.ts";
+import { loadConfig, movedKeyLines } from "./config.ts";
 import { printBanner } from "./banner.ts";
 import { goneText, helpText, usageError, UsageError } from "./help.ts";
 import { statusText } from "./status.ts";
@@ -83,6 +84,7 @@ async function main(argv: string[]): Promise<number> {
       printBanner();
       const repo = findRepo();
       ensureForeman(repo);
+      for (const line of movedKeyLines(loadConfig(repo))) console.log(line);
       const model = orchestratorModel(repo, opts.model?.[0]);
       const openPane = opensStatusPane(repo, Boolean(opts["no-status-pane"]));
       const start = whereToStart(repo, term);

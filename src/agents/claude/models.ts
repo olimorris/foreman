@@ -5,7 +5,7 @@ export type Usage = {
   cache_creation?: { ephemeral_5m_input_tokens?: number; ephemeral_1h_input_tokens?: number };
 };
 
-// Dollars per million tokens at list price; other models go in config.json's "prices". Cache writes cost 1.25x input for 5 minutes and 2x for an hour.
+// Dollars per million tokens at list price; other models go in config.json's budget.prices. Cache writes cost 1.25x input for 5 minutes and 2x for an hour.
 export const PRICES: Record<string, Price> = {
   "claude-fable-5-2": { input: 8, output: 40, cacheRead: 0.2 },
   "claude-opus-5-5": { input: 4, output: 20, cacheRead: 0.2 },

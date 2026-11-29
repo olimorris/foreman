@@ -133,7 +133,7 @@ describe("a stacked task", () => {
     const { repo } = setup();
     expect(stackable(repo)!(findTask(repo, "T1"))).toBe(true);
     expect(stackable(repo)!(findTask(repo, "T2"))).toBe(false);
-    saveConfig(repo, { stackTasks: false });
+    saveConfig(repo, { workers: { stack: false } });
     expect(stackable(repo)).toBeUndefined();
   });
 

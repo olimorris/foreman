@@ -40,7 +40,7 @@ const worktrees = (root: string) => run(["git", "-C", root, "worktree", "list"])
 
 test("PRs that merge cleanly get the tests run on them together, and the worktree goes", async () => {
   const repo = withPrs({ T1: { "a.txt": "a\n" }, T2: { "b.txt": "b\n" } });
-  saveConfig(repo, { test: "test -f a.txt && test -f b.txt && echo all good" });
+  saveConfig(repo, { tests: { command: "test -f a.txt && test -f b.txt && echo all good" } });
   const r = await together(repo, "main", () => openPrs(repo));
   expect(r.line).toBe("together: 2 PRs merge cleanly and the tests pass");
   const saved = JSON.parse(readFileSync(join(repo.foreman, "together.json"), "utf8")) as Together;
@@ -52,7 +52,7 @@ test("PRs that merge cleanly get the tests run on them together, and the worktre
 
 test("a conflict names the earlier PR and its files, and the rest are still tested", async () => {
   const repo = withPrs({ T1: { "shared.txt": "uno\ntwo\nthree\n" }, T2: { "shared.txt": "eins\ntwo\nthree\n" }, T3: { "c.txt": "c\n" } });
-  saveConfig(repo, { test: "true" });
+  saveConfig(repo, { tests: { command: "true" } });
   const r = await together(repo, "main", () => openPrs(repo));
   expect(r.line).toBe("together: #1 and #2 conflict in shared.txt; the tests pass with #1 and #3 merged");
   expect(r.result).toMatchObject({ merged: ["T1", "T3"], conflicts: [{ id: "T2", with: ["T1"], files: ["shared.txt"] }] });
@@ -60,7 +60,7 @@ test("a conflict names the earlier PR and its files, and the rest are still test
 
 test("failing tests name the PRs merged and the failing test, and keep the end of the output", async () => {
   const repo = withPrs({ T1: { "a.txt": "a\n" }, T2: { "b.txt": "b\n" }, T3: { "c.txt": "c\n" } });
-  saveConfig(repo, { test: "seq 1 100; echo \"Test Case '-[App.LayerStripTests testReorder]' failed (0.01 seconds).\"; test ! -f a.txt" });
+  saveConfig(repo, { tests: { command: "seq 1 100; echo \"Test Case '-[App.LayerStripTests testReorder]' failed (0.01 seconds).\"; test ! -f a.txt" } });
   const r = await together(repo, "main", () => openPrs(repo));
   expect(r.line).toBe("together: tests fail with #1, #2 and #3 merged: LayerStripTests.testReorder");
   const tail = readFileSync(outputPath(repo), "utf8").trimEnd().split("\n");
@@ -127,7 +127,7 @@ test("a PR whose worker is busy again is still checked, and the summary doesn't 
 test("a call while a check runs makes it check again with the latest PRs before it exits", async () => {
   const repo = withPrs({ T1: { "a.txt": "a\n" }, T2: { "b.txt": "b\n" }, T3: { "c.txt": "c\n" } });
   updateTask(repo, "T3", { status: "running", pr: undefined });
-  saveConfig(repo, { test: "true" });
+  saveConfig(repo, { tests: { command: "true" } });
   const seen: string[] = [];
   const runner = async (_cmd: string, cwd: string) => {
     seen.push(["a.txt", "b.txt", "c.txt"].filter((f) => existsSync(join(cwd, f))).join(","));
@@ -152,7 +152,7 @@ test("a lock left by a check that crashed doesn't stop the next one", async () =
 
 test("tests that fail on the base branch too aren't blamed on the PRs", async () => {
   const repo = withPrs({ T1: { "a.txt": "a\n" }, T2: { "b.txt": "b\n" } });
-  saveConfig(repo, { test: "echo 'FAILED tests/test_strip.py::test_reorder'; exit 1" });
+  saveConfig(repo, { tests: { command: "echo 'FAILED tests/test_strip.py::test_reorder'; exit 1" } });
   const r = await together(repo, "main", () => openPrs(repo));
   expect(r.line).toBe("together: tests fail on main too: tests/test_strip.py::test_reorder");
   expect(renderSummary(gather(repo, loadPlan(repo)))).toContain("- The tests fail on main too: `tests/test_strip.py::test_reorder`, so they say nothing about these PRs. Fix main's tests, then ask the orchestrator to run the together check again.");
