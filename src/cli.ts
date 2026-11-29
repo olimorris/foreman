@@ -21,7 +21,6 @@ import { workers } from "./plan.ts";
 import { forTerminal, page, summaryText, writeSummary } from "./summary.ts";
 import { timelineText } from "./timeline.ts";
 import { removeForeman } from "./remove.ts";
-import { automerge } from "./automerge.ts";
 import { budgetLine, costText, resetBudget, setBudget } from "./cost.ts";
 import { restartedLine, restartWorker, resume, resumedLine } from "./stop.ts";
 import { onModel } from "./spawn.ts";
@@ -134,9 +133,6 @@ async function main(argv: string[]): Promise<number> {
     }
     case "workers":
       for (const line of workers(findRepo(), positional)) console.log(line);
-      return 0;
-    case "automerge":
-      for (const line of automerge(findRepo(), positional)) console.log(line);
       return 0;
     case "restart": {
       const repo = findRepo();

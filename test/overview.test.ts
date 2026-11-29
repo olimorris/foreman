@@ -52,7 +52,7 @@ test("a task on workerModel shows no model, since every task would say the same"
 test("budgetOverview ends with the foreman budget line unless the caller names its own", () => {
   const repo = tempRepo();
   expect(budgetOverview(repo)).toContain("foreman budget --plan <usd>");
-  const text = budgetOverview(repo, PLAIN, "Change a limit with set_budget.");
-  expect(text.endsWith("Change a limit with set_budget.")).toBe(true);
+  const text = budgetOverview(repo, PLAIN, "Ask the user to change it.");
+  expect(text.endsWith("Ask the user to change it.")).toBe(true);
   expect(text).not.toContain("foreman budget");
 });

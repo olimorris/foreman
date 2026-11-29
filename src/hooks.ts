@@ -283,6 +283,15 @@ export function mergeOrPush(call: Call): string | undefined {
 
 // Returns the blocked command's name, like "git push". Best effort: a script file or an alias that pushes isn't seen.
 export function mergeOrPushIn(command: string, depth = 0): string | undefined {
+  for (const call of shellCalls(command)) {
+    const found = blockedCall(unwrap(call), depth);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+// Each simple command's words with quotes removed, leaving out redirect targets.
+function shellCalls(command: string): string[][] {
   const calls: string[][] = [[]];
   let target = false;
   for (const m of stripText(command, true).matchAll(CALL_TOKENS)) {
@@ -293,11 +302,44 @@ export function mergeOrPushIn(command: string, depth = 0): string | undefined {
     } else if (redirect !== undefined) target = !redirect.includes("&");
     else calls.push([]);
   }
-  for (const call of calls) {
-    const found = blockedCall(unwrap(call), depth);
-    if (found) return found;
+  return calls;
+}
+
+const CONFIG_IS_THE_USERS = "Only the user changes .foreman/config.json, with the foreman CLI or by editing it. Read it with cat or jq. If a setting should change, ask the user.";
+
+// The check-in levels and the budget in config.json are the user's limits on what Foreman does unattended, so no session may raise its own.
+export function configEdit(call: Call, cwd: string, repo: Repo): string | undefined {
+  if (call.kind === "other") return undefined;
+  const config = join(repo.foreman, "config.json");
+  const refused = `Foreman sessions can't change .foreman/config.json. ${CONFIG_IS_THE_USERS}`;
+  if (call.kind !== "shell") return call.paths.some((p) => resolve(cwd, p) === config) ? refused : undefined;
+  if (bashWriteTargets(call.command, cwd).includes(config)) return refused;
+  return configWriterIn(call.command, cwd, config) ? refused : undefined;
+}
+
+// Programs that only read the files they're given, so naming config.json in one can't change it.
+const READERS = ["cat", "sed", "head", "tail", "less", "more", "bat", "grep", "egrep", "fgrep", "rg", "jq", "wc", "diff", "cmp", "file", "stat", "ls", "echo", "printf", "test", "["];
+
+// Best effort, like mergeOrPushIn: a command that names config.json is allowed only when every program it runs on it is a reader.
+function configWriterIn(command: string, cwd: string, config: string, depth = 0): boolean {
+  // A `cd .foreman` earlier in the command moves where a bare config.json points, so that counts too.
+  const names = (word: string) => word.includes(".foreman/config.json") || resolve(cwd, expandWord(word) ?? word) === config || (word === "config.json" && command.includes(".foreman"));
+  for (const call of shellCalls(command)) {
+    const [first, ...args] = unwrap(call);
+    if (first === undefined) continue;
+    const name = basename(first);
+    if (depth < 5 && name === "eval" && configWriterIn(args.join(" "), cwd, config, depth + 1)) return true;
+    if (depth < 5 && SHELLS.includes(name)) {
+      const flag = args.findIndex((a) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(a));
+      const script = flag < 0 ? undefined : args[flag + 1];
+      if (script !== undefined && (bashWriteTargets(script, cwd).includes(config) || configWriterIn(script, cwd, config, depth + 1))) return true;
+      continue;
+    }
+    if (![first, ...args].some(names)) continue;
+    const inPlace = name === "sed" && args.some((a) => /^-[a-zA-Z]*i/.test(a) || a.startsWith("--in-place"));
+    if (!READERS.includes(name) || inPlace) return true;
   }
-  return undefined;
+  return false;
 }
 
 const CALL_TOKENS = new RegExp(String.raw`(?<word>${WORD})|(?<redirect>(?:<<<|<<|>>|[<>])\|?(?:&\d*-?)?)|[;&|()\n]`, "g");
@@ -466,12 +508,12 @@ export function handleEvent(repo: Repo, event: AgentEvent, session: { role: "orc
     recordEventBlock(repo, event, hookWho(role, session.task, realpathSync(event.cwd), loadTasks(repo)));
     return undefined;
   }
-  if (role === "reviewer") return event.kind === "before-call" ? { refuse: mergeOrPush(event.call) } : undefined;
+  if (role === "reviewer") return event.kind === "before-call" ? { refuse: mergeOrPush(event.call) ?? configEdit(event.call, realpathSync(event.cwd), repo) } : undefined;
   const ctx: LockContext = role === "orchestrator" ? { role, repo } : { role, repo, task: loadTasks(repo).find((t) => t.id === session.task) };
   const cwd = realpathSync(event.cwd);
   switch (event.kind) {
     case "before-call":
-      return { refuse: areaLock(event.call, cwd, ctx) };
+      return { refuse: configEdit(event.call, cwd, repo) ?? areaLock(event.call, cwd, ctx) };
     case "turn-end":
       return role === "orchestrator" ? stopHook(repo) : undefined;
     case "session-start":

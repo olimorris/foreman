@@ -1,4 +1,5 @@
-import { budgetOf, planSpending, taskCost, usd } from "./cost.ts";
+import { budgetOf, overageLine, planSpending, taskCost, usd } from "./cost.ts";
+import { checkInLines, checkIns, loadConfig } from "./config.ts";
 import { sectionLines, statusLabel, taskTitle, type Row, type Section } from "./overview.ts";
 import { clip } from "./text.ts";
 import type { Repo } from "./paths.ts";
@@ -61,9 +62,23 @@ export function statusView(repo: Repo, style: Style, armed: boolean, now = Date.
       ...(plan?.automerge ? [style.yellow("Automerge on")] : []),
     ].join(style.dim("  ·  ")),
     ...(limit ? [style.yellow(`Waiting for the usage limit to reset at ${resetPhrase(limit, now)}. Workers are paused, and no task or review starts until then.`)] : []),
+    ...settingLines(repo).map((s) => (s.bad ? style.red(s.line) : style.dim(s.line))),
   ];
   const body = sectionLines(sections, style, (r) => [r.cells.length - 1]);
   return [...head, ...(tasks.length || waiting.length || own.length ? body : ["", "No tasks yet."])].join("\n");
+}
+
+// A bad value comes back as a problem line, so status and the pane still show the run while the user fixes the setting.
+export function settingLines(repo: Repo): { line: string; bad?: true }[] {
+  const config = loadConfig(repo);
+  const shown = (make: () => (string | undefined)[]) => {
+    try {
+      return make().filter((l) => l !== undefined).map((line) => ({ line }));
+    } catch (err) {
+      return [{ line: (err as Error).message, bad: true as const }];
+    }
+  };
+  return [...shown(() => checkInLines(checkIns(config))), ...shown(() => [overageLine(budgetOf(repo))])];
 }
 
 export function statusText(repo: Repo, style: Style): string {

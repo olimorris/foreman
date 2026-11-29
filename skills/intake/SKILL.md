@@ -91,4 +91,4 @@ If they ask for changes, call `plan` with `tasks` set to only the task sections 
 
 ## Changing the plan later
 
-To add or change tasks mid-flight, call `plan` with `tasks` set to only the new or changed task sections, then get the user's approval for the change. The worker limit and automerge stay as they were. Tasks that have already started keep running. Use new ids for new work.
+To add or change tasks mid-flight, call `plan` with `tasks` set to only the new or changed task sections, then get the user's approval for the change. The worker limit stays as it was. Tasks that have already started keep running. Use new ids for new work.

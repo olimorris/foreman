@@ -159,3 +159,30 @@ test("a done task whose worker closed stays in progress, with the note", () => {
   expect(lines.some((l) => l.startsWith("Needs you"))).toBe(false);
   expect(lines.find((l) => l.startsWith("  T1"))).toContain("finished, in review, worker closed");
 });
+
+test("status and the pane show the check-in levels in words, and the overage in dollars once it's set", () => {
+  const repo = tempRepo();
+  const levels = ["Merging 3: you merge every PR", "Decisions 1: the orchestrator asks only when a call would reverse an accepted decision or touch a protected path"];
+  expect(statusView(repo, PLAIN, false).split("\n").slice(1, 3)).toEqual(levels);
+  expect(statusView(repo, PLAIN, false)).not.toContain("Overage");
+  expect(gatherPane(repo).settings).toEqual(levels.map((line) => ({ line })));
+
+  saveConfig(repo, { checkIns: { merging: 2, decisions: 0 }, budget: { perTask: 20, overage: "25%" } });
+  expect(statusView(repo, PLAIN, false).split("\n").slice(1, 4)).toEqual([
+    "Merging 2: Foreman merges low-risk PRs",
+    "Decisions 0: the orchestrator never asks, and lists its calls in the PR",
+    "Overage 25%: a task may run $5.00 past its $20.00 limit",
+  ]);
+});
+
+test("a bad check-in level or overage shows as a line naming the setting, and status still shows the run", () => {
+  const repo = tempRepo();
+  saveConfig(repo, { checkIns: { merging: 7 as 3 }, budget: { overage: "lots" } });
+  const lines = statusView(repo, PLAIN, false).split("\n");
+  expect(lines[0]).toStartWith("Watcher off");
+  expect(lines.slice(1, 3)).toEqual([
+    "checkIns.merging in .foreman/config.json must be 0, 1, 2 or 3, not 7",
+    'budget.overage in .foreman/config.json must be a percentage such as "25%" or dollars such as "$5", not "lots"',
+  ]);
+  expect(gatherPane(repo).settings!.every((s) => s.bad)).toBe(true);
+});

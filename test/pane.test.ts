@@ -151,3 +151,12 @@ test("an open PR that touches a protected path says so under Ready to merge", ()
   expect(lines[at - 1]).toContain("READY TO MERGE");
   expect(lines[at + 1]).toMatch(/^ +waits for you: touches protected paths migrations\/1\.sql$/);
 });
+
+test("the pane shows the check-in levels under the run's facts, and a bad setting in red", () => {
+  const settings = [{ line: "Merging 3: you merge every PR" }, { line: "checkIns.decisions in .foreman/config.json must be 0, 1, 2 or 3, not 9", bad: true as const }];
+  const lines = render({ ...sample, settings }, 60, true);
+  const facts = lines.findIndex((l) => l.includes("slots"));
+  expect(lines[facts + 1]).toBe("\x1b[2mMerging 3: you merge every PR\x1b[0m");
+  expect(lines[facts + 2]).toStartWith("\x1b[31mcheckIns.decisions");
+  for (const l of render({ ...sample, settings }, 40)) expect(l.length).toBeLessThanOrEqual(40);
+});

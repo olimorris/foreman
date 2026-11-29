@@ -17,25 +17,20 @@ Keep the screenshots out of your own context. The verdict line is all you need.
 
 ## When the verdict arrives
 
-- **approve**: call `deliver` for the task. It pushes the branch and opens the PR with the review packet. Tell the user in one line with the PR link and the risk. With automerge off, the user merges it. With it on, Foreman merges it once every check passes, and the `merged` line wakes you as usual. A PR with no checks waits and wakes you with a `no-checks` line, unless `automerge.allowNoChecks` is set. A PR rated riskier than `automerge.maxRisk`, low by default, waits and wakes you with a `too-risky` line. A PR that changes a file matching the `protect` list in .foreman/config.json waits and wakes you with a `protected` line. You never merge a PR yourself. If its note names tasks that can start on top of it, call `next`. If it says other tasks build on this branch, call `sync`. If two or more PRs are now open, call `together`.
+- **approve**: call `deliver` for the task. It pushes the branch and opens the PR with the review packet. Tell the user in one line with the PR link and the risk. At merging level 3, the default, the user merges it. At a lower level, Foreman merges it once every check passes if its risk is within the level, and the `merged` line wakes you as usual. A PR with no checks waits and wakes you with a `no-checks` line, unless `automerge.allowNoChecks` is set. A PR rated riskier than the merging level allows waits and wakes you with a `too-risky` line. A PR that changes a file matching the `protect` list in .foreman/config.json waits and wakes you with a `protected` line. You never merge a PR yourself. If its note names tasks that can start on top of it, call `next`. If it says other tasks build on this branch, call `sync`. If two or more PRs are now open, call `together`.
 - **changes**: call `feedback` for the task. It sends the reviewer's issues, each anchored to a screenshot, screen or file and the intent it breaks, to the same running worker. The worker fixes them and reports done again. Review again.
 - **"revision limit reached"**: after two revision rounds, stop. Tell the user what's still wrong, in one line per issue, and point them at the screenshots in `.foreman/tasks/<id>/review/round-<n>/`. Ask whether to send a third round, take over the task, or merge as is.
 - **failed**: read the capture log or `reviewer.json` named in the line, fix the setup if you can, then review again.
 
 ## Set up the test command once per repo
 
-`together` runs the repo's tests on the open PRs merged together. If `.foreman/config.json` has no `test` entry, work the command out from the repo: its README, `package.json` scripts, `Package.swift`, `Makefile` or CI workflow. Add `test` and `testMinutes` entries to the existing file, keeping everything else in it:
+`together` runs the repo's tests on the open PRs merged together. If `.foreman/config.json` has no `test` entry, work the command out from the repo: its README, `package.json` scripts, `Package.swift`, `Makefile` or CI workflow. Save it by calling `baseline` with `test` set to that command. You can't edit `.foreman/config.json` yourself, because Foreman refuses every session's edit to it.
 
-```json
-"test": "bun install && bun test",
-"testMinutes": 15
-```
-
-It runs in a fresh checkout with nothing installed or built, so include the setup the tests need. Foreman stops it after `testMinutes` (default 15), so raise that for a slow suite.
+It runs in a fresh checkout with nothing installed or built, so include the setup the tests need. Foreman stops it after `testMinutes` (default 15). For a slow suite, ask the user to add a `testMinutes` entry to `.foreman/config.json`, giving them the line to paste, such as `"testMinutes": 30`.
 
 ## Set up screenshots once per repo
 
-Add a `screenshots` entry to `.foreman/config.json`, then check it by calling `shots` for a running task.
+Work out the `screenshots` entry below, then ask the user to add it to `.foreman/config.json`, giving them the exact JSON to paste. You can't edit that file yourself, because Foreman refuses every session's edit to it. Once they say it's in, check it by calling `shots` for a running task.
 
 Web:
 
