@@ -10,7 +10,7 @@ import { styleFor } from "./style.ts";
 import { runReview } from "./review.ts";
 import { join } from "node:path";
 import { handleEvent } from "./hooks.ts";
-import { agent, agentName } from "./agents/index.ts";
+import { agent } from "./agents/index.ts";
 import { ensureForeman, findRepo, pluginRoot, socketPath, type Repo } from "./paths.ts";
 import { terminal } from "./terminals/index.ts";
 import { requireSession, tryNameTab, type Terminal } from "./terminal.ts";
@@ -217,7 +217,7 @@ async function runHere(cmd: string[], cwd: string): Promise<number> {
 async function hook(name: string | undefined): Promise<number> {
   const role = process.env.FOREMAN_ROLE;
   if (role !== "worker" && role !== "orchestrator" && role !== "reviewer") return 0;
-  const coder = agent(agentName());
+  const coder = agent();
   const event = coder.readEvent(name ?? "", await Bun.stdin.text());
   if (!event) return 0;
   let repo: Repo;

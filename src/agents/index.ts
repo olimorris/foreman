@@ -16,7 +16,7 @@ export function availableAgents(root = import.meta.dir): string[] {
 }
 
 // Unlike a terminal there's nothing to detect: Foreman starts the agent, so it never runs inside one it didn't choose.
-export function agentName(env: Env = process.env, configured = configuredAgent): string {
+export function pickAgent(env: Env = process.env, configured = configuredAgent): string {
   return env.FOREMAN_AGENT || configured() || DEFAULT_AGENT;
 }
 
@@ -29,13 +29,21 @@ function configuredAgent(): string | undefined {
 }
 
 const loaded = new Map<string, Agent>();
+let chosen: string | undefined;
 
-/** The coding agent every session in this repo runs in. */
+// The status pane asks for the agent once per task and block on every render, and finding the repo's config runs git each time.
+export function agentName(): string {
+  return (chosen ??= pickAgent());
+}
+
+/** The coding agent every session in this repo runs in, worked out once per process. */
 export function agent(name = agentName(), root = import.meta.dir): Agent {
+  const key = join(root, name);
+  const found = loaded.get(key);
+  if (found) return found;
   const available = availableAgents(root);
   if (!available.includes(name)) throw new Error(`there's no coding agent called "${name}". Foreman has: ${available.join(", ")}`);
-  const key = join(root, name);
-  if (!loaded.has(key)) loaded.set(key, load(name, root));
+  loaded.set(key, load(name, root));
   return loaded.get(key)!;
 }
 
