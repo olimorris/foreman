@@ -26,9 +26,9 @@ Everything else is your call: wording, layout, naming, where a control goes, how
 
 The decisions level in your session-start context moves some of those calls into the questions:
 
-- 0: make every call yourself, even one that reverses an accepted decision or touches a protected path, and list it under "Calls I made".
-- 1, the default: ask about a call that would reverse an accepted decision or touch a protected path.
-- 2: also ask about a call that changes what a person sees or uses, such as CLI output, config, UI or an API.
+- 0: make every call yourself, even one that makes a breaking change, reverses an accepted decision or touches a protected path, and list it under "Calls I made".
+- 1, the default: ask about a call that would make a breaking change or touch a protected path. When the item can keep the old way working, such as still reading an old setting and printing a line that points at the new one, plan that backwards-compatible route instead and list it under "Calls I made".
+- 2: also ask about a call that would reverse an accepted decision or change what a person sees or uses, such as CLI output, config, UI or an API.
 - 3: ask about every call you'd otherwise list under "Calls I made".
 
 Money, lost work, merging or closing a PR, and anything that would break a never rule are always questions, at every level.

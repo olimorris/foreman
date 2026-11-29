@@ -121,7 +121,7 @@ How much Foreman does without asking you in one area, merging or decisions, from
 _Avoid_: autonomy level, trust level, automerge (for the merging level)
 
 **Automerge**:
-Foreman merging approved task PRs itself, within the merging level's risk and away from protected paths.
+Foreman merging approved task PRs itself, within the merging level's risk, away from protected paths and never a breaking change.
 _Avoid_: auto-merge, autoland
 
 **Overage**:
@@ -131,6 +131,14 @@ _Avoid_: grace, buffer, tolerance
 **Protected path**:
 A file pattern whose PRs Foreman always leaves to you to merge.
 _Avoid_: locked path, guarded file
+
+**Breaking change**:
+A change that, by your project's own definition, stops a user's existing setup working or makes them change it, such as removing a CLI flag or renaming a config key with no fallback. A change that keeps the old way working isn't one. Foreman never merges a PR the reviewer marks breaking.
+_Avoid_: incompatible change, regression
+
+**Public surface**:
+The parts of your project other people rely on, such as CLI commands and flags, config keys, MCP tool names or an HTTP API. A breaking change is judged against it.
+_Avoid_: public API (when it covers more than an API), contract
 
 ### While it runs
 

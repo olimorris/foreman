@@ -226,7 +226,7 @@ export function interviewLaunch(repo: Repo, existing: AdrConvention | undefined,
 
 export function interviewCommand(launch: InterviewLaunch): string[] {
   const coder = agent();
-  if (!coder.interview) throw new Error(`${coder.name} can't run foreman interview yet. Set checkIns, budget.overage and adr in .foreman/config.json by hand`);
+  if (!coder.interview) throw new Error(`${coder.name} can't run foreman interview yet. Set checkIns, budget.overage, adr, breaking and never in .foreman/config.json by hand`);
   return coder.interview(launch);
 }
 
