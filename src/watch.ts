@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { logRun, readEvents, type TaskEvent } from "./events.ts";
+import { logRun, readEvents, readRunLog, type TaskEvent } from "./events.ts";
 import { loadDecisions, type Decision } from "./ledger.ts";
 import { run } from "./exec.ts";
 import type { Repo } from "./paths.ts";
@@ -27,7 +27,9 @@ import { holder, take } from "./lock.ts";
 export type PrState = { state: string; comments: number; base?: string; head?: string; sha?: string; draft?: boolean; checks?: Check[]; seenAt?: number; checksComing?: boolean };
 export type TrackedPr = { key: string; number: number; base?: string };
 export type Stall = { since: number; nudged: boolean; escalated: boolean; cpu?: CpuSample; measuredAt?: number; busyAt?: number };
-export type Cursor = { events: Record<string, number>; main?: string; prs?: Record<string, PrState>; budget?: Record<string, number>; stalls?: Record<string, Stall>; restarts?: Record<string, number>; unstoppable?: number[]; limit?: UsageLimit; limitEnded?: number; held?: string[]; unmergeable?: Record<string, string>; noChecks?: number[]; tooRisky?: number[]; protected?: number[]; breaking?: number[]; blocks?: string[] };
+export type Cursor = { events: Record<string, number>; main?: string; prs?: Record<string, PrState>; budget?: Record<string, number>; stalls?: Record<string, Stall>; restarts?: Record<string, number>; unstoppable?: number[]; limit?: UsageLimit; limitEnded?: number; held?: string[]; reported?: Record<string, Reported>; refusedAt?: Record<string, number>; unmergeable?: Record<string, string>; noChecks?: number[]; tooRisky?: number[]; protected?: number[]; breaking?: number[]; blocks?: string[] };
+// at is when it was reported, so a deliver after it makes the failure worth reporting again.
+export type Reported = { reason: string; at: number };
 export type Nudge = { id: string; text: string };
 
 export type Probes = {
@@ -42,6 +44,7 @@ export type Probes = {
   outlook?(task: Task, pr: PrState): Outlook;
   blocks?(): PermissionBlock[];
   spend?(tasks: Task[]): Spend;
+  deliveredAt?(task: Task): number | undefined;
 };
 
 export type Spend = { costs: TaskCost[]; plan: number; budget: Budget };
@@ -57,9 +60,13 @@ export const MAX_RESTARTS = 2;
 export const BUSY_STALLS = 4;
 // Passes come as often as files change, and CPU time measured over a second or two is mostly noise.
 const MIN_SAMPLE_MS = 10_000;
+// A refused merge usually needs something to change on GitHub, and trying every poll would spend a gh call on each one.
+export const MERGE_RETRY_MS = 5 * 60_000;
 
 export function scan(tasks: Task[], cursor: Cursor, probes: Probes, prs: TrackedPr[] = [], clock?: Clock): ScanResult {
-  const next: Cursor = { ...cursor, events: { ...cursor.events }, prs: { ...cursor.prs }, stalls: { ...cursor.stalls }, restarts: { ...cursor.restarts }, unmergeable: { ...cursor.unmergeable }, noChecks: [...(cursor.noChecks ?? [])], tooRisky: [...(cursor.tooRisky ?? [])], protected: [...(cursor.protected ?? [])], breaking: [...(cursor.breaking ?? [])], ...(cursor.limit ? { limit: { ...cursor.limit, paused: [...cursor.limit.paused] } } : {}) };
+  const next: Cursor = { ...cursor, events: { ...cursor.events }, prs: { ...cursor.prs }, stalls: { ...cursor.stalls }, restarts: { ...cursor.restarts }, reported: { ...cursor.reported }, refusedAt: { ...cursor.refusedAt }, noChecks: [...(cursor.noChecks ?? [])], tooRisky: [...(cursor.tooRisky ?? [])], protected: [...(cursor.protected ?? [])], breaking: [...(cursor.breaking ?? [])], ...(cursor.limit ? { limit: { ...cursor.limit, paused: [...cursor.limit.paused] } } : {}) };
+  // Older watchers skipped a PR until its head commit changed, which is what left PRs stuck, so their entries are dropped.
+  delete next.unmergeable;
   const reasons: string[] = [];
   const closed: string[] = [];
   const nudge: Nudge[] = [];
@@ -112,14 +119,17 @@ export function scan(tasks: Task[], cursor: Cursor, probes: Probes, prs: Tracked
     if (now.state === "MERGED" && seen?.state !== "MERGED") reasons.push(base && now.base && now.base !== base ? `merged-early ${key} #${number} into ${now.base}` : `merged ${key} #${number}`);
     if (now.state === "CLOSED" && seen?.state !== "CLOSED") reasons.push(`closed ${key} #${number}${stackedOnto(tasks, key)}`);
     next.prs![`${number}`] = now;
-    // A head whose failing check or refused merge was already reported is skipped, or the orchestrator would hear about it every poll.
-    if (!task || !probes.outlook || !now.sha || next.unmergeable![`${number}`] === now.sha) continue;
+    if (!task || !probes.outlook || !now.sha) continue;
+    forgetBefore(next, number, probes.deliveredAt?.(task));
     const o = probes.outlook(task, now);
-    if (o.state === "merge") merge.push({ id: key, number, sha: now.sha });
-    else if (o.state === "failing") {
-      reasons.push(`check-failed ${key} #${number}: ${o.failing.join(", ")}`);
-      next.unmergeable![`${number}`] = now.sha;
-    } else if (o.state === "user" && "breaking" in o.hold) {
+    const at = clock?.now ?? Date.now();
+    if (o.state === "merge") {
+      // Green checks end the failure that was reported, so the same check failing later is news again.
+      if (next.reported![`${number}`]?.reason.startsWith("check-failed ")) delete next.reported![`${number}`];
+      const refused = next.refusedAt![`${number}`];
+      if (refused === undefined || at - refused >= MERGE_RETRY_MS) merge.push({ id: key, number, sha: now.sha });
+    } else if (o.state === "failing") report(next, number, `check-failed ${key} #${number}: ${o.failing.join(", ")}`, at, reasons);
+    else if (o.state === "user" && "breaking" in o.hold) {
       // Once per PR, like protected, so a new round that still marks it breaking doesn't repeat it.
       if (!next.breaking!.includes(number)) reasons.push(`breaking ${key} #${number}: ${o.hold.breaking}`), next.breaking!.push(number);
     } else if (o.state === "user" && "protected" in o.hold) {
@@ -151,6 +161,20 @@ export function scan(tasks: Task[], cursor: Cursor, probes: Probes, prs: Tracked
   const stop = checkBudget(probes.spend?.(tasks), next, reasons);
   const { pause, resume, notice } = waitOutLimit(tasks, next, working, reasons, clock?.now);
   return { reasons, cursor: next, closed, nudge, restart, pause, resume, merge, stop, sync: syncNow, notice };
+}
+
+// Each failure reaches the orchestrator once, however many polls see it, until its reason changes.
+function report(cursor: Cursor, number: number, reason: string, at: number, reasons: string[]): void {
+  if (cursor.reported![`${number}`]?.reason === reason) return;
+  reasons.push(reason);
+  cursor.reported![`${number}`] = { reason, at };
+}
+
+// deliver pushing the PR again, even at the same commit, means someone acted on it, so it's tried and reported afresh.
+function forgetBefore(cursor: Cursor, number: number, delivered: number | undefined): void {
+  if (delivered === undefined) return;
+  if ((cursor.reported![`${number}`]?.at ?? Infinity) < delivered) delete cursor.reported![`${number}`];
+  if ((cursor.refusedAt![`${number}`] ?? Infinity) < delivered) delete cursor.refusedAt![`${number}`];
 }
 
 // Words a worker uses when a rebase didn't go cleanly. A false match only costs the orchestrator a look.
@@ -236,10 +260,15 @@ export function applyPass(result: ScanResult, tasks: Task[], effects: Effects, n
   }
   for (const pr of result.merge) {
     const failed = effects.merge(pr);
-    if (!failed) merged++;
-    else {
-      result.reasons.push(`not-merged ${pr.id} #${pr.number}: ${clip(failed, 100)}`);
-      result.cursor.unmergeable = { ...result.cursor.unmergeable, [`${pr.number}`]: pr.sha };
+    const cursor = result.cursor;
+    cursor.reported ??= {};
+    cursor.refusedAt ??= {};
+    if (!failed) {
+      merged++;
+      delete cursor.reported[`${pr.number}`], delete cursor.refusedAt[`${pr.number}`];
+    } else {
+      cursor.refusedAt[`${pr.number}`] = now;
+      report(cursor, pr.number, `not-merged ${pr.id} #${pr.number}: ${clip(failed, 100)}`, now, result.reasons);
     }
   }
   for (const { id, note } of result.stop) if (effects.stop(task(id), note)) result.reasons.push(`stopped ${id}`);
@@ -384,6 +413,7 @@ export async function watchFor(repo: Repo, base: string, term: Terminal, { signa
     lastActivity: (task) => history(repo, task).lastReply(),
     limit: (task) => history(repo, task).limit(),
     outlook: (task, pr) => outlook(repo, task, pr),
+    deliveredAt: (task) => lastDelivered(repo, task.id),
     spend: (tasks) => ({ costs: tasks.map((t) => taskCost(repo, t)), plan: planSpend(repo, loadTasks(repo)), budget: budgetOf(repo) }),
   };
   const stallMs = (loadConfig(repo).workers?.stallMinutes ?? STALL_MINUTES) * 60_000;
@@ -451,6 +481,12 @@ export async function watchFor(repo: Repo, base: string, term: Terminal, { signa
   } finally {
     lock.release();
   }
+}
+
+// deliver logs pr-opened or pr-updated, and the run log outlives the watcher's cursor, which only the watcher writes.
+function lastDelivered(repo: Repo, id: string): number | undefined {
+  const entry = readRunLog(repo).findLast((e) => e.task === id && (e.what === "pr-opened" || e.what === "pr-updated"));
+  return entry ? Date.parse(entry.at) : undefined;
 }
 
 export const resumePrompt = (repo: Repo, id: string) =>

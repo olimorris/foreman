@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { TaskEvent } from "../src/events.ts";
 import type { Task } from "../src/state.ts";
 import type { Proc } from "../src/procs.ts";
-import { applyPass, scan, type Cursor, type Effects, type Probes } from "../src/watch.ts";
+import { applyPass, MERGE_RETRY_MS, scan, type Clock, type Cursor, type Effects, type PrState, type Probes } from "../src/watch.ts";
 import type { PermissionBlock } from "../src/permissions.ts";
 
 process.env.TZ = "UTC";
@@ -383,16 +383,44 @@ describe("a whole pass", () => {
     expect(calls).toEqual(["stop T1: the plan is over budget"]);
   });
 
-  test("a failed restart, resume or merge reaches the orchestrator, and a refused merge isn't tried again on the same head", () => {
+  test("a failed restart, resume or merge reaches the orchestrator", () => {
     const tasks = [task("T1"), task("T2", { status: "pr-open", pr: 9 })];
     const { calls, effects } = recording({ restart: "the tab won't open", merge: "Pull request is not mergeable" });
     const r = { ...scan(tasks, start, probes({})), restart: ["T1"], resume: [], merge: [{ id: "T2", number: 9, sha: "abc" }] };
     expect(applyPass(r, tasks, effects, 0)).toBe(0);
     expect(calls).toEqual(["restart T1", "merge #9"]);
     expect(r.reasons).toEqual(["stuck T1: restarting its hung worker failed: the tab won't open", "not-merged T2 #9: Pull request is not mergeable"]);
-    expect(r.cursor.unmergeable).toEqual({ "9": "abc" });
-    const merged = { ...scan(tasks, start, probes({})), merge: [{ id: "T2", number: 9, sha: "def" }] };
-    expect(applyPass(merged, tasks, recording().effects, 0)).toBe(1);
+    expect(r.cursor.refusedAt).toEqual({ "9": 0 });
+  });
+
+  describe("a refused merge", () => {
+    const tasks = [task("T2", { status: "pr-open", pr: 9 })];
+    const tracked = [{ key: "T2", number: 9, base: "main" }];
+    const pr: PrState = { state: "OPEN", comments: 0, base: "main", head: "foreman/T2", sha: "abc", checks: [{ name: "test", state: "pass" }] };
+    const github = (delivered?: number): Probes => ({ ...probes({}), pr: () => pr, outlook: () => ({ state: "merge" }), deliveredAt: () => delivered });
+    const at = (now: number): Clock => ({ now, stallMs: 20 * 60_000 });
+    const refused = (cursor: Cursor, now: number) => {
+      const r = scan(tasks, cursor, github(), tracked, at(now));
+      applyPass(r, tasks, recording({ merge: "Pull request is not mergeable" }).effects, now);
+      return r;
+    };
+
+    test("waits five minutes before the watcher tries it again on the same commit, and the same refusal is reported once", () => {
+      const first = refused(start, 0);
+      expect(first.reasons).toEqual(["not-merged T2 #9: Pull request is not mergeable"]);
+      expect(scan(tasks, first.cursor, github(), tracked, at(MERGE_RETRY_MS - 1)).merge).toEqual([]);
+      const second = refused(first.cursor, MERGE_RETRY_MS);
+      expect(second.merge).toEqual([{ id: "T2", number: 9, sha: "abc" }]);
+      expect(second.reasons).toEqual([]);
+    });
+
+    test("is tried again straight after deliver pushes the same commit, and its refusal is reported again", () => {
+      const first = refused(start, 0);
+      const delivered = scan(tasks, first.cursor, github(30_000), tracked, at(60_000));
+      expect(delivered.merge).toEqual([{ id: "T2", number: 9, sha: "abc" }]);
+      applyPass(delivered, tasks, recording({ merge: "Pull request is not mergeable" }).effects, 60_000);
+      expect(delivered.reasons).toEqual(["not-merged T2 #9: Pull request is not mergeable"]);
+    });
   });
 
   test("a sync with nothing for the orchestrator keeps the watch going", () => {
