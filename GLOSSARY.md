@@ -41,16 +41,16 @@ The list of work you hand the orchestrator, usually a Markdown file.
 _Avoid_: todo list, issues, tickets
 
 **Plan**:
-The orchestrator's breakdown of a backlog into tasks, with their order, cuts and the calls it made while planning.
+The orchestrator's breakdown of a backlog into tasks, with their order, what's out of scope and the calls it made while planning.
 _Avoid_: roadmap, schedule, run
 
 **Task**:
 One unit of work in a plan, built by one worker and delivered as one PR. Known by its ID, like T1.
 _Avoid_: job, ticket, item, story
 
-**Cut**:
+**Out of scope**:
 A backlog item the plan leaves out, with the reason.
-_Avoid_: dropped item, descoped
+_Avoid_: cut, dropped item, descoped
 
 **Brief**:
 The instructions a worker starts with: its task, owned paths, rules, notes and accepted decisions.

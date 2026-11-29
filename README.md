@@ -66,7 +66,6 @@ Every PR in that list has already passed the reviewer. The reviewer can send a c
 - :money_with_wings: Stops workers that exceed task or plan budgets
 - :repeat: Waits out usage limits, then resumes work
 - :bulb: Warns every worker about known problems, like a flaky test
-- :speech_balloon: Pings you on Telegram when you choose
 
 **Foreman ensures the work gets delivered**
 
@@ -206,21 +205,21 @@ foreman interview
 
 ### Starting the orchestrator
 
-The orchestrator starts in the pane you ran `foreman up` from, the same as running `claude` there. The status pane opens beside it, or in its own tab in Orca, and worker tabs open in the same session. In Rex, Foreman renames that tab to "Foreman" and leaves your session's name alone. Outside a terminal Foreman supports, `foreman up` opens a new session named `foreman-<repo>` for the orchestrator instead.
+The orchestrator starts in the pane you ran `foreman up` from, with the status pane beside it. In Orca the status pane gets its own tab. Worker tabs open in the same session. Outside a supported terminal, Foreman opens a new session named `foreman-<repo>` instead.
 
-The orchestrator resumes its last conversation in this repo. Use `foreman up --new` to start a new one. While an orchestrator is running for the repo, a second `foreman up` refuses to start another.
+The orchestrator picks up its last conversation in this repo unless you pass `--new`. Only one orchestrator runs per repo at a time.
 
-To keep its context small, the orchestrator starts with only the built-in tools it needs and with Foreman's MCP server, not your own. With Telegram pings on, it keeps your MCP servers so the Telegram plugin can run. Your skills and plugins still load.
+Your skills and plugins load in the orchestrator, but your MCP servers don't.
 
 ### During a run
 
-A plan with one task per backlog item, no cuts and no open decisions starts straight away. Any other plan waits for your approval.
+A plan with one task per backlog item, nothing out of scope and no open decisions starts straight away. Any other plan waits for your approval.
 
-Once the plan starts, your [decisions level](#decisions) says which calls the orchestrator asks you about. It makes every other call itself and carries on. Each PR's Decisions section lists the calls Foreman made for that task, so approving the PR agrees with them. To change one, comment on the PR. Four kinds of question wait for you at every level: spending more money, losing work, merging or closing a PR, and anything that would break one of your never rules. While a question waits, the task carries on with whatever it doesn't block.
+Once it starts, the orchestrator only asks you about the calls your [decisions level](#decisions) covers, and makes the rest itself. Each PR lists the calls Foreman made for that task, so approving the PR agrees with them. To change one, comment on the PR.
 
-Each task in the plan gets an ID like T1. IDs keep counting across plans in the same repo, so your second plan might start at T6. The worker on a task shows as W1, W2 and so on. When a task finishes, its worker number goes to the next task, so with three workers you only ever see W1 to W3. Decisions are numbered D-1, D-2 and so on, and questions Q-1, Q-2.
+Tasks are numbered T1, T2 and so on, and the count carries on into your next plan. Workers show as W1 to Wn, and a worker's number goes to the next task when it finishes. Decisions are D-1, D-2 and questions Q-1, Q-2.
 
-Tasks with one unmerged dependency can start on top of its approved, open PR, even when they share files. A task started this way can have its own dependents start on top of it in turn, so a chain of PRs grows one on top of the next. Each PR says which PR to merge first, and when one merges, Foreman asks the worker above it to rebase and moves its PR to the next branch down. Set `workers.stack` to `false` if you want them to wait for the merge.
+A task whose dependency has an approved, open PR starts on top of that PR's branch, even if they share files. Chains of PRs build up this way, and each PR says which one to merge first. When one merges, Foreman asks the worker on the next PR up to rebase, and points that PR at the branch below. Set `workers.stack` to `false` to make tasks wait for the merge instead.
 
 ### Watching a run
 
@@ -234,15 +233,15 @@ The timeline shows when each task started, when its worker went quiet and which 
 
 <img alt="foreman pane" src="assets/README/foreman-pane.png">
 
-A pane beside the orchestrator shows the run's status. A worker that goes quiet turns yellow, then red. When the pane is too short for every planned task, "Up next" counts the ones it leaves out. When a worker's tab closes, its task keeps its status and shows "worker closed" beside it. A task that was still being built moves to Needs you as "working, worker closed", and the orchestrator asks you whether to resume the worker or tear the task down. A task whose worker reported done before closing stays where it was. `foreman status` and the run summary show the same note.
+In the status pane, a worker that goes quiet turns yellow, then red. If a worker's tab closes before it reports done, its task moves to Needs you and the orchestrator asks whether to resume the worker or tear the task down.
 
 ### Cost
 
 <img alt="foreman budget" src="assets/README/foreman-budget.png">
 
-The default budget is $5 per task and $40 for the plan. While the watcher runs, Foreman stops a worker that exceeds its task budget. Exceeding the plan budget stops all running workers. Only you raise a limit, so the orchestrator asks you when a task or the plan needs more.
+Each task gets $5 and the plan gets $40 by default. Foreman stops a worker that goes over its task budget, and stops every worker when the plan goes over. The plan's spend includes the orchestrator, counted from when you approved the plan. Only you can raise a limit, so the orchestrator asks when it needs more.
 
-Set `budget.overage` to let a task run past its limit before Foreman stops it, as a percentage such as `"25%"` or in dollars such as `"$5"`. With `"25%"` and a $20 limit, a task stops at $25. The plan's limit is always a hard stop. `foreman status` shows the overage in dollars.
+Set `budget.overage` to let a task run past its limit before Foreman stops it, as a percentage such as `"25%"` or in dollars such as `"$5"`. With `"25%"`, a task with a $20 limit stops at $25. The plan's limit is always a hard stop.
 
 | Command | What it does |
 | --- | --- |
@@ -253,39 +252,29 @@ Set `budget.overage` to let a task run past its limit before Foreman stops it, a
 | `foreman budget reset` | Starts the plan's count again at $0 |
 | `foreman cost` | Splits spend into workers and reviews |
 
-The plan's spend includes its tasks and the orchestrator, counted from when you approved the plan.
-
-On a Claude subscription, the budget tracks work at list prices rather than your subscription bill. Budget limits still apply. When the account hits its usage limit, Foreman pauses running workers and holds new tasks and reviews until the reset. It then resumes the paused workers. `foreman status` shows the reset time, or the next retry time if Foreman couldn't read it.
+On a Claude subscription, budgets count work at list prices, not what you're billed. When you hit your usage limit, Foreman pauses running workers and holds new work until the reset, then carries on. `foreman status` shows when.
 
 ### Permissions
 
-Workers run in Claude Code's auto mode. A permission refusal or prompt can still interrupt a run. The reviewer and orchestrator can also be blocked.
+Workers run in Claude Code's auto mode, but a permission refusal or prompt can still stop a worker, the reviewer or the orchestrator. When that happens, the orchestrator tells you which session is blocked, on what call, and the permission rule to add. Add it with `/permissions` in that session's tab, or tell the orchestrator to skip the step. Blocks show under Needs you, and a worker waiting at a prompt isn't treated as hung.
 
-The orchestrator names the session, the blocked call and the permission rule to add. Use `/permissions` in that session's tab, or tell the orchestrator to skip the step. `foreman status` and the status pane show open blocks under "Needs you". In the pane, a blocked worker shows as one `[Blocked]` line, and the orchestrator keeps the detail. A worker waiting at a permission prompt is not treated as hung.
-
-Allowing `Bash(gh pr merge *)` cannot override Foreman's block on a worker's `gh pr merge 41` call. Lower the [merging level](#check-ins) or merge the PR yourself.
+A permission rule can't let a worker merge. Allowing `Bash(gh pr merge *)` still leaves Foreman's block in place, so lower your [merging level](#check-ins) or merge the PR yourself.
 
 ### Workers
 
-This allows up to 5 workers for the current plan. The next plan uses `workers.max` from [Configuration](#gear-configuration).
-
-Lowering the limit lets running workers finish; new tasks wait until there's room. After raising it, ask the orchestrator to start the waiting tasks. `foreman workers` on its own shows the limit and where it comes from.
+`foreman workers 5` lets up to 5 workers run at once for the current plan. The next plan goes back to `workers.max` from [Configuration](#gear-configuration). Lowering the limit lets running workers finish, and new tasks wait for room. After raising it, ask the orchestrator to start the waiting tasks. `foreman workers` on its own shows the current limit.
 
 ### Check-ins
 
-Check-ins are how much autonomy Foreman has. Merging covers which PRs Foreman merges without you. Decisions covers which calls the orchestrator asks you about before it makes them.
+Check-ins set how much Foreman does without you, in two areas. Merging covers which PRs Foreman merges itself. Decisions covers which calls the orchestrator asks you about first. Each has a level from 0 to 3, where 0 means the orchestrator never checks in and 3 means it checks in on everything.
 
-Each area has its own level from 0 to 3. At 0 the orchestrator never checks in with you, and at 3 it checks in on everything. `foreman status` and the status pane show each level with its meaning.
-
-Run `foreman interview` to choose them by answering a few questions, or set them under `checkIns` in `.foreman/config.json`:
+Run `foreman interview` to choose them by answering a few questions, or set them in `.foreman/config.json`. Only you can change them:
 
 ```json
 { "checkIns": { "merging": 2, "decisions": 1 } }
 ```
 
-Only you change these levels. No Foreman session can edit `.foreman/config.json`, and the orchestrator never sets a level, even a stricter one. A value other than 0, 1, 2 or 3 shows as an error naming the setting in `foreman status`.
-
-**Merging**
+#### Merging
 
 | Level | What Foreman merges |
 | --- | --- |
@@ -294,35 +283,32 @@ Only you change these levels. No Foreman session can edit `.foreman/config.json`
 | 2 | Low-risk PRs |
 | 3 | Nothing. You merge every PR. The default |
 
-Foreman merges an approved task PR at or below your merging level's risk once its GitHub checks pass. Pending or failing checks hold the merge. The orchestrator sends failures back to the worker unless they also fail on the base branch.
+Foreman merges an approved task PR within your level once its GitHub checks pass, using a squash merge when the repo allows it. Failing checks go back to the worker unless they fail on the base branch too. A PR stacked on another task's branch waits until that one merges.
 
-You need to merge these PRs yourself. The orchestrator flags each one once. Each shows under "Ready to merge" in `foreman status` and the status pane, with a line saying why:
+These PRs always wait for you, and show under Ready to merge with the reason:
 
 - A PR with no checks, unless `checkIns.allowNoChecks` is on
-- A PR the reviewer rated riskier than your merging level allows
-- A PR that changes a file matching `rules.protect`. Workers can still edit those files
-- A PR the reviewer marked as a breaking change. See [Breaking changes](#breaking-changes)
+- A PR the reviewer rated riskier than your level allows
+- A PR that changes a file matching `rules.protect`
+- A PR the reviewer marked as a [breaking change](#breaking-changes)
+- A PR that a `never` rule about merging covers, such as "Merge a PR that changes a migration"
 
-Foreman only merges its own task PRs, from `foreman/<task>` branches. Release PRs, the decisions PR and your own PRs stay with you.
+Foreman only merges its own task PRs. Release PRs, the decisions PR and your own PRs stay with you.
 
-The reviewer is instructed to reject a PR covered by a `never` rule about merging, such as "Merge a PR that changes a migration". Protected paths, breaking changes and the never list hold at every level.
-
-A PR built on another task's branch waits until that task merges. Foreman uses squash merges when the repo allows them.
-
-**Decisions**
+#### Decisions
 
 | Level | When the orchestrator asks you |
 | --- | --- |
 | 0 | Never. It lists its calls in the PR |
-| 1 | Only when a call would make a breaking change or touch a protected path. The default |
-| 2 | Also about reversing an accepted decision and anything that changes what a person sees or uses, such as CLI output, config, UI or an API |
+| 1 | When a call would make a breaking change or touch a protected path. The default |
+| 2 | Also before reversing an accepted decision or changing what a person sees or uses, such as CLI output, config, UI or an API |
 | 3 | About every call |
 
-When the orchestrator asks you something, the task carries on with whatever the question doesn't block. Spending more money, losing work, merging or closing a PR, and anything that would break one of your never rules wait for you at every level, 0 included. The orchestrator's session-start context and each worker's brief state the level in words.
+Some questions wait for you at every level, 0 included: spending more money, losing work, merging or closing a PR, and anything that breaks one of your `never` rules. While a question waits, the task carries on with whatever it doesn't block.
 
-**Breaking changes**
+#### Breaking changes
 
-Every project draws the line differently, so `foreman interview` asks what a breaking change means in yours and what its public surface is, such as CLI commands and flags, config keys, MCP tool names or an HTTP API. It saves your answer under `rules.breaking` in `.foreman/config.json`, and `foreman status` shows it:
+`foreman interview` asks what a breaking change means in your project and what its public surface is, such as CLI commands and flags, config keys or an HTTP API. It saves your answer under `rules.breaking`:
 
 ```json
 { "rules": { "breaking": { "means": "Any change to an API that isn't backwards compatible", "surface": ["CLI commands and flags", "config keys", "MCP tool names"] } } }
@@ -330,7 +316,7 @@ Every project draws the line differently, so `foreman interview` asks what a bre
 
 Without one, a change is breaking when your existing setup stops working or needs changing.
 
-A change that keeps the old way working isn't breaking, such as one that still reads an old setting and prints a line pointing at the new one. The orchestrator takes that route whenever one exists and lists it in the PR. It asks you only when there's none. The reviewer says whether each PR is breaking against your definition, the PR says so on its own line under Risk, and Foreman never merges a breaking PR itself, at any merging level.
+When a change can keep the old way working, such as still reading an old setting and pointing you at the new one, the orchestrator does that and notes it in the PR. It only asks you when there's no such route. The reviewer marks each PR breaking or not, and Foreman never merges a breaking PR itself.
 
 ## :gear: Configuration
 
@@ -357,8 +343,7 @@ Every setting is optional. Settings are grouped by what they're for. The values 
   "budget": { "perTask": 5, "plan": 40, "tasks": { "T3": 15 }, "overage": "25%", "prices": {} },
   "tests": { "command": "bun install && bun test", "minutes": 15 },
   "decisions": { "record": "adr", "adr": { "dir": "docs/decisions" } },
-  "screenshots": { "adapter": "web", "start": "npm run dev -- --port {port}", "url": "http://localhost:{port}", "inPRs": "local" },
-  "telegram": { "when": "only when a question needs my answer, or the run is finished" }
+  "screenshots": { "adapter": "web", "start": "npm run dev -- --port {port}", "url": "http://localhost:{port}", "inPRs": "local" }
 }
 ```
 
@@ -388,7 +373,6 @@ Every setting is optional. Settings are grouped by what they're for. The values 
 | `decisions.adr` | How the repo writes decisions down, when `record` is `"adr"`. The orchestrator fills it in from your ADR folder or starts a new one |
 | `screenshots` | How to run your app for before and after screenshots |
 | `screenshots.inPRs` | `"local"` lists screenshot paths in the PR. `"branch"` pushes them to a `foreman-screenshots` branch so they show on GitHub |
-| `telegram` | Enables pings through Claude Code's Telegram plugin after you install and pair it. `when` tells the orchestrator when to ping you. Without `when`, it pings for questions and a finished run. See [setup instructions](docs/agents.md) |
 
 Foreman reads settings only from these places. If your file still has a setting from an older Foreman, such as `maxWorkers` or `"adr": false`, `foreman doctor`, `foreman up` and `foreman status` print one line naming it and where it moved. Foreman never rewrites the file for you.
 

@@ -16,10 +16,10 @@ The user gives you a backlog (a list, a file or an issue query) and usually a de
 
 ## 2. Ask only what changes the plan
 
-Ask a question only when the answer changes which tasks exist, what they deliver, or what gets cut. That usually means:
+Ask a question only when the answer changes which tasks exist, what they deliver, or what's out of scope. That usually means:
 
 - An item could mean two things that would be built differently.
-- The deadline can't fit everything, so something must be cut or split.
+- The deadline can't fit everything, so something must be out of scope or split.
 - Two items conflict.
 
 Everything else is your call: wording, layout, naming, where a control goes, how to split the files. Make it, and list it under "Calls I made" in the plan summary, one line each, so the user can overrule it while approving. Don't ask about things a worker can settle inside its own task.
@@ -55,8 +55,8 @@ Lay the plan out like this. You send it to the `plan` tool as text, and the tool
 Deadline: <the user's deadline, as they said it>
 Calls:
 - <each call you made that changes what the user sees or uses>
-Cut:
-- <each backlog item you cut, and why>
+Out of scope:
+- <each backlog item you leave out, and why>
 
 ## T1: <PR title as a conventional commit, like "feat: add tags to notes">
 - Owns: src/types.ts, src/data.ts
@@ -76,7 +76,7 @@ Cut:
 - <name>: <route or launch arguments>
 ```
 
-Add `- Model: <name>` to a task's fields only when you chose a smaller model for it. Leave out `Calls:` or `Cut:` when there are none. Both appear again in the run summary at the end. Each task's `###` sections become its brief, so follow the dispatch skill's rules for Intent, Spec and Screens.
+Add `- Model: <name>` to a task's fields only when you chose a smaller model for it. Leave out `Calls:` or `Out of scope:` when there are none. Both appear again in the run summary at the end. Each task's `###` sections become its brief, so follow the dispatch skill's rules for Intent, Spec and Screens.
 
 ## 5. Check it, then start or ask
 
@@ -84,21 +84,21 @@ Add `- Model: <name>` to a task's fields only when you chose a smaller model for
 2. Show the user only what they wouldn't assume from their own backlog. The summary grows with the surprises, not with the number of tasks:
    - Tasks that don't map one-to-one to a backlog item: a split, a merge, or a contract task, with one line on why.
    - What goes first, only when the order isn't obvious or affects the deadline.
-   - What you cut to meet the deadline.
+   - What you left out of scope to meet the deadline.
    - Calls that change what the user will see or use, and which tasks run on a smaller model. Leave out calls they'd never notice.
    - Open decisions.
    - The budget, if `cost` shows a plan limit. If there's none, don't mention cost.
 
-   Leave out the run order, which tasks share files, and anything the user would assume. A backlog that maps one-to-one, with nothing cut, needs only a few lines:
+   Leave out the run order, which tasks share files, and anything the user would assume. A backlog that maps one-to-one, with nothing out of scope, needs only a few lines:
 
    > 6 tasks, one per item. Tags land first because the tag filter builds on them. Calls: search runs on Enter, and the footer counts all notes. Full plan in `.foreman/plan.md`. Start?
 3. Decide whether the plan needs the user's approval:
-   - **Start straight away** when every task maps to one backlog item, nothing is cut and there are no open decisions. Call `plan` with `approve`, then `next`, then `baseline` and `watch`. Then send the summary, ending with "Started. Tell me to stop or change anything." instead of "Start?".
-   - **Wait for approval** when there's anything else: a split, merge or contract task, a cut, or an open decision. When they approve, run the same steps.
+   - **Start straight away** when every task maps to one backlog item, nothing is out of scope and there are no open decisions. Call `plan` with `approve`, then `next`, then `baseline` and `watch`. Then send the summary, ending with "Started. Tell me to stop or change anything." instead of "Start?".
+   - **Wait for approval** when there's anything else: a split, merge or contract task, anything out of scope, or an open decision. When they approve, run the same steps.
 
 Call `baseline` the first time with `test` set to the command you worked out, which saves it. After that, call it with no arguments. It returns at once as a task and runs the tests on the base branch while the workers start, so it doesn't hold them up. Anything it finds reaches them as a note, and its line wakes you when it's done.
 
-If they ask for changes, call `plan` with `tasks` set to only the task sections that change, each with its `##` line and all its fields and sections. A section with an id already in the plan replaces that task, and the rest are added at the end. To change the title, deadline, `Calls:` or `Cut:`, send the whole plan as `text` again. Either way the approval is cleared, so ask again.
+If they ask for changes, call `plan` with `tasks` set to only the task sections that change, each with its `##` line and all its fields and sections. A section with an id already in the plan replaces that task, and the rest are added at the end. To change the title, deadline, `Calls:` or `Out of scope:`, send the whole plan as `text` again. Either way the approval is cleared, so ask again.
 
 ## Changing the plan later
 
