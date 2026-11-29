@@ -218,7 +218,7 @@ Once the plan starts, your [decisions level](#decisions) says which calls the or
 
 Each task in the plan gets an ID like T1. IDs keep counting across plans in the same repo, so your second plan might start at T6. The worker on a task shows as W1, W2 and so on. When a task finishes, its worker number goes to the next task, so with three workers you only ever see W1 to W3. Decisions are numbered D-1, D-2 and so on, and questions Q-1, Q-2.
 
-Tasks with one unmerged dependency can start on top of its approved, open PR, even when they share files. A task started this way can have its own dependents start on top of it in turn, so a chain of PRs grows one on top of the next. Each PR says which PR to merge first, and when one merges, Foreman asks the worker above it to rebase and moves its PR to the next branch down. Set `stackTasks` to `false` if you want them to wait for the merge.
+Tasks with one unmerged dependency can start on top of its approved, open PR, even when they share files. A task started this way can have its own dependents start on top of it in turn, so a chain of PRs grows one on top of the next. Each PR says which PR to merge first, and when one merges, Foreman asks the worker above it to rebase and moves its PR to the next branch down. Set `workers.stack` to `false` if you want them to wait for the merge.
 
 ### Watching a run
 
@@ -265,7 +265,7 @@ Allowing `Bash(gh pr merge *)` cannot override Foreman's block on a worker's `gh
 
 ### Workers
 
-This allows up to 5 workers for the current plan. The next plan uses `maxWorkers` from [Configuration](#gear-configuration).
+This allows up to 5 workers for the current plan. The next plan uses `workers.max` from [Configuration](#gear-configuration).
 
 Lowering the limit lets running workers finish; new tasks wait until there's room. After raising it, ask the orchestrator to start the waiting tasks. `foreman workers` on its own shows the limit and where it comes from.
 
@@ -296,9 +296,9 @@ Foreman merges an approved task PR at or below your merging level's risk once it
 
 You need to merge these PRs yourself. The orchestrator flags each one once. Each shows under "Ready to merge" in `foreman status` and the status pane, with a line saying why:
 
-- A PR with no checks, unless `automerge.allowNoChecks` is on
+- A PR with no checks, unless `checkIns.allowNoChecks` is on
 - A PR the reviewer rated riskier than your merging level allows
-- A PR that changes a file matching `protect`. Workers can still edit those files
+- A PR that changes a file matching `rules.protect`. Workers can still edit those files
 - A PR the reviewer marked as a breaking change. See [Breaking changes](#breaking-changes)
 
 Foreman only merges its own task PRs, from `foreman/<task>` branches. Release PRs, the decisions PR and your own PRs stay with you.
@@ -320,10 +320,10 @@ When the orchestrator asks you something, the task carries on with whatever the 
 
 #### Breaking changes
 
-Every project draws the line differently, so `foreman interview` asks what a breaking change means in yours and what its public surface is, such as CLI commands and flags, config keys, MCP tool names or an HTTP API. It saves your answer under `breaking` in `.foreman/config.json`, and `foreman status` shows it:
+Every project draws the line differently, so `foreman interview` asks what a breaking change means in yours and what its public surface is, such as CLI commands and flags, config keys, MCP tool names or an HTTP API. It saves your answer under `rules.breaking` in `.foreman/config.json`, and `foreman status` shows it:
 
 ```json
-{ "breaking": { "means": "Any change to an API that isn't backwards compatible", "surface": ["CLI commands and flags", "config keys", "MCP tool names"] } }
+{ "rules": { "breaking": { "means": "Any change to an API that isn't backwards compatible", "surface": ["CLI commands and flags", "config keys", "MCP tool names"] } } }
 ```
 
 Without one, a change is breaking when your existing setup stops working or needs changing.
@@ -336,55 +336,59 @@ A change that keeps the old way working isn't breaking, such as one that still r
 
 Settings live in each repo's `.foreman/config.json`, so every project has its own. Foreman keeps `.foreman/` out of git, so the file stays on your machine and isn't shared with your team. There's no file for settings across every repo.
 
-Every setting is optional. The values below are defaults, or examples where no default exists:
+Every setting is optional. Settings are grouped by what they're for. The values below are defaults, or examples where no default exists:
 
 ```json
 {
-  "maxWorkers": 3,
-  "budget": { "perTask": 5, "plan": 40, "tasks": { "T3": 15 }, "overage": "25%" },
-  "checkIns": { "merging": 3, "decisions": 1 },
-  "orchestratorModel": "opus",
-  "workerModel": "sonnet",
-  "reviewerModel": "opus",
-  "stackTasks": true,
-  "stallMinutes": 20,
-  "test": "bun install && bun test",
-  "testMinutes": 15,
-  "screenshots": { "adapter": "web", "start": "npm run dev -- --port {port}", "url": "http://localhost:{port}" },
-  "prScreenshots": "local",
-  "never": ["Merge a release PR. I cut every release."],
-  "always": ["Fix a broken test, but get another worker to do it."],
-  "breaking": { "means": "Any change to an API that isn't backwards compatible", "surface": ["CLI commands and flags", "config keys"] },
-  "automerge": { "allowNoChecks": false },
-  "protect": ["migrations/**", ".github/**"],
+  "agent": "claude",
+  "context": "CONTEXT.md",
+  "statusPane": true,
+  "models": { "orchestrator": "opus", "worker": "sonnet", "reviewer": "opus" },
+  "workers": { "max": 3, "stallMinutes": 20, "stack": true },
+  "rules": {
+    "never": ["Merge a release PR. I cut every release."],
+    "always": ["Fix a broken test, but get another worker to do it."],
+    "protect": ["migrations/**", ".github/**"],
+    "breaking": { "means": "Any change to an API that isn't backwards compatible", "surface": ["CLI commands and flags", "config keys"] }
+  },
+  "checkIns": { "merging": 3, "decisions": 1, "allowNoChecks": false },
+  "budget": { "perTask": 5, "plan": 40, "tasks": { "T3": 15 }, "overage": "25%", "prices": {} },
+  "tests": { "command": "bun install && bun test", "minutes": 15 },
+  "decisions": { "record": "adr", "adr": { "dir": "docs/decisions" } },
+  "screenshots": { "adapter": "web", "start": "npm run dev -- --port {port}", "url": "http://localhost:{port}", "inPRs": "local" },
   "telegram": { "when": "only when a question needs my answer, or the run is finished" }
 }
 ```
 
 | Setting | What it does |
 | --- | --- |
-| `maxWorkers` | How many workers run at once. See [Workers](#workers) |
 | `agent` | The coding agent every session runs in. Only `"claude"`, the default, exists so far |
-| `budget` | Spend limits in dollars: `perTask` for every task, `plan` for the whole plan and `tasks` for one task. `foreman budget` sets these for you. `overage` lets a task run past its limit, as `"25%"` or `"$5"`. No overage by default. See [Cost](#cost) |
+| `context` | The file that defines the repo's domain terms, such as `CONTEXT.md`. The orchestrator finds it for you |
+| `statusPane` | Set to `false` to stop `foreman up` opening the status pane. `foreman up --no-status-pane` does the same for one run, and `foreman pane` still opens it |
+| `models.orchestrator` | Orchestrator model alias or full model ID. `foreman up --model <name>` overrides it for one run. `foreman up` uses Claude Code's default when neither is set |
+| `models.worker` | Model for tasks with no model in the plan. Accepts an alias like `"sonnet"` or a full model ID. Falls back to Claude Code's default |
+| `models.reviewer` | Reviewer model. Falls back to Claude Code's default |
+| `workers.max` | How many workers run at once. See [Workers](#workers) |
+| `workers.stallMinutes` | Minutes without a reply or CPU activity before Foreman nudges a worker. Defaults to 20. It restarts at twice this idle time, or four times this without a reply even if commands use CPU. After two restarts, another hang goes to the orchestrator |
+| `workers.stack` | `false` makes a task wait for its dependency to merge, instead of starting on top of its approved PR |
+| `rules.never` | Things Foreman must never do in this repo. See [Rules](#rules) |
+| `rules.always` | Things Foreman always does in this repo. See [Rules](#rules) |
+| `rules.protect` | File globs, such as `migrations/**`, whose PRs Foreman always leaves to you to merge. No default |
+| `rules.breaking` | What a breaking change means in this repo, in your words, and its public surface. Foreman never merges a PR the reviewer marks breaking. See [Breaking changes](#breaking-changes) |
 | `checkIns.merging` | Which PRs Foreman merges, from 0 (up to high risk) to 3 (none). Defaults to 3. See [Check-ins](#check-ins) |
 | `checkIns.decisions` | When the orchestrator asks you about a call, from 0 (never) to 3 (every call). Defaults to 1. See [Check-ins](#check-ins) |
-| `adr` | How the repo writes decisions down. The orchestrator fills it in from your ADR folder or starts a new one. `false` keeps decisions only in Foreman's ledger under `.foreman/decisions`, with no ADR files and no decisions PR. `foreman interview` asks about it |
-| `orchestratorModel` | Orchestrator model alias or full model ID. `foreman up --model <name>` overrides it for one run. `foreman up` uses Claude Code's default when neither is set |
-| `statusPane` | Set to `false` to stop `foreman up` opening the status pane. `foreman up --no-status-pane` does the same for one run, and `foreman pane` still opens it |
-| `workerModel` | Model for tasks with no model in the plan. Accepts an alias like `"sonnet"` or a full model ID. Falls back to Claude Code's default |
-| `reviewerModel` | Reviewer model. Falls back to Claude Code's default |
-| `stackTasks` | `false` makes a task wait for its dependency to merge, instead of starting on top of its approved PR |
-| `stallMinutes` | Minutes without a reply or CPU activity before Foreman nudges a worker. Defaults to 20. It restarts at twice this idle time, or four times this without a reply even if commands use CPU. After two restarts, another hang goes to the orchestrator |
-| `test` | Test command for the baseline and together checks. Include setup for a fresh checkout. The orchestrator works it out from the repo if it's missing |
-| `testMinutes` | How long one test run can take before Foreman stops it as hung |
+| `checkIns.allowNoChecks` | `true` lets Foreman merge PRs that have no checks. Defaults to `false`. See [Merging](#merging) |
+| `budget` | Spend limits in dollars: `perTask` for every task, `plan` for the whole plan and `tasks` for one task. `foreman budget` sets these for you. `overage` lets a task run past its limit, as `"25%"` or `"$5"`. No overage by default. See [Cost](#cost) |
+| `budget.prices` | Prices for models Foreman doesn't know, in dollars per million tokens, such as `{ "my-model": { "input": 3, "output": 15, "cacheRead": 0.3 } }` |
+| `tests.command` | Test command for the baseline and together checks. Include setup for a fresh checkout. The orchestrator works it out from the repo if it's missing |
+| `tests.minutes` | How long one test run can take before Foreman stops it as hung. Defaults to 15 |
+| `decisions.record` | Where decisions are recorded. `"adr"` writes them to the repo's ADR folder through a decisions PR. `"ledger"` keeps them only in Foreman's ledger under `.foreman/decisions`, with no ADR files and no decisions PR. `foreman interview` asks about it |
+| `decisions.adr` | How the repo writes decisions down, when `record` is `"adr"`. The orchestrator fills it in from your ADR folder or starts a new one |
 | `screenshots` | How to run your app for before and after screenshots |
-| `prScreenshots` | `"local"` lists screenshot paths in the PR. `"branch"` pushes them to a `foreman-screenshots` branch so they show on GitHub |
-| `never` | Things Foreman must never do in this repo. See [Rules](#rules) |
-| `always` | Things Foreman always does in this repo. See [Rules](#rules) |
-| `breaking` | What a breaking change means in this repo, in your words, and its public surface. Foreman never merges a PR the reviewer marks breaking. See [Breaking changes](#breaking-changes) |
-| `automerge.allowNoChecks` | `true` lets Foreman merge PRs that have no checks. Defaults to `false`. `automerge.maxRisk` is gone, and `foreman status` says to set `checkIns.merging` if your config still has it. See [Merging](#merging) |
-| `protect` | File globs, such as `migrations/**`, whose PRs Foreman always leaves to you to merge. No default |
+| `screenshots.inPRs` | `"local"` lists screenshot paths in the PR. `"branch"` pushes them to a `foreman-screenshots` branch so they show on GitHub |
 | `telegram` | Enables pings through Claude Code's Telegram plugin after you install and pair it. `when` tells the orchestrator when to ping you. Without `when`, it pings for questions and a finished run. See [setup instructions](docs/agents.md) |
+
+Foreman reads settings only from these places. If your file still has a setting from an older Foreman, such as `maxWorkers` or `"adr": false`, `foreman doctor`, `foreman up` and `foreman status` print one line naming it and where it moved. Foreman never rewrites the file for you.
 
 For a macOS app, `screenshots` builds the app instead of starting a server:
 
@@ -415,12 +419,14 @@ New workers pick up skills added during a run. Each review reads your skills aga
 
 ### Rules
 
-List what Foreman must never do in a repo under `never` in its `.foreman/config.json`, and what it should always do under `always`. Write one plain sentence each, starting with a verb. The last question of `foreman interview` is "What are a list of things Foreman should NEVER do?", and it shows your never list so you can add, reword or remove rules:
+List what Foreman must never do in a repo under `rules.never` in its `.foreman/config.json`, and what it should always do under `rules.always`. Write one plain sentence each, starting with a verb. The last question of `foreman interview` is "What are a list of things Foreman should NEVER do?", and it shows your never list so you can add, reword or remove rules:
 
 ```json
 {
-  "never": ["Merge a release PR. I cut every release.", "Edit a migration that has already shipped."],
-  "always": ["Fix a broken test, but get another worker to do it."]
+  "rules": {
+    "never": ["Merge a release PR. I cut every release.", "Edit a migration that has already shipped."],
+    "always": ["Fix a broken test, but get another worker to do it."]
+  }
 }
 ```
 

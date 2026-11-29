@@ -50,7 +50,7 @@ Call `spawn` with:
 - `brief`: the brief's full text, as written in step 1.
 - `owns`: the owned paths, separated by spaces, such as `src/settings/** docs/settings.md`.
 
-Add `model` set to `sonnet` for a small task whose spec leaves little to decide, such as a docs-only or mechanical change. Leave it out for anything that needs judgment or touches UI, so the worker runs on the default model. When `workerModel` in `.foreman/config.json` is a smaller model, such as sonnet or haiku, pass `opus` for that work instead. `spawn` says the model the worker started on.
+Add `model` set to `sonnet` for a small task whose spec leaves little to decide, such as a docs-only or mechanical change. Leave it out for anything that needs judgment or touches UI, so the worker runs on the default model. When `models.worker` in `.foreman/config.json` is a smaller model, such as sonnet or haiku, pass `opus` for that work instead. `spawn` says the model the worker started on.
 
 Use short ids such as `T1` or `settings-pane`. The title is a conventional commit that becomes the PR title, and its first few words label the tab, such as `T1: add an export button`. Tell the user the id and that they can open the tab to watch.
 

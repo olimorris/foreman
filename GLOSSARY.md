@@ -83,7 +83,7 @@ A lasting choice about how the repo works, proposed during a run and, once accep
 _Avoid_: call (for a lasting choice), ADR (before it's written)
 
 **Rules**:
-Your `never` and `always` lists: plain sentences every session follows in this repo. `never` wins where they disagree.
+Your `never` and `always` lists, under `rules` in `.foreman/config.json`: plain sentences every session follows in this repo. `never` wins where they disagree.
 _Avoid_: guardrails, policies, constraints
 
 ### Review and delivery
