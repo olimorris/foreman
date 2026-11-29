@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ensureForeman } from "../src/paths.ts";
+import { tempRepo } from "./helpers.ts";
 
 const cli = (...args: string[]) => {
   const p = Bun.spawnSync(["bun", join(import.meta.dir, "..", "src", "cli.ts"), ...args], { cwd: tmpdir(), env: { ...process.env, NO_COLOR: "1" } });
@@ -73,5 +75,26 @@ describe("bin/foreman", () => {
     const r = handsOff("status");
     expect(r.out).toBe("foreman status []\n");
     expect(r.code).toBe(3);
+  });
+});
+
+describe("foreman hook in the interview session", () => {
+  const hook = (cwd: string, input: object) => {
+    const p = Bun.spawnSync(["bun", join(import.meta.dir, "..", "src", "cli.ts"), "hook", "pre-tool-use"], { cwd, stdin: Buffer.from(JSON.stringify({ cwd, ...input })), env: { ...process.env, FOREMAN_ROLE: "interview", FOREMAN_AGENT: "claude" } });
+    return p.stdout.toString();
+  };
+
+  test("refuses an edit to .foreman/config.json, by edit tool or shell", () => {
+    const repo = tempRepo();
+    ensureForeman(repo);
+    const config = join(repo.foreman, "config.json");
+    expect(hook(repo.root, { tool_name: "Write", tool_input: { file_path: config } })).toContain("can't change .foreman/config.json");
+    expect(hook(repo.root, { tool_name: "Bash", tool_input: { command: `echo '{}' > ${config}` } })).toContain("can't change .foreman/config.json");
+  });
+
+  test("lets a read through", () => {
+    const repo = tempRepo();
+    ensureForeman(repo);
+    expect(hook(repo.root, { tool_name: "Bash", tool_input: { command: `cat ${join(repo.foreman, "config.json")}` } })).toBe("");
   });
 });

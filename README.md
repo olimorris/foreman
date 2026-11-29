@@ -172,6 +172,14 @@ This starts the orchestrator in your current pane, with the status pane beside i
 
 `foreman up --new` starts a new conversation instead of carrying on the last one. `foreman up --no-status-pane` skips the status pane for that run.
 
+To choose how much Foreman does without you in this repo, run:
+
+```sh
+foreman interview
+```
+
+This opens a short interview in your current pane. It asks a few questions about what Foreman may merge, which calls the orchestrator should ask you about, how far a task may run past its budget and where decisions are written down. When it's done, quit the session with `/exit`. Foreman shows what the interview proposes and writes it to `.foreman/config.json` only if you say yes. The interview session itself can't edit that file.
+
 ### Check on a run
 
 | Command | What it shows |
@@ -269,7 +277,7 @@ Check-ins are how much autonomy Foreman has. Merging covers which PRs Foreman me
 
 Each area has its own level from 0 to 3. At 0 the orchestrator never checks in with you, and at 3 it checks in on everything. `foreman status` and the status pane show each level with its meaning.
 
-Set them under `checkIns` in `.foreman/config.json`:
+Run `foreman interview` to choose them by answering a few questions, or set them under `checkIns` in `.foreman/config.json`:
 
 ```json
 { "checkIns": { "merging": 2, "decisions": 1 } }
@@ -348,6 +356,7 @@ Every setting is optional. The values below are defaults, or examples where no d
 | `budget` | Spend limits in dollars: `perTask` for every task, `plan` for the whole plan and `tasks` for one task. `foreman budget` sets these for you. `overage` lets a task run past its limit, as `"25%"` or `"$5"`. No overage by default. See [Cost](#cost) |
 | `checkIns.merging` | Which PRs Foreman merges, from 0 (up to high risk) to 3 (none). Defaults to 3. See [Check-ins](#check-ins) |
 | `checkIns.decisions` | When the orchestrator asks you about a call, from 0 (never) to 3 (every call). Defaults to 1. See [Check-ins](#check-ins) |
+| `adr` | How the repo writes decisions down. The orchestrator fills it in from your ADR folder or starts a new one. `false` keeps decisions only in Foreman's ledger under `.foreman/decisions`, with no ADR files and no decisions PR. `foreman interview` asks about it |
 | `orchestratorModel` | Orchestrator model alias or full model ID. `foreman up --model <name>` overrides it for one run. `foreman up` uses Claude Code's default when neither is set |
 | `statusPane` | Set to `false` to stop `foreman up` opening the status pane. `foreman up --no-status-pane` does the same for one run, and `foreman pane` still opens it |
 | `workerModel` | Model for tasks with no model in the plan. Accepts an alias like `"sonnet"` or a full model ID. Falls back to Claude Code's default |

@@ -1,0 +1,194 @@
+import { describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { defaultConvention } from "../src/adr.ts";
+import { interviewCommand, INTERVIEW_TOOLS as CLAUDE_INTERVIEW_TOOLS } from "../src/agents/claude/launch.ts";
+import { loadConfig } from "../src/config.ts";
+import { ensureForeman } from "../src/paths.ts";
+import { applyProposal, existingAdr, interviewLaunch, interviewMessage, parseProposal, saveProposal, settle, takeProposal, type Proposal } from "../src/interview.ts";
+import { TOOLS } from "../src/tools/index.ts";
+import { toolsFor } from "../src/tools/tool.ts";
+import { tempRepo } from "./helpers.ts";
+
+const configPath = (repo: ReturnType<typeof tempRepo>) => join(repo.foreman, "config.json");
+
+function repoWith(config: object) {
+  const repo = tempRepo();
+  ensureForeman(repo);
+  writeFileSync(configPath(repo), JSON.stringify(config, null, 2) + "\n");
+  return repo;
+}
+
+const proposal = (patch: Partial<Proposal> = {}): Proposal => ({ merging: 2, decisions: 0, overage: "25%", recording: { kind: "ledger" }, ...patch });
+
+describe("parseProposal", () => {
+  test("reads the levels, the overage and where decisions go", () => {
+    expect(parseProposal({ merging: 2, decisions: 0, overage: " $5 ", record: "new", dir: "docs/adr/" }, undefined)).toEqual({ merging: 2, decisions: 0, overage: "$5", recording: { kind: "new", dir: "docs/adr" } });
+  });
+
+  test("none, 0% and an empty overage all mean no overage", () => {
+    for (const overage of ["none", "0%", "", "$0"]) expect(parseProposal({ merging: 3, decisions: 1, overage, record: "ledger" }, undefined).overage).toBe("");
+  });
+
+  test("a new folder with no dir goes to docs/decisions", () => {
+    expect(parseProposal({ merging: 3, decisions: 1, overage: "none", record: "new" }, undefined).recording).toEqual({ kind: "new", dir: "docs/decisions" });
+  });
+
+  test("refuses a level outside 0 to 3, a bad overage, an unknown record and a folder outside the repo", () => {
+    expect(() => parseProposal({ merging: 4, decisions: 1, overage: "none", record: "ledger" }, undefined)).toThrow("merging must be 0, 1, 2 or 3");
+    expect(() => parseProposal({ merging: 3, decisions: 1, overage: "lots", record: "ledger" }, undefined)).toThrow("budget.overage");
+    expect(() => parseProposal({ merging: 3, decisions: 1, overage: "none", record: "wiki" }, undefined)).toThrow("record must be existing, new or ledger");
+    expect(() => parseProposal({ merging: 3, decisions: 1, overage: "none", record: "new", dir: "../elsewhere" }, undefined)).toThrow("inside the repo");
+  });
+
+  test("existing needs an ADR folder on the base branch, and uses the one found", () => {
+    expect(() => parseProposal({ merging: 3, decisions: 1, overage: "none", record: "existing" }, undefined)).toThrow("no ADR folder");
+    expect(parseProposal({ merging: 3, decisions: 1, overage: "none", record: "existing" }, "docs/adr").recording).toEqual({ kind: "existing", dir: "docs/adr" });
+  });
+});
+
+describe("applyProposal", () => {
+  test("writes the levels, the overage and ledger-only decisions, keeping every other setting", () => {
+    const repo = repoWith({ maxWorkers: 4, never: ["Merge a release PR"], budget: { perTask: 8, plan: 50 }, checkIns: { merging: 3 } });
+    applyProposal(repo, proposal());
+    expect(loadConfig(repo)).toEqual({ maxWorkers: 4, never: ["Merge a release PR"], budget: { perTask: 8, plan: 50, overage: "25%" }, checkIns: { merging: 2, decisions: 0 }, adr: false });
+  });
+
+  test("no overage removes the one already set", () => {
+    const repo = repoWith({ budget: { perTask: 8, overage: "$5" } });
+    applyProposal(repo, proposal({ overage: "" }));
+    expect(loadConfig(repo).budget).toEqual({ perTask: 8 });
+  });
+
+  test("an existing folder saves the convention found on the base branch", () => {
+    const repo = repoWith({});
+    const found = { ...defaultConvention("docs/adr"), title: "# ADR-{N}: {title}" };
+    applyProposal(repo, proposal({ recording: { kind: "existing", dir: "docs/adr" } }), () => found);
+    expect(loadConfig(repo).adr).toEqual(found);
+  });
+
+  test("keeping the folder already saved keeps its convention", () => {
+    const saved = { ...defaultConvention("docs/adr"), pad: 3 };
+    const repo = repoWith({ adr: saved });
+    applyProposal(repo, proposal({ recording: { kind: "existing", dir: "docs/adr" } }), () => undefined);
+    expect(loadConfig(repo).adr).toEqual(saved);
+  });
+
+  test("a new folder starts the default convention there", () => {
+    const repo = repoWith({});
+    applyProposal(repo, proposal({ recording: { kind: "new", dir: "docs/decisions" } }));
+    expect((loadConfig(repo).adr as { dir: string }).dir).toBe("docs/decisions");
+  });
+});
+
+describe("settle", () => {
+  test("declining leaves .foreman/config.json exactly as it was", () => {
+    const repo = repoWith({ checkIns: { merging: 3, decisions: 1 }, maxWorkers: 2 });
+    const before = readFileSync(configPath(repo), "utf8");
+    let shown: string[] = [];
+    const out = settle(repo, proposal(), (lines) => ((shown = lines), false));
+    expect(out).toContain("unchanged");
+    expect(readFileSync(configPath(repo), "utf8")).toBe(before);
+    expect(shown).toEqual([
+      "The interview proposes:",
+      "  Merging 2: Foreman merges low-risk PRs (was 3)",
+      "  Decisions 0: the orchestrator never asks, and lists its calls in the PR (was 1)",
+      "  Overage 25%: a task may run $1.25 past its $5.00 limit (was none)",
+      "  Decisions are recorded only in Foreman's ledger under .foreman/decisions, with no ADR files and no decisions PR",
+    ]);
+  });
+
+  test("with no proposal, it asks nothing and changes nothing", () => {
+    const repo = repoWith({ maxWorkers: 2 });
+    const before = readFileSync(configPath(repo), "utf8");
+    expect(settle(repo, undefined, () => { throw new Error("asked"); })).toContain("without a proposal");
+    expect(readFileSync(configPath(repo), "utf8")).toBe(before);
+  });
+
+  test("confirming writes the proposal", () => {
+    const repo = repoWith({});
+    expect(settle(repo, proposal(), () => true)).toContain("Saved");
+    expect(loadConfig(repo).checkIns).toEqual({ merging: 2, decisions: 0 });
+  });
+});
+
+describe("the proposal file", () => {
+  test("is read once, so a later interview never finds an old proposal", () => {
+    const repo = repoWith({});
+    saveProposal(repo, proposal());
+    expect(takeProposal(repo)).toEqual(proposal());
+    expect(takeProposal(repo)).toBeUndefined();
+  });
+});
+
+describe("propose_settings", () => {
+  test("is offered to the interview session alone", () => {
+    expect(toolsFor(TOOLS, "interview").map((t) => t.name)).toEqual(["propose_settings"]);
+    expect(toolsFor(TOOLS, "orchestrator").map((t) => t.name)).not.toContain("propose_settings");
+    expect(toolsFor(TOOLS, "worker").map((t) => t.name)).not.toContain("propose_settings");
+  });
+
+  test("saves a proposal without touching .foreman/config.json", async () => {
+    const repo = repoWith({ maxWorkers: 2 });
+    const before = readFileSync(configPath(repo), "utf8");
+    const tool = toolsFor(TOOLS, "interview")[0]!;
+    const out = await tool.handler({ merging: 1, decisions: 2, overage: "$5", record: "ledger" }, { role: "interview", repo, term: () => { throw new Error("no tab"); } });
+    expect(out).toContain("Merging 1: Foreman merges PRs up to medium risk");
+    expect(readFileSync(configPath(repo), "utf8")).toBe(before);
+    expect(takeProposal(repo)).toEqual({ merging: 1, decisions: 2, overage: "$5", recording: { kind: "ledger" } });
+  });
+});
+
+describe("the interview session", () => {
+  test("has no tool that edits files or runs commands, and only Foreman's interview tool", () => {
+    const repo = repoWith({});
+    const cmd = interviewCommand(interviewLaunch(repo, undefined), []);
+    const tools = cmd.slice(cmd.indexOf("--tools") + 1, cmd.indexOf("--allowedTools"));
+    expect(tools).toEqual(CLAUDE_INTERVIEW_TOOLS);
+    for (const writer of ["Edit", "Write", "Bash", "NotebookEdit"]) expect(tools).not.toContain(writer);
+    expect(cmd).toContain("FOREMAN_ROLE=interview");
+    expect(cmd).toContain("--strict-mcp-config");
+    expect(cmd.at(-1)).toContain("Load the foreman:interview skill");
+  });
+
+  test("is told what the repo has now, the ADR folder it found and the user's adr skill", () => {
+    const repo = repoWith({ checkIns: { merging: 2 }, budget: { perTask: 5, overage: "$2" } });
+    mkdirSync(join(repo.foreman, "skills", "adr"), { recursive: true });
+    writeFileSync(join(repo.foreman, "skills", "adr", "SKILL.md"), "---\nname: adr\ndescription: How we write ADRs\n---\n\nUse MADR.\n");
+    const msg = interviewMessage(repo, defaultConvention("docs/adr"), [{ name: "adr", description: "", body: "", path: join(repo.foreman, "skills", "adr", "SKILL.md") }]);
+    expect(msg).toContain("Merging 2: Foreman merges low-risk PRs");
+    expect(msg).toContain("Decisions 1:");
+    expect(msg).toContain("overage $2");
+    expect(msg).toContain("an ADR folder at docs/adr");
+    expect(msg).toContain("adr skill at .foreman/skills/adr/SKILL.md");
+  });
+});
+
+test("existingAdr reads the ADR folder on the base branch", () => {
+  const repo = tempRepo();
+  expect(existingAdr(repo)).toBeUndefined();
+  mkdirSync(join(repo.root, "docs", "adr"), { recursive: true });
+  writeFileSync(join(repo.root, "docs", "adr", "0001-use-bun.md"), "# 1. Use Bun\n\nWe use Bun.\n");
+  Bun.spawnSync(["git", "-C", repo.root, "add", "."]);
+  Bun.spawnSync(["git", "-C", repo.root, "commit", "-qm", "adr"]);
+  expect(existingAdr(repo)?.dir).toBe("docs/adr");
+  expect(existsSync(join(repo.foreman, "interview.json"))).toBe(false);
+});
+
+describe('"adr": false keeps decisions in the ledger only', () => {
+  test("the adr tool refuses detect, init and write", async () => {
+    const repo = repoWith({ adr: false });
+    const adr = toolsFor(TOOLS, "orchestrator").find((t) => t.name === "adr")!;
+    const session = { role: "orchestrator" as const, repo, term: () => { throw new Error("no tab"); } };
+    for (const action of ["detect", "init", "write"]) expect(() => adr.handler({ action }, session)).toThrow("only in Foreman's ledger");
+    expect(loadConfig(repo).adr).toBe(false);
+  });
+
+  test("the decisions index has no section for the repo's ADR folder", async () => {
+    const repo = repoWith({ adr: false });
+    const { writeIndex } = await import("../src/decisions.ts");
+    const text = readFileSync(writeIndex(repo), "utf8");
+    expect(text).toContain("## Accepted");
+    expect(text).not.toContain("## In the repo");
+  });
+});

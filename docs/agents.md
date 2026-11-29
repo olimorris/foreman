@@ -122,7 +122,7 @@ Sessions that are already running keep working after an upgrade. Their hooks run
 - `foreman restart <task>`: close a worker and reopen its session. Takes `--model <name>`.
 - `foreman summary`: write and show the run summary.
 - `foreman timeline [<task>]`: what happened to each task and when, and which tasks waited on a quiet worker.
-- There's no command for check-in levels yet. The user sets `checkIns` in `.foreman/config.json`, described below. `foreman automerge` is gone, and running it says to set `checkIns.merging` instead.
+- `foreman interview`: choose the check-in levels, the budget overage and where decisions are recorded by answering a few questions. It opens a coding agent session in the current tab with Foreman's interview skill. The session asks about merging, decisions, the overage and decision records as scenarios, shows each level in words, and ends by proposing the settings. That session can only read files, ask the user and propose: it has no tool that edits files, and Foreman refuses any edit it makes to `.foreman/config.json`. When the user quits it with `/exit`, the CLI shows the proposal in words and asks "Write these to .foreman/config.json?". On a yes it writes `checkIns`, `budget.overage` and `adr`, keeping every other setting. On a no, or with no proposal, the file is unchanged. Only Claude Code can run the interview so far. The user can also set these keys by hand, described below. `foreman automerge` is gone, and running it says to set `checkIns.merging` instead.
 - `foreman notes`, `foreman note "<fact>"`, `foreman note --remove <n>`: list, add or remove known problems every worker should know about, such as a test that deadlocks.
 - `foreman remove`: take Foreman's worktrees, branches and files out of the current repo. Takes `--discard` to remove them even when a task has unmerged work.
 
@@ -153,7 +153,7 @@ Settings live in `.foreman/config.json` in the user's repo. The file is plain JS
 - `prices` (object): prices for models Foreman doesn't know, so it can work out their cost. Maps a model id to dollars per million tokens: `{ "my-model": { "input": 3, "output": 15, "cacheRead": 0.3 } }`. Foreman already knows claude-fable-5-2, claude-opus-5-5, claude-sonnet-5-5 and claude-haiku-5-5.
 - `agent` (string, default `"claude"`): the coding agent every session in this repo runs in, named by its folder under `src/agents/`. `FOREMAN_AGENT=<name>` in the environment overrides it. Claude Code is the only one so far.
 - `context` (string): the path to the repo's glossary of domain terms, which every brief points workers at. Foreman finds `CONTEXT.md` or `docs/CONTEXT.md` on its own.
-- `adr` (object): how the repo writes its architecture decision records. The orchestrator fills it in from the repo's ADR folder, or sets up a new one. Don't write it by hand.
+- `adr` (object or `false`): how the repo writes its architecture decision records. The orchestrator fills it in from the repo's ADR folder, or sets up a new one, and `foreman interview` sets it from the user's answer. Don't write the object by hand. `false` means the user keeps decisions only in Foreman's ledger under `.foreman/decisions`: the orchestrator writes no ADR files and opens no decisions PR, and the `adr` tool refuses everything but rewriting the decisions index.
 
 ### Screenshots
 

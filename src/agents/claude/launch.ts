@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Grants, Launch, ReviewLaunch, ToolServer } from "../../agent.ts";
+import type { Grants, InterviewLaunch, Launch, ReviewLaunch, ToolServer } from "../../agent.ts";
 import { pluginRoot } from "../../paths.ts";
 import type { Skill } from "../../skills.ts";
 import { channelPlugin, telegramPlugins, withoutTelegram } from "./telegram.ts";
@@ -65,7 +65,7 @@ const DESCRIPTIONS: Record<Launch["role"], string> = {
 };
 
 // Claude Code's own lines for a role, after the prompt every agent shares.
-export function rolePrompt(role: "orchestrator" | "worker" | "reviewer", shared: string, dir = join(import.meta.dir, "prompts")): string {
+export function rolePrompt(role: "orchestrator" | "worker" | "reviewer" | "interview", shared: string, dir = join(import.meta.dir, "prompts")): string {
   const own = join(dir, `${role}.md`);
   return existsSync(own) ? `${shared.trimEnd()}\n\n${readFileSync(own, "utf8").trim()}\n` : shared;
 }
@@ -126,6 +126,25 @@ function workerCommand(launch: Launch, telegram: string[]): string[] {
     ...(launch.resume ? ["--resume", launch.resume] : []),
     "--",
     launch.message ?? "",
+  ];
+}
+
+// With no edit or shell tool, the interview can't write .foreman/config.json even if the user tells it to.
+export const INTERVIEW_TOOLS = ["Read", "Glob", "Grep", "Skill", "AskUserQuestion"];
+
+export function interviewCommand(launch: InterviewLaunch, telegram = telegramPlugins()): string[] {
+  return [
+    "env", ...Object.entries(launch.env).map(([k, v]) => `${k}=${v}`),
+    "claude", ...pluginArgs(), ...skillsPluginArgs(launch.skills, launch.foreman), ...mcpArgs(launch.server),
+    "--strict-mcp-config",
+    ...(launch.model ? ["--model", launch.model] : []),
+    "--append-system-prompt", rolePrompt("interview", launch.prompt),
+    "--tools", ...INTERVIEW_TOOLS,
+    "--allowedTools", "Read", "Glob", "Grep", "Skill", ...toolNames(launch.server),
+    ...(telegram.length ? ["--settings", JSON.stringify(withoutTelegram(telegram))] : []),
+    "-n", "foreman interview",
+    "--",
+    launch.message,
   ];
 }
 

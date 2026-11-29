@@ -59,6 +59,22 @@ export type ReviewLaunch = {
   grants: Grants;
 };
 
+/** The foreman interview session: interactive, in the user's tab, able only to read, ask the user and call Foreman's interview tool. */
+export type InterviewLaunch = {
+  /** Foreman's interview prompt from prompts/interview.md. */
+  prompt: string;
+  /** The first message: what the session knows about the repo's settings. */
+  message: string;
+  model?: string;
+  server: ToolServer;
+  /** The user's own skills, so the session sees their adr skill. */
+  skills: Skill[];
+  /** The repo's .foreman folder, where the agent may keep files the session needs. */
+  foreman: string;
+  /** Variables the session gets, such as FOREMAN_ROLE. */
+  env: Env;
+};
+
 /** What a finished reviewer round printed, read into Foreman's terms. `answers` holds what may be the verdict, best first. */
 export type ReviewOutput = { answers: unknown[]; limit?: LimitHit; blocks: BlockedCall[]; usd: number; models: string[] };
 
@@ -136,6 +152,8 @@ export type Agent = {
   command(launch: Launch): string[];
   /** The command that runs one reviewer round. */
   reviewCommand(review: ReviewLaunch): string[];
+  /** The command that runs foreman interview in the current tab. An agent without one can't run the interview. */
+  interview?(launch: InterviewLaunch): string[];
   readReview(stdout: string, stderr: string, at: number): ReviewOutput;
   /** Delivers a message into a running session, or false when the session can't take one. Foreman then types into its tab. */
   send(socket: string, text: string): boolean;

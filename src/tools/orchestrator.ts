@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { defaultConvention, detectAdr } from "../adr.ts";
-import { writeAdrs } from "../adrwrite.ts";
+import { LEDGER_ONLY, writeAdrs } from "../adrwrite.ts";
 import { loadConfig, saveConfig } from "../config.ts";
 import { budgetLeft } from "../cost.ts";
 import { accept, findContext, reject, writeIndex } from "../decisions.ts";
@@ -208,6 +208,7 @@ async function shots(repo: Repo, id: string): Promise<string> {
 
 function adr(repo: Repo, args: Args): string {
   const base = defaultBase(repo);
+  if (loadConfig(repo).adr === false && args.action !== "index") throw new Error(LEDGER_ONLY);
   switch (args.action) {
     case "detect": {
       const snap = snapshot(repo, baseRef(repo, base), ["docs", "doc", "adr", "decisions", ".adr-dir", "CONTEXT.md"]);
