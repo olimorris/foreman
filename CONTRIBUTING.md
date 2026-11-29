@@ -61,7 +61,7 @@ When you find out how Rex, git or `gh` behave, write it in [docs/findings.md](do
 
 A change to what the orchestrator, a worker or the reviewer should do updates `prompts/`, `skills/` or a coding agent's own prompts in `src/agents/<name>/prompts/` in the same PR.
 
-The [README](README.md) briefs a user on Foreman at a high level. Think hard about whether a change needs it at all, and change it only for a new feature with a usage impact that users would be excited about. How Foreman works under the hood stays out of it unless it is a real selling point. Help a user needs goes in [docs/agents.md](docs/agents.md).
+The [README](README.md) briefs a user on Foreman at a high level. Think hard about whether a change needs it at all, and change it only for a new feature with a usage impact that users would be excited about. How Foreman works under the hood stays out of it unless the user asks for it. Help a user needs goes in [docs/agents.md](docs/agents.md).
 
 Every new line in a task's `events.jsonl` wakes the orchestrator. Log Foreman's own steps with `logRun` instead.
 
