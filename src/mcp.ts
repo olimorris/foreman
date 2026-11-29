@@ -145,8 +145,8 @@ function checkArgs(schema: Schema, args: Args): void {
   for (const [key, value] of Object.entries(args)) {
     const prop = schema.properties[key];
     if (!prop) throw invalidParams(`unknown argument: ${key}`);
-    const ok = prop.type === "integer" ? Number.isInteger(value) : typeof value === prop.type;
-    if (!ok) throw invalidParams(`${key} must be of type ${prop.type}`);
+    const ok = prop.type === "integer" ? Number.isInteger(value) : prop.type === "array" ? Array.isArray(value) && value.every((v) => typeof v === "string") : typeof value === prop.type;
+    if (!ok) throw invalidParams(prop.type === "array" ? `${key} must be an array of strings` : `${key} must be of type ${prop.type}`);
   }
 }
 

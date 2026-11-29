@@ -60,6 +60,16 @@ describe("the merge outlook", () => {
     expect(asked).toEqual(["main...abc", "main...foreman/T1"]);
   });
 
+  test("a PR marked breaking waits for the user at every merging level, ahead of risk and protected paths", () => {
+    const verdict = { verdict: "approve" as const, risk: "high" as const, breaking: true, breaking_note: "removes the foreman plan command" };
+    for (const merging of [0, 1, 2] as const) {
+      expect(decide(task(), pr(), rules({ merging, verdict, protect: ["**"], changed: () => ["a"] }))).toEqual({ state: "user", hold: { breaking: "removes the foreman plan command" } });
+    }
+    expect(decide(task(), pr(), rules({ verdict: { verdict: "approve", risk: "low", breaking: true } }))).toEqual({ state: "user", hold: { breaking: "the reviewer marked it breaking" } });
+    expect(decide(task(), pr(), rules({ verdict: { verdict: "approve", risk: "low", breaking: false } }))).toEqual({ state: "merge" });
+    expect(holdLine({ breaking: "removes the foreman plan command" })).toBe("waits for you: it's a breaking change, removes the foreman plan command");
+  });
+
   test("risk is the reason given when a PR is both too risky and protected", () => {
     expect(decide(task(), pr(), rules({ verdict: { verdict: "approve", risk: "high" }, protect: ["**"], changed: () => ["a"] }))).toEqual({ state: "user", hold: { tooRisky: "high", merging: 2 } });
   });

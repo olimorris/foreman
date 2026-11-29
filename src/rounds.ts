@@ -6,7 +6,7 @@ import type { Task } from "./state.ts";
 
 export type Issue = { where: string; screenshot?: string; intent: string; problem: string; expected: string };
 export type PrDraft = { title: string; description: string };
-export type Verdict = { verdict: "approve" | "changes"; summary: string; issues: Issue[]; risk: "low" | "medium" | "high"; risk_note: string; decisions_touched: string[]; pr?: PrDraft };
+export type Verdict = { verdict: "approve" | "changes"; summary: string; issues: Issue[]; risk: "low" | "medium" | "high"; risk_note: string; breaking?: boolean; breaking_note?: string; decisions_touched: string[]; pr?: PrDraft };
 export type Shot = { name: string; before?: string; after?: string };
 
 // finishedAt is when reviewer.json was written, which is when the round's spend landed.

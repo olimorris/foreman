@@ -4,7 +4,7 @@ import type { Repo } from "./paths.ts";
 import type { Task } from "./state.ts";
 
 // An empty protected list means the changed files couldn't be listed.
-export type Hold = { tooRisky: Risk; merging: Level } | { protected: string[] } | { noChecks: true };
+export type Hold = { breaking: string } | { tooRisky: Risk; merging: Level } | { protected: string[] } | { noChecks: true };
 
 // A hold on a PR still waiting for its checks says it goes to the user once they pass.
 export type Outlook =
@@ -61,6 +61,8 @@ function foremansPr(task: Task, pr: PrView): boolean {
 
 function holdOf(task: Task, pr: PrView | undefined, rules: Rules): Hold | undefined {
   const verdict = rules.verdict!;
+  // Before risk, so the user hears the reason that holds the PR at every merging level, not one a higher level would lift.
+  if (verdict.breaking) return { breaking: verdict.breaking_note?.trim() || "the reviewer marked it breaking" };
   if (aboveRisk(verdict.risk, mergeLimit(rules.merging)!)) return { tooRisky: verdict.risk ?? "medium", merging: rules.merging };
   if (!rules.protect.length) return undefined;
   const hits = protectedHits(rules.protect, pr ? rules.changed(pr.base!, pr.sha!) : rules.changed(task.base, task.branch));
@@ -74,6 +76,7 @@ export const tooRiskyText = (hold: { tooRisky: Risk; merging: Level }): string =
 
 // What foreman status and the pane say under a PR that automerge leaves for the user.
 export function holdLine(hold: Hold): string {
+  if ("breaking" in hold) return `waits for you: it's a breaking change, ${hold.breaking}`;
   if ("tooRisky" in hold) return `waits for you: ${tooRiskyText(hold)}`;
   if ("noChecks" in hold) return "waits for you: no checks ran on it, and automerge.allowNoChecks is off";
   if (!hold.protected.length) return "waits for you: it may touch a protected path, as its changed files couldn't be listed";

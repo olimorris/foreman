@@ -6,7 +6,9 @@ export type Role = "orchestrator" | "worker" | "interview";
 // term is lazy, since most tools never open a tab and finding the terminal runs its detection.
 export type Session = { role?: Role; task?: string; repo: Repo; term: () => Terminal };
 
-export type Schema = { type: "object"; properties: Record<string, { type: "string" | "number" | "integer" | "boolean"; description: string }>; required?: string[] };
+export type Property = { type: "string" | "number" | "integer" | "boolean"; description: string } | { type: "array"; items: { type: "string" }; description: string };
+
+export type Schema = { type: "object"; properties: Record<string, Property>; required?: string[] };
 
 export type Args = Record<string, unknown>;
 

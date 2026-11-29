@@ -1,5 +1,5 @@
 import { budgetOf, overageLine, planSpending, taskCost, usd } from "./cost.ts";
-import { checkInLines, checkIns, loadConfig } from "./config.ts";
+import { breakingLine, checkInLines, checkIns, loadConfig } from "./config.ts";
 import { sectionLines, statusLabel, taskTitle, type Row, type Section } from "./overview.ts";
 import { clip } from "./text.ts";
 import type { Repo } from "./paths.ts";
@@ -80,7 +80,7 @@ export function settingLines(repo: Repo): { line: string; bad?: true }[] {
     }
   };
   const retired = (config.automerge as Record<string, unknown> | undefined)?.maxRisk !== undefined ? [{ line: MAX_RISK_GONE, bad: true as const }] : [];
-  return [...shown(() => checkInLines(checkIns(config))), ...retired, ...shown(() => [overageLine(budgetOf(repo))])];
+  return [...shown(() => checkInLines(checkIns(config))), ...retired, ...shown(() => [breakingLine(config)]), ...shown(() => [overageLine(budgetOf(repo))])];
 }
 
 export function statusText(repo: Repo, style: Style): string {

@@ -15,7 +15,7 @@ describe("check-in levels", () => {
     expect(levelMeaning("decisions", 0)).toBe("the orchestrator never asks, and lists its calls in the PR");
     expect(checkInLines({ merging: 3, decisions: 1 })).toEqual([
       "Merging 3: you merge every PR",
-      "Decisions 1: the orchestrator asks only when a call would reverse an accepted decision or touch a protected path",
+      "Decisions 1: the orchestrator asks only when a call would make a breaking change or touch a protected path",
     ]);
   });
 

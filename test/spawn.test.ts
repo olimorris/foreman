@@ -32,8 +32,13 @@ describe("the always list in a brief", () => {
 
 describe("the decisions level in a brief", () => {
   test("shows the level in force in words, defaulting to 1", () => {
-    expect(briefWith({})).toContain("- Decisions level in force: level 1, where the orchestrator asks only when a call would reverse an accepted decision or touch a protected path. A question you report may wait for the user, so carry on with whatever it doesn't block\n");
+    expect(briefWith({})).toContain("- Decisions level in force: level 1, where the orchestrator asks only when a call would make a breaking change or touch a protected path. A question you report may wait for the user, so carry on with whatever it doesn't block\n");
     expect(briefWith({ checkIns: { decisions: 0 } })).toContain("level 0, where the orchestrator never asks, and lists its calls in the PR.");
+  });
+
+  test("carries the breaking-change definition, with the backwards-compatible route", () => {
+    expect(briefWith({})).toContain("- Breaking changes: A breaking change in this repo means a user's existing setup stops working or needs changing. Take a backwards-compatible route whenever one exists");
+    expect(briefWith({ breaking: { means: "Any API change", surface: ["MCP tool names"] } })).toContain(`- Breaking changes: A breaking change in this repo means what the user said: "Any API change". Its public surface is MCP tool names. Take`);
   });
 
   test("shows level 3 and why when the setting can't be read", () => {

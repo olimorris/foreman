@@ -4,7 +4,7 @@ import { defaultConvention, detectAdr, type AdrConvention } from "./adr.ts";
 import type { InterviewLaunch } from "./agent.ts";
 import { agent, agentName } from "./agents/index.ts";
 import { baseRef } from "./base.ts";
-import { checkIns, levelMeaning, loadConfig, saveConfig, type Config, type Level } from "./config.ts";
+import { breakingOf, checkIns, DEFAULT_BREAKING, levelMeaning, loadConfig, neverRules, saveConfig, type Breaking, type Config, type Level } from "./config.ts";
 import { budgetOf, overageLine, parseOverage } from "./cost.ts";
 import { toolServer } from "./mcp.ts";
 import { defaultBase, pluginRoot, type Repo } from "./paths.ts";
@@ -14,8 +14,8 @@ import { snapshot } from "./snapshot.ts";
 /** How the repo records accepted decisions: in the ADR folder it has, in a new one, or only in Foreman's ledger. */
 export type Recording = { kind: "existing"; dir: string } | { kind: "new"; dir: string } | { kind: "ledger" };
 
-/** What the interview session proposes. The CLI writes it only once the user confirms. An overage of "" means none. */
-export type Proposal = { merging: Level; decisions: Level; overage: string; recording: Recording };
+/** What the interview session proposes. The CLI writes it only once the user confirms. An overage of "" means none, and an empty breaking means the default definition. */
+export type Proposal = { merging: Level; decisions: Level; overage: string; recording: Recording; breaking: Breaking; never: string[] };
 
 export const NEW_ADR_DIR = "docs/decisions";
 
@@ -42,7 +42,19 @@ export function parseProposal(args: Record<string, unknown>, existing: string | 
     recording = { kind, dir: dir || NEW_ADR_DIR };
   } else if (kind === "ledger") recording = { kind };
   else throw new Error(`record must be existing, new or ledger, not ${JSON.stringify(kind)}`);
-  return { merging: level(args.merging, "merging"), decisions: level(args.decisions, "decisions"), overage: none ? "" : overage, recording };
+  const means = String(args.breaking ?? "").trim();
+  const surface = list(args.surface, "surface");
+  const breaking: Breaking = { ...(means ? { means } : {}), ...(surface.length ? { surface } : {}) };
+  return { merging: level(args.merging, "merging"), decisions: level(args.decisions, "decisions"), overage: none ? "" : overage, recording, breaking, never: list(args.never, "never") };
+}
+
+// The never list is required, so a session that forgets it can't wipe the user's rules by proposing nothing.
+function list(value: unknown, name: string): string[] {
+  if (value === undefined && name === "surface") return [];
+  if (!Array.isArray(value) || value.some((v) => typeof v !== "string")) {
+    throw new Error(name === "never" ? "never must be the whole never list as an array of rules, the current rules included, or [] for none" : `${name} must be an array of short names`);
+  }
+  return value.map((v: string) => v.trim().replace(/^[-*]\s+/, "")).filter(Boolean);
 }
 
 export function saveProposal(repo: Repo, proposal: Proposal): void {
@@ -97,7 +109,27 @@ export function proposalLines(repo: Repo, proposal: Proposal): string[] {
     `Decisions ${proposal.decisions}: ${levelMeaning("decisions", proposal.decisions)}${was(now?.decisions !== proposal.decisions, now ? String(now.decisions) : "unreadable")}`,
     `${proposal.overage ? overageLine({ perTask: budget.perTask, overage: proposal.overage }) : "No overage: a task stops at its limit"}${was((budget.overage ?? "") !== proposal.overage, budget.overage || "none")}`,
     `Decisions are recorded ${recordingWords(proposal.recording)}`,
+    ...breakingLines(config, proposal.breaking),
+    ...neverLines(config, proposal.never),
   ];
+}
+
+function breakingLines(config: Config, proposed: Breaking): string[] {
+  const now = breakingOf(config);
+  const means = proposed.means ?? DEFAULT_BREAKING;
+  const surface = proposed.surface ?? [];
+  const was = (changed: boolean, before: string) => (changed ? ` (was ${before})` : "");
+  return [
+    `A breaking change means ${proposed.means ? `"${means}"` : means}${was((now.means ?? "") !== (proposed.means ?? ""), now.means ? `"${now.means}"` : "the default")}`,
+    `Public surface: ${surface.length ? surface.join(", ") : "not named"}${was(now.surface.join("\n") !== surface.join("\n"), now.surface.length ? now.surface.join(", ") : "not named")}`,
+  ];
+}
+
+function neverLines(config: Config, proposed: string[]): string[] {
+  const now = neverRules(config);
+  const same = now.join("\n") === proposed.join("\n");
+  if (!proposed.length) return [same ? "Never list: empty, unchanged" : `Never list: empty (was ${now.length} rule${now.length === 1 ? "" : "s"})`];
+  return [`Never list${same ? ", unchanged" : ""}:`, ...proposed.map((r) => `  - ${r}${now.includes(r) ? "" : " (new)"}`)];
 }
 
 function safeLevels(config: Config) {
@@ -117,6 +149,8 @@ export function applyProposal(repo: Repo, proposal: Proposal, existing: () => Ad
     checkIns: { ...config.checkIns, merging: proposal.merging, decisions: proposal.decisions },
     budget: proposal.overage ? { ...budget, overage: proposal.overage } : budget,
     adr,
+    breaking: proposal.breaking.means || proposal.breaking.surface?.length ? proposal.breaking : undefined,
+    never: proposal.never.length ? proposal.never : undefined,
   });
 }
 
@@ -147,9 +181,24 @@ export function interviewMessage(repo: Repo, existing: AdrConvention | undefined
     `- Budget: ${budget.perTask !== undefined ? `$${budget.perTask} per task` : "no per-task limit"}, ${budget.plan !== undefined ? `$${budget.plan} for the plan` : "no plan limit"}, ${safeOverage(budget.overage)}`,
     `- Decisions are recorded ${currentRecording(config)}`,
     existing ? `- The base branch has an ADR folder at ${existing.dir}, with titles like "${existing.title}"` : "- The base branch has no ADR folder",
+    ...currentBreaking(config),
+    ...currentNever(config),
     skill ? `- The user has an adr skill at ${displayPath(repo, skill.path)}, which sets the format of every record` : "- The user has no adr skill of their own",
   ];
   return lines.filter(Boolean).join("\n");
+}
+
+function currentBreaking(config: Config): string[] {
+  const { means, surface } = breakingOf(config);
+  return [
+    means ? `- A breaking change means, in the user's words: "${means}"` : `- No breaking-change definition yet, so Foreman uses its default: ${DEFAULT_BREAKING}`,
+    surface.length ? `- Public surface: ${surface.join(", ")}` : "- No public surface named yet",
+  ];
+}
+
+function currentNever(config: Config): string[] {
+  const rules = neverRules(config);
+  return rules.length ? ["- The never list:", ...rules.map((r) => `  - ${r}`)] : ["- The never list is empty"];
 }
 
 function safeOverage(overage: string | undefined): string {

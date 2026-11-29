@@ -160,6 +160,39 @@ describe("the never list", () => {
   });
 });
 
+describe("breaking changes", () => {
+  const approve = JSON.stringify({ structured_output: { ...changes, verdict: "approve", issues: [] } });
+
+  async function promptWith(breaking?: { means?: string; surface?: string[] }) {
+    const repo = tempRepo();
+    withTasks(repo, (ts) => ts.push({ id: "T1", status: "done", branch: "main", base: "main", worktree: repo.root, owns: ["src/"], socket: "/nonexistent.sock", createdAt: "" }));
+    mkdirSync(join(repo.foreman, "tasks", "T1"), { recursive: true });
+    writeFileSync(join(repo.foreman, "tasks", "T1", "brief.md"), "## Intent\n\nx\n");
+    saveConfig(repo, { budget: {}, ...(breaking ? { breaking } : {}) });
+    await runReview(repo, "T1", { reviewer: () => ({ code: 0, stdout: approve, stderr: "" }), say: () => {} });
+    return readFileSync(roundFiles(roundDir(repo, "T1", 1)).prompt, "utf8");
+  }
+
+  test("the reviewer judges against the repo's definition and surface", async () => {
+    const prompt = await promptWith({ means: "Any API change that isn't backwards compatible", surface: ["CLI commands and flags", "config keys"] });
+    expect(prompt).toContain(`- Breaking: A breaking change in this repo means what the user said: "Any API change that isn't backwards compatible". Its public surface is CLI commands and flags, config keys.`);
+    expect(prompt).toContain("Foreman won't merge a PR you mark breaking, at any merging level.");
+  });
+
+  test("without a definition, the reviewer judges against a user's existing setup", async () => {
+    expect(await promptWith()).toContain("- Breaking: A breaking change in this repo means a user's existing setup stops working or needs changing.");
+  });
+
+  test("the verdict must say whether the change is breaking and why", () => {
+    expect(VERDICT_SCHEMA.required).toContain("breaking");
+    expect(VERDICT_SCHEMA.required).toContain("breaking_note");
+  });
+
+  test("an approval marked breaking says so in its line", () => {
+    expect(verdictLine({ ...changes, verdict: "approve", issues: [], breaking: true, breaking_note: "drops a flag" }, 1, 0)).toBe("approve, round 1, risk low, breaking: The export button is missing.");
+  });
+});
+
 describe("the usage limit", () => {
   const HIT = Date.parse("2026-11-25T14:00:00Z");
   const RESET = Date.parse("2026-11-25T15:45:00Z");
