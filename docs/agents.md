@@ -228,7 +228,7 @@ Skills go in Claude Code's skill format, in one of two folders. Every session ge
 Start from Foreman's own pull-request skill:
 
 ```sh
-mkdir -p .foreman/skills/pull-request && curl -fsSL https://raw.githubusercontent.com/olimorris/foreman/main/.claude/skills/pull-request/SKILL.md -o .foreman/skills/pull-request/SKILL.md
+mkdir -p .foreman/skills/pull-request && curl -fsSL https://raw.githubusercontent.com/olimorris/foreman/main/.agents/skills/pull-request/SKILL.md -o .foreman/skills/pull-request/SKILL.md
 ```
 
 Put it in `~/.config/foreman/skills/pull-request` instead to use it in every repo.
