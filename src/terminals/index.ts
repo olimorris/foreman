@@ -44,7 +44,7 @@ function claims(name: string, root: string, env: Env): boolean {
 function load(name: string, root: string): Terminal {
   const exports = require(join(root, name, "index.ts")) as Record<string, unknown>;
   const found = [exports[name], exports.default, ...Object.values(exports)].find(isTerminal);
-  if (!found) throw new Error(`src/integrations/${name}/index.ts must export a Terminal, either as default or named "${name}"`);
+  if (!found) throw new Error(`src/terminals/${name}/index.ts must export a Terminal, either as default or named "${name}"`);
   return found;
 }
 

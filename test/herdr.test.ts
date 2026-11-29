@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } fr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run, type Result } from "../src/exec.ts";
-import { terminal } from "../src/integrations/index.ts";
+import { terminal } from "../src/terminals/index.ts";
 import {
   errorText,
   findWorkspace,
@@ -18,7 +18,7 @@ import {
   serverRunning,
   typedCommand,
   versionAtLeast,
-} from "../src/integrations/herdr/index.ts";
+} from "../src/terminals/herdr/index.ts";
 
 const ok = (result: unknown): Result => ({ code: 0, stdout: JSON.stringify({ id: "cli:request", result }), stderr: "" });
 const done: Result = { code: 0, stdout: "", stderr: "" };

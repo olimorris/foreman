@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { must, run } from "../src/exec.ts";
-import { terminal } from "../src/integrations/index.ts";
+import { terminal } from "../src/terminals/index.ts";
 import {
   appleScriptDisabled,
   controllingTty,
@@ -12,7 +12,7 @@ import {
   shellQuote,
   surfaceCommand,
   versionAtLeast,
-} from "../src/integrations/ghostty/index.ts";
+} from "../src/terminals/ghostty/index.ts";
 
 const awkward = ["it's", "a b", "$HOME", "back\\slash", "", "--", "line\nbreak", "*"];
 
@@ -96,7 +96,7 @@ test("outside Ghostty there is no current session, and Ghostty isn't asked", () 
 // Compiling reads Ghostty's dictionary from the app bundle and doesn't launch it.
 test.skipIf(!existsSync("/Applications/Ghostty.app"))("the AppleScript compiles against Ghostty's dictionary", () => {
   const out = join(mkdtempSync(join(tmpdir(), "foreman-ghostty-")), "ghostty.scpt");
-  const compiled = run(["osacompile", "-o", out, join(import.meta.dir, "..", "src", "integrations", "ghostty", "ghostty.applescript")]);
+  const compiled = run(["osacompile", "-o", out, join(import.meta.dir, "..", "src", "terminals", "ghostty", "ghostty.applescript")]);
   expect(compiled.stderr).toBe("");
   expect(compiled.code).toBe(0);
 });

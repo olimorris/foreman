@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { run } from "./exec.ts";
 import { channelPlugin, loadConfig, telegramPlugins, telegramSetup, type Config, type TelegramSetup } from "./config.ts";
 import { findRepo, pluginRoot } from "./paths.ts";
-import { availableTerminals, terminal } from "./integrations/index.ts";
+import { availableTerminals, terminal } from "./terminals/index.ts";
 import type { Check, Terminal } from "./terminal.ts";
 
 const MIN_CLAUDE = [2, 1, 331];
