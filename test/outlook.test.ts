@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Check, PrView } from "../src/automerge.ts";
 import { saveConfig } from "../src/config.ts";
 import { must } from "../src/exec.ts";
-import { decide, holdLine, outlook, type Rules } from "../src/outlook.ts";
+import { checksComing, decide, holdLine, outlook, type Rules } from "../src/outlook.ts";
 import { parsePlan, savePlan } from "../src/plan.ts";
 import type { Task } from "../src/state.ts";
 import { tempRepo, writeRound } from "./helpers.ts";
@@ -86,6 +86,21 @@ describe("the merge outlook", () => {
     expect(decide(task(), pr({ checks: [], seenAt: now - 60_000 }), rules({ now, allowNoChecks: true }))).toEqual({ state: "checks" });
     expect(decide(task(), pr({ checks: [], seenAt: now - 5 * 60_000 }), rules({ now }))).toEqual({ state: "user", hold: { noChecks: true } });
     expect(decide(task(), pr({ checks: [], seenAt: now - 5 * 60_000 }), rules({ now, allowNoChecks: true }))).toEqual({ state: "merge" });
+  });
+
+  test("a PR with no checks waits while GitHub says checks are coming, and no longer than that, whatever the time", () => {
+    const now = 10 * 60_000;
+    expect(decide(task(), pr({ checks: [], seenAt: now - 60 * 60_000, checksComing: true }), rules({ now }))).toEqual({ state: "checks" });
+    expect(decide(task(), pr({ checks: [], seenAt: now, checksComing: false }), rules({ now }))).toEqual({ state: "user", hold: { noChecks: true } });
+    expect(decide(task(), pr({ checks: [], seenAt: now, checksComing: false }), rules({ now, allowNoChecks: true }))).toEqual({ state: "merge" });
+  });
+
+  test("checks are coming while an Actions suite or one with runs is unfinished, and a queued suite with no runs doesn't count", () => {
+    expect(checksComing([{ app: "github-actions", status: "queued", runs: 0 }, { app: "claude", status: "queued", runs: 0 }])).toBe(true);
+    expect(checksComing([{ app: "greptile-apps", status: "in_progress", runs: 1 }])).toBe(true);
+    expect(checksComing([{ app: "claude", status: "queued", runs: 0 }, { app: "mintlify", status: "queued", runs: 0 }, { app: "github-actions", status: "completed", runs: 1 }])).toBe(false);
+    expect(checksComing([])).toBeUndefined();
+    expect(checksComing(undefined)).toBeUndefined();
   });
 
   test("a held PR whose checks haven't settled still says why it will wait for the user", () => {

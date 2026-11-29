@@ -28,6 +28,11 @@ How Rex, git, gh, Homebrew and macOS behave, as checked on macOS with Rex 0.1.0-
 
 - The user's local `main` lags behind merged PRs. Spawns, reviews, delivery and teardown all compare against `origin/<base>` when it exists, or a stale checkout puts other tasks' merged work into a review's diff.
 
+## GitHub checks
+
+- GitHub creates a check suite for each app on a commit as soon as it's pushed, before any check run exists, so `gh api repos/{owner}/{repo}/commits/{sha}/check-suites` shows checks on their way while `statusCheckRollup` is still empty.
+- Some apps register a suite that stays `queued` forever and never starts a run. On PR #144 in this repo, the claude and mintlify suites stayed queued with `latest_check_runs_count` 0, while github-actions and greptile-apps completed. Only a github-actions suite, or one with at least one run, means checks are coming.
+
 ## macOS screenshots
 
 - Launching the app's executable directly never makes its window key, so it doesn't steal focus. Accent-coloured controls render grey in these captures.

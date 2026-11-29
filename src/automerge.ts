@@ -8,7 +8,7 @@ import type { Task } from "./state.ts";
 
 export type Check = { name: string; state: "pass" | "fail" | "pending" };
 // seenAt is when the watcher first saw the PR at this head commit.
-export type PrView = { state: string; base?: string; head?: string; sha?: string; draft?: boolean; checks?: Check[]; seenAt?: number };
+export type PrView = { state: string; base?: string; head?: string; sha?: string; draft?: boolean; checks?: Check[]; seenAt?: number; checksComing?: boolean };
 export type Risk = Verdict["risk"];
 export type Merge = { id: string; number: number; sha: string };
 
