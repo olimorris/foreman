@@ -1,5 +1,55 @@
 # Changelog
 
+## [0.3.0](https://github.com/olimorris/foreman/compare/v0.2.0...v0.3.0) (2026-11-29)
+
+
+### Features
+
+* ask before breaking changes and never automerge them ([#135](https://github.com/olimorris/foreman/issues/135)) ([974a633](https://github.com/olimorris/foreman/commit/974a633fb17a3573289300522e228960d4714660))
+* block merge, approve and force-push commands in the hook ([#89](https://github.com/olimorris/foreman/issues/89)) ([021c191](https://github.com/olimorris/foreman/commit/021c191f5598effd089f7e13484648fde16130a2))
+* check-in levels and budget overage that no coding agent session can change ([#128](https://github.com/olimorris/foreman/issues/128)) ([bb77174](https://github.com/olimorris/foreman/commit/bb771740e6f24031fee225fb368345e0f74c9e57))
+* follow an always list of rules from .foreman/config.json ([#119](https://github.com/olimorris/foreman/issues/119)) ([b2f9bdb](https://github.com/olimorris/foreman/commit/b2f9bdb25485501a15cdb58b52780522458bfaf4))
+* give a running task more paths with the own tool ([#116](https://github.com/olimorris/foreman/issues/116)) ([4669cdb](https://github.com/olimorris/foreman/commit/4669cdb3eff29a0b828280ab2faabbcefd82e0e2))
+* let the orchestrator make decisions the user reviews in the PR ([#114](https://github.com/olimorris/foreman/issues/114)) ([2d7f129](https://github.com/olimorris/foreman/commit/2d7f1294f4b03814a229da344ac3a9bdfe4deffa))
+* list protected paths in every brief ([#92](https://github.com/olimorris/foreman/issues/92)) ([69bc5d9](https://github.com/olimorris/foreman/commit/69bc5d9be0682f0b9d222e86ca5ed66f9bd15c72))
+* make the plan's default budget $50 ([#139](https://github.com/olimorris/foreman/issues/139)) ([7084285](https://github.com/olimorris/foreman/commit/7084285b70ad7101d6a373353c5b1d552fe19968))
+* merge by the merging level and stop tasks at their budget overage ([#129](https://github.com/olimorris/foreman/issues/129)) ([3fbf4b2](https://github.com/olimorris/foreman/commit/3fbf4b2736e29132e3d056b8e19b83dfcd988d31))
+* name the orchestrator's Rex tab Foreman ([#109](https://github.com/olimorris/foreman/issues/109)) ([d3bfcf4](https://github.com/olimorris/foreman/commit/d3bfcf44f738c838a7e863a944b2a858c40d42f4))
+* never automerge a PR that touches protected paths ([#91](https://github.com/olimorris/foreman/issues/91)) ([6edc351](https://github.com/olimorris/foreman/commit/6edc3515673c88d73a274b97826902be7ae9dc52))
+* number decisions and questions as D1 and Q1 ([#140](https://github.com/olimorris/foreman/issues/140)) ([01e9f3f](https://github.com/olimorris/foreman/commit/01e9f3f0b00a52639b25415499a05daee0063d35))
+* only automerge PRs at or below a risk level ([#90](https://github.com/olimorris/foreman/issues/90)) ([e2dcce2](https://github.com/olimorris/foreman/commit/e2dcce22c4b6d21f99186e231aaac752e7e142ed))
+* reset the plan's budget count with foreman budget reset ([#79](https://github.com/olimorris/foreman/issues/79)) ([daafa4c](https://github.com/olimorris/foreman/commit/daafa4c275e8b11adfc69d6531047dba0aad6892))
+* rewrite the README and require Claude Code 2.1.331 ([#122](https://github.com/olimorris/foreman/issues/122)) ([89b68d5](https://github.com/olimorris/foreman/commit/89b68d5e6342f563397384dd284e942f664af362))
+* set check-in levels by interview with foreman interview ([#131](https://github.com/olimorris/foreman/issues/131)) ([4a1a748](https://github.com/olimorris/foreman/commit/4a1a7486c85a52c8044009d74f6e48c23712f810))
+* show what's coming next in the status pane ([#83](https://github.com/olimorris/foreman/issues/83)) ([2dfdc1c](https://github.com/olimorris/foreman/commit/2dfdc1c1f6aae896aeb54f7885e6cc8f4009f974))
+* start the orchestrator in the current pane ([#106](https://github.com/olimorris/foreman/issues/106)) ([67ed096](https://github.com/olimorris/foreman/commit/67ed096c223a4e8d1106589d05ae5814df5ce0bd))
+* the orchestrator asks about decisions by the decisions level ([#130](https://github.com/olimorris/foreman/issues/130)) ([10cae99](https://github.com/olimorris/foreman/commit/10cae99cad6e0ff948fdf886a2ba2c3981e7a06e))
+* turn off the status pane with a setting or foreman up --no-status-pane ([#124](https://github.com/olimorris/foreman/issues/124)) ([bbda9f6](https://github.com/olimorris/foreman/commit/bbda9f6efd3b8dc736e9435eb1bf946f27c75ec0))
+
+
+### Bug Fixes
+
+* answer an already-running watch or together call without waking the orchestrator ([#84](https://github.com/olimorris/foreman/issues/84)) ([703e279](https://github.com/olimorris/foreman/commit/703e2792764f39916e0b8c59480a907bc32e22ab))
+* give the pane back when the orchestrator quits with ctrl+c ([#107](https://github.com/olimorris/foreman/issues/107)) ([1b44119](https://github.com/olimorris/foreman/commit/1b44119b1f9f94319fc34705f3994b3264dc575b))
+* hold automerge on a PR that has no checks ([#88](https://github.com/olimorris/foreman/issues/88)) ([bb59611](https://github.com/olimorris/foreman/commit/bb5961157ebbd3cf44ace233cefd488b343ad4ee))
+* let the reviewer read the user's global skills ([#77](https://github.com/olimorris/foreman/issues/77)) ([27c9f0c](https://github.com/olimorris/foreman/commit/27c9f0c9ed0243aa0f05a4f99967577c82936b36))
+* refuse a plan whose task ids are already used ([#117](https://github.com/olimorris/foreman/issues/117)) ([e2df464](https://github.com/olimorris/foreman/commit/e2df464c45b235729e86ce11ba1d21b7e84f41a3))
+* say "AI made this PR." in the AI Usage line ([#111](https://github.com/olimorris/foreman/issues/111)) ([f4c0c1e](https://github.com/olimorris/foreman/commit/f4c0c1e392c25c71fb6a9cec2fbdcc76fcc247f9))
+* show a task that needs the user as [Blocked] in the status pane ([#108](https://github.com/olimorris/foreman/issues/108)) ([b6f6b36](https://github.com/olimorris/foreman/commit/b6f6b3675ec7eec0ce6d95c1c617d12b76cddcda))
+* show the plan's own spend in status, the pane and the summary ([#80](https://github.com/olimorris/foreman/issues/80)) ([d17659f](https://github.com/olimorris/foreman/commit/d17659f6dd61651ce45f56c000992a7c3ce3eb6e))
+* stack tasks on open PRs at any depth ([#133](https://github.com/olimorris/foreman/issues/133)) ([d92025b](https://github.com/olimorris/foreman/commit/d92025b251718c1af61dc3735da7e08a4aa5a95f))
+* wake the orchestrator only for lines that need it, and fix sync for stacked tasks ([#82](https://github.com/olimorris/foreman/issues/82)) ([1ae060d](https://github.com/olimorris/foreman/commit/1ae060d2482bffae4a8c3384f774e7ef98b9f412))
+
+
+### Performance Improvements
+
+* start the orchestrator with only the tools and MCP server it needs ([#105](https://github.com/olimorris/foreman/issues/105)) ([4bfbdc0](https://github.com/olimorris/foreman/commit/4bfbdc0a1e5ffa2810e558f04b0b815b57c8f9a0))
+
+
+### Reverts
+
+* say what Foreman guarantees in the README ([#95](https://github.com/olimorris/foreman/issues/95)) ([804239a](https://github.com/olimorris/foreman/commit/804239ac1a8e5f2c4bed423ad1a5f9bf7fbb46bc))
+
 ## [0.2.0](https://github.com/olimorris/foreman/compare/v0.1.0...v0.2.0) (2026-11-25)
 
 
