@@ -194,7 +194,7 @@ This starts the orchestrator in your current pane, with the status pane beside i
 
 `foreman help` lists every command.
 
-## :mag: In more detail
+## :mag: Under the hood
 
 ### Starting the orchestrator
 
@@ -265,7 +265,9 @@ Lowering the limit lets running workers finish; new tasks wait until there's roo
 
 ### Check-ins
 
-Check-in levels set how much Foreman does without asking you, from 0 to 3 for each area. At 0 the orchestrator never checks in with you, and at 3 it checks in on everything. `foreman status` and the status pane show each level with its meaning.
+Check-ins are how much autonomy Foreman has. Merging covers which PRs Foreman merges without you. Decisions covers which calls the orchestrator asks you about before it makes them.
+
+Each area has its own level from 0 to 3. At 0 the orchestrator never checks in with you, and at 3 it checks in on everything. `foreman status` and the status pane show each level with its meaning.
 
 Set them under `checkIns` in `.foreman/config.json`:
 
@@ -273,18 +275,16 @@ Set them under `checkIns` in `.foreman/config.json`:
 { "checkIns": { "merging": 2, "decisions": 1 } }
 ```
 
-| Level | `merging` | `decisions` |
-| --- | --- | --- |
-| 0 | Foreman merges PRs up to high risk | The orchestrator never asks, and lists its calls in the PR |
-| 1 | Foreman merges PRs up to medium risk | It asks only when a call would reverse an accepted decision or touch a protected path. The default |
-| 2 | Foreman merges low-risk PRs | It also asks about anything that changes what a person sees or uses, such as CLI output, config, UI or an API |
-| 3 | You merge every PR. The default | It asks about every call |
-
-When the orchestrator asks you something, the task carries on with whatever the question doesn't block.
-
 Only you change these levels. No Foreman session can edit `.foreman/config.json`, and the orchestrator never sets a level, even a stricter one. A value other than 0, 1, 2 or 3 shows as an error naming the setting in `foreman status`.
 
 #### Merging
+
+| Level | What Foreman merges |
+| --- | --- |
+| 0 | PRs up to high risk |
+| 1 | PRs up to medium risk |
+| 2 | Low-risk PRs |
+| 3 | Nothing. You merge every PR. The default |
 
 Foreman merges an approved task PR at or below your merging level's risk once its GitHub checks pass. Pending or failing checks hold the merge. The orchestrator sends failures back to the worker unless they also fail on the base branch.
 
@@ -300,41 +300,18 @@ The reviewer is instructed to reject a PR covered by a `never` rule about mergin
 
 A PR built on another task's branch waits until that task merges. Foreman uses squash merges when the repo allows them.
 
-## :gear: Configuration
+#### Decisions
 
-### Skills
-
-Use skills for your coding rules, review checks and PR format. Save each skill as a `SKILL.md` file in one of these folders:
-
-| Where to use it | File |
+| Level | When the orchestrator asks you |
 | --- | --- |
-| Every repo | `~/.config/foreman/skills/<name>/SKILL.md` |
-| This repo only | `.foreman/skills/<name>/SKILL.md` |
+| 0 | Never. It lists its calls in the PR |
+| 1 | Only when a call would reverse an accepted decision or touch a protected path. The default |
+| 2 | Also about anything that changes what a person sees or uses, such as CLI output, config, UI or an API |
+| 3 | About every call |
 
-If both folders have a skill with the same name, Foreman uses the repo's copy. These files stay out of git.
+When the orchestrator asks you something, the task carries on with whatever the question doesn't block.
 
-Name a skill `pull-request` to set the PR title and description format. Use `adr` to set how decisions are written.
-
-You can copy Foreman's [pull-request skill](.claude/skills/pull-request/SKILL.md) and edit it:
-
-```sh
-mkdir -p .foreman/skills/pull-request && curl -fsSL https://raw.githubusercontent.com/olimorris/foreman/main/.claude/skills/pull-request/SKILL.md -o .foreman/skills/pull-request/SKILL.md
-```
-
-New workers pick up skills added during a run. Each review reads your skills again.
-
-### Rules
-
-List what Foreman must never do in a repo under `never` in its `.foreman/config.json`, and what it should always do under `always`. Write one plain sentence each:
-
-```json
-{
-  "never": ["Merge a release PR. I cut every release.", "Edit a migration that has already shipped."],
-  "always": ["Fix a broken test, but get another worker to do it."]
-}
-```
-
-The orchestrator reads both lists when it starts and every worker's brief includes them. The reviewer treats a change that breaks a rule as an issue. Where the two lists disagree, `never` wins. A question that would break a `never` rule always waits for you, and the reviewer is told to reject a PR that a `never` rule about merging covers, which keeps Foreman from merging it.
+## :gear: Configuration
 
 ### Settings
 
@@ -392,3 +369,37 @@ For a macOS app, `screenshots` builds the app instead of starting a server:
 ```json
 { "screenshots": { "adapter": "macos", "build": "xcodebuild -scheme App -derivedDataPath {derivedData} build", "app": "{derivedData}/Build/Products/Debug/App.app" } }
 ```
+
+### Skills
+
+Use skills for your coding rules, review checks and PR format. Save each skill as a `SKILL.md` file in one of these folders:
+
+| Where to use it | File |
+| --- | --- |
+| Every repo | `~/.config/foreman/skills/<name>/SKILL.md` |
+| This repo only | `.foreman/skills/<name>/SKILL.md` |
+
+If both folders have a skill with the same name, Foreman uses the repo's copy. These files stay out of git.
+
+Name a skill `pull-request` to set the PR title and description format. Use `adr` to set how decisions are written.
+
+You can copy Foreman's [pull-request skill](.claude/skills/pull-request/SKILL.md) and edit it:
+
+```sh
+mkdir -p .foreman/skills/pull-request && curl -fsSL https://raw.githubusercontent.com/olimorris/foreman/main/.claude/skills/pull-request/SKILL.md -o .foreman/skills/pull-request/SKILL.md
+```
+
+New workers pick up skills added during a run. Each review reads your skills again.
+
+### Rules
+
+List what Foreman must never do in a repo under `never` in its `.foreman/config.json`, and what it should always do under `always`. Write one plain sentence each:
+
+```json
+{
+  "never": ["Merge a release PR. I cut every release.", "Edit a migration that has already shipped."],
+  "always": ["Fix a broken test, but get another worker to do it."]
+}
+```
+
+The orchestrator reads both lists when it starts and every worker's brief includes them. The reviewer treats a change that breaks a rule as an issue. Where the two lists disagree, `never` wins. A question that would break a `never` rule always waits for you, and the reviewer is told to reject a PR that a `never` rule about merging covers, which keeps Foreman from merging it.
