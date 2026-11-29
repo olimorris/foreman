@@ -340,7 +340,7 @@ Every setting is optional. Settings are grouped by what they're for. The values 
     "breaking": { "means": "Any change to an API that isn't backwards compatible", "surface": ["CLI commands and flags", "config keys"] }
   },
   "checkIns": { "merging": 3, "decisions": 1, "allowNoChecks": false },
-  "budget": { "perTask": 5, "plan": 40, "tasks": { "T3": 15 }, "overage": "25%", "prices": {} },
+  "budget": { "perTask": 5, "plan": 50, "tasks": { "T3": 15 }, "overage": "25%", "prices": {} },
   "tests": { "command": "bun install && bun test", "minutes": 15 },
   "decisions": { "record": "adr", "adr": { "dir": "docs/decisions" } },
   "screenshots": { "adapter": "web", "start": "npm run dev -- --port {port}", "url": "http://localhost:{port}", "inPRs": "local" }
