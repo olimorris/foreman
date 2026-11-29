@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { breakingText, deliver, renderPacket, section } from "../src/deliver.ts";
-import { appendEvent, readEvents } from "../src/events.ts";
+import { breakingText, deliver, renderPacket, section, type Delivery } from "../src/deliver.ts";
+import type { Repo } from "../src/paths.ts";
+import { appendEvent, readEvents, readRunLog } from "../src/events.ts";
+import { transition } from "../src/lifecycle.ts";
 import { saveConfig } from "../src/config.ts";
 import { accept } from "../src/decisions.ts";
 import { propose } from "../src/ledger.ts";
@@ -228,5 +230,54 @@ describe("a pull-request skill's draft", () => {
     const md = readFileSync(r.packet, "utf8");
     expect(md).toStartWith("## Description\n\nGreet in T1.");
     expect(md).toContain("## How to test\n\n1. Open T1.txt. It says hi.");
+  });
+});
+
+// Bun finds commands on the PATH it started with, so a fake gh only takes effect in a child bun.
+function deliverWithFakeGh(repo: Repo, bin: string): Delivery {
+  const script = `import { deliver } from "${join(import.meta.dir, "../src/deliver.ts")}"; import { findRepo } from "${join(import.meta.dir, "../src/paths.ts")}"; console.log(JSON.stringify(deliver(findRepo(process.argv[1]), "T1", { title: "feat: greet in T1" })));`;
+  return JSON.parse(must(["bun", "-e", script, repo.root], { env: { PATH: `${bin}:${process.env.PATH}` } }));
+}
+
+describe("delivering a task that already has a PR", () => {
+  function withPR() {
+    const { repo, commit } = setup(["T1"]);
+    commit("T1");
+    const origin = mkdtempSync(join(tmpdir(), "foreman-origin-"));
+    must(["git", "init", "-q", "--bare", origin]);
+    must(["git", "-C", repo.root, "remote", "add", "origin", origin]);
+    const bin = mkdtempSync(join(tmpdir(), "foreman-gh-"));
+    const calls = join(bin, "calls");
+    writeFileSync(join(bin, "gh"), `#!/bin/sh\necho "$*" >> ${calls}\n[ "$1" = repo ] && echo o/r\nexit 0\n`, { mode: 0o755 });
+    updateTask(repo, "T1", { status: "pr-open", pr: 146 });
+    return { repo, bin, calls };
+  }
+
+  function reviewedAgain(repo: Repo, round: number) {
+    transition(repo, "T1", { type: "reported", report: "done", note: "fixed the review's issue" });
+    transition(repo, "T1", { type: "review-started" });
+    writeRound(repo, "T1", round, { verdict: approve });
+  }
+
+  test("a second review round puts the task back to pr-open, so the watcher can merge it", () => {
+    const { repo, bin, calls } = withPR();
+    reviewedAgain(repo, 1);
+    expect(findTask(repo, "T1").status).toBe("done");
+    expect(deliverWithFakeGh(repo, bin).note).toContain("refreshed PR #146");
+    expect(findTask(repo, "T1")).toMatchObject({ status: "pr-open", pr: 146 });
+    expect(readFileSync(calls, "utf8")).toContain("pr edit 146");
+    expect(readRunLog(repo).filter((l) => l.task === "T1" && l.what === "pr-updated").map((l) => l.note)).toEqual(["#146"]);
+  });
+
+  test("a rebased branch delivered again ends pr-open", () => {
+    const { repo, bin } = withPR();
+    reviewedAgain(repo, 1);
+    deliverWithFakeGh(repo, bin);
+    must(["git", "-C", repo.root, "commit", "-q", "--allow-empty", "-m", "move main"]);
+    must(["git", "-C", findTask(repo, "T1").worktree, "rebase", "-q", "main"]);
+    transition(repo, "T1", { type: "reported", report: "rebased", note: "onto main" });
+    reviewedAgain(repo, 2);
+    expect(deliverWithFakeGh(repo, bin).note).toContain("refreshed PR #146");
+    expect(findTask(repo, "T1")).toMatchObject({ status: "pr-open", pr: 146 });
   });
 });

@@ -318,6 +318,8 @@ describe("the task lifecycle", () => {
     ["more paths are added once each", { owns: ["src/"] }, { type: "owned", paths: ["docs/", "src/"] }, { owns: ["src/", "docs/"] }],
     ["feedback sends the worker back to work and counts a revision", { status: "done", revisions: 1 }, { type: "feedback" }, { status: "running", revisions: 2 }],
     ["a PR opens", { status: "done" }, { type: "pr-opened", pr: 7 }, { status: "pr-open", pr: 7 }],
+    ["a refreshed PR puts a task done again back to pr-open", { status: "done", pr: 7 }, { type: "pr-updated" }, { status: "pr-open" }],
+    ["a refresh with no PR changes nothing", { status: "done" }, { type: "pr-updated" }, {}],
     ["a merge is timed", { status: "pr-open" }, { type: "merged" }, { status: "merged", mergedAt: NOW.toISOString() }],
     ["a budget stop remembers what the worker was doing", { status: "done" }, { type: "paused", why: "budget" }, { status: "over-budget", pausedFrom: "done", pausedAt: NOW.toISOString() }],
     ["the user's pause stops it the same way", {}, { type: "paused", why: "user" }, { status: "over-budget", pausedFrom: "running", pausedAt: NOW.toISOString() }],
