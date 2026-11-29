@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { allowNoChecks, automerge, automergeOn, checksOf, maxRisk, mergeMethod, protectedHits, type Check, type Risk } from "../src/automerge.ts";
+import { allowNoChecks, automergeOn, checksOf, maxRisk, mergeMethod, protectedHits, type Check, type Risk } from "../src/automerge.ts";
 import { protectedLines } from "../src/brief.ts";
 import { saveConfig } from "../src/config.ts";
-import { UsageError } from "../src/help.ts";
-import { loadPlan, parsePlan, savePlan } from "../src/plan.ts";
+import { loadPlan, parsePlan, savePlan, updatePlan } from "../src/plan.ts";
+import type { Repo } from "../src/paths.ts";
 import { withTasks, type Task } from "../src/state.ts";
 import { decide } from "../src/outlook.ts";
 import { scan, type Cursor, type PrState, type Probes, type TrackedPr } from "../src/watch.ts";
@@ -185,16 +185,16 @@ Notes have tags.
 Add tags to Note.
 `;
 
-describe("foreman automerge", () => {
-  test("switches it for the current plan, and a new plan starts with it off", () => {
+describe("the plan's automerge state", () => {
+  const turnOn = (repo: Repo) => updatePlan(repo, (plan) => ({ ...plan!, automerge: true }));
+
+  test("a new plan starts with it off", () => {
     const repo = tempRepo();
     savePlan(repo, parsePlan(PLAN));
-    expect(automerge(repo, [])[0]).toStartWith("Automerge is off");
-    expect(automerge(repo, ["on"])).toEqual([expect.stringMatching(/^Automerge is on until this plan finishes/), expect.stringMatching(/low risk/)]);
+    expect(automergeOn(repo)).toBe(false);
+    turnOn(repo);
     savePlan(repo, { ...loadPlan(repo)!, approvedAt: "now" });
     expect(automergeOn(repo)).toBe(true);
-    expect(automerge(repo, ["off"])[0]).toStartWith("Automerge is off");
-    automerge(repo, ["on"]);
     withTasks(repo, (tasks) => void tasks.push(...loadPlan(repo)!.tasks.map((t) => task(t.id, { status: "merged" }))));
     savePlan(repo, parsePlan(PLAN.replaceAll("T1", "T2")));
     expect(automergeOn(repo)).toBe(false);
@@ -204,7 +204,7 @@ describe("foreman automerge", () => {
     const repo = tempRepo();
     const T2 = PLAN.replaceAll("T1", "T2");
     savePlan(repo, parsePlan(PLAN + T2));
-    automerge(repo, ["on"]);
+    turnOn(repo);
     savePlan(repo, { ...loadPlan(repo)!, approvedAt: "now" });
     withTasks(repo, (tasks) => void tasks.push(task("T1", { status: "merged" })));
     savePlan(repo, parsePlan(PLAN + T2.replace("feat: notes carry tags", "feat: notes carry colours")));
@@ -215,49 +215,20 @@ describe("foreman automerge", () => {
     expect(automergeOn(repo)).toBe(true);
   });
 
-  test("switching it on lists the never rules about merging", () => {
+  test("maxRisk is low unless the config says otherwise, and an unknown value counts as low", () => {
     const repo = tempRepo();
-    savePlan(repo, parsePlan(PLAN));
-    saveConfig(repo, { never: ["Merge a release PR. I cut every release.", "Push to main"] });
-    expect(automerge(repo, ["on"]).slice(2)).toEqual(["Your never list mentions merging, and it still applies:", "  - Merge a release PR. I cut every release."]);
-    expect(automerge(repo, ["off"])).toHaveLength(1);
-  });
-
-  test("switching it on names the risk level in force, low unless maxRisk says otherwise", () => {
-    const repo = tempRepo();
-    savePlan(repo, parsePlan(PLAN));
     expect(maxRisk(repo)).toBe("low");
-    expect(automerge(repo, ["on"])[1]).toStartWith("It only merges PRs the reviewer rated low risk. Medium and high risk PRs stay with you");
     saveConfig(repo, { automerge: { maxRisk: "medium" } });
-    expect(automerge(repo, ["on"])[1]).toStartWith("It merges PRs the reviewer rated low or medium risk");
-    expect(automerge(repo, [])[1]).toStartWith("It merges PRs the reviewer rated low or medium risk");
+    expect(maxRisk(repo)).toBe("medium");
     saveConfig(repo, { automerge: { maxRisk: "Medium" as Risk } });
     expect(maxRisk(repo)).toBe("low");
   });
 
-  test("switching it on lists the protected paths", () => {
+  test("allowNoChecks is off unless the config turns it on", () => {
     const repo = tempRepo();
-    savePlan(repo, parsePlan(PLAN));
-    expect(automerge(repo, ["on"]).join("\n")).not.toContain("protected");
-    saveConfig(repo, { protect: ["migrations/**", " ", ".github/**"] });
-    expect(automerge(repo, ["on"]).slice(2)).toEqual(["It never merges a PR that touches a protected path, set by protect in .foreman/config.json:", "  - migrations/**", "  - .github/**"]);
-  });
-
-  test("switching it on mentions allowNoChecks only when it's set", () => {
-    const repo = tempRepo();
-    savePlan(repo, parsePlan(PLAN));
-    expect(automerge(repo, ["on"])).toHaveLength(2);
     expect(allowNoChecks(repo)).toBe(false);
     saveConfig(repo, { automerge: { allowNoChecks: true } });
     expect(allowNoChecks(repo)).toBe(true);
-    expect(automerge(repo, ["on"])[2]).toStartWith("automerge.allowNoChecks is on in .foreman/config.json");
-  });
-
-  test("needs a plan, and takes only on or off", () => {
-    const repo = tempRepo();
-    expect(() => automerge(repo, ["on"])).toThrow("no plan. This switches it for the current plan, and the orchestrator stores one with the plan tool");
-    savePlan(repo, parsePlan(PLAN));
-    for (const bad of [["yes"], ["on", "off"]]) expect(() => automerge(repo, bad)).toThrow(UsageError);
   });
 });
 

@@ -39,12 +39,35 @@ export function orchestratorCost(repo: Repo, since?: number): Spend {
 
 export const usd = (n: number) => `$${n.toFixed(2)}`;
 
-export type Budget = { perTask?: number; plan?: number; tasks?: Record<string, number> };
+export type Budget = { perTask?: number; plan?: number; tasks?: Record<string, number>; overage?: string };
 export const DEFAULT_BUDGET: Budget = { perTask: 5, plan: 40 };
 
 export const budgetOf = (repo: Repo): Budget => ({ ...DEFAULT_BUDGET, ...loadConfig(repo).budget });
 
 export const taskLimit = (b: Budget | undefined, id: string) => b?.tasks?.[id] ?? b?.perTask;
+
+export type Overage = { percent: number } | { usd: number };
+
+// Throws a line naming the setting, so a typo never quietly lets a task run on.
+export function parseOverage(text: unknown): Overage | undefined {
+  if (text === undefined) return undefined;
+  const bad = () => new Error(`budget.overage in .foreman/config.json must be a percentage such as "25%" or dollars such as "$5", not ${JSON.stringify(text)}`);
+  if (typeof text !== "string") throw bad();
+  const m = /^\s*(?:(\d+(?:\.\d+)?)\s*%|\$\s*(\d+(?:\.\d+)?))\s*$/.exec(text);
+  if (!m) throw bad();
+  return m[1] !== undefined ? { percent: Number(m[1]) } : { usd: Number(m[2]) };
+}
+
+export const overageUsd = (overage: Overage | undefined, limit: number): number =>
+  !overage ? 0 : "usd" in overage ? overage.usd : (limit * overage.percent) / 100;
+
+export function overageLine(budget: Budget): string | undefined {
+  const overage = parseOverage(budget.overage);
+  if (!overage) return undefined;
+  const limit = budget.perTask;
+  const past = "usd" in overage || limit !== undefined ? `${usd(overageUsd(overage, limit ?? 0))} past ${limit !== undefined ? `its ${usd(limit)} limit` : "its limit"}` : `${overage.percent}% past its limit`;
+  return `Overage ${budget.overage!.trim()}: a task may run ${past}`;
+}
 
 // No task and no plan sets the limit for every task.
 export type BudgetChange = { usd: number; task?: string; plan?: boolean };
@@ -129,14 +152,14 @@ export function budgetLeft(repo: Repo, tasks: Task[], id?: string): { usd?: numb
   const budget = budgetOf(repo);
   const spent = planSpend(repo, tasks);
   if (budget.plan !== undefined && spent >= budget.plan) {
-    return { usd: 0, reason: `the plan has spent ${usd(spent)} of its ${usd(budget.plan)} budget. Ask the user whether to raise it, then call set_budget. The user can also start the plan's count again with foreman budget reset` };
+    return { usd: 0, reason: `the plan has spent ${usd(spent)} of its ${usd(budget.plan)} budget. Ask the user whether to raise it with foreman budget --plan <usd>, or start the plan's count again with foreman budget reset` };
   }
   const planLeft = budget.plan === undefined ? undefined : budget.plan - spent;
   const task = id ? tasks.find((t) => t.id === id) : undefined;
   const limit = id ? taskLimit(budget, id) : undefined;
   if (!task || limit === undefined) return { usd: planLeft };
   const taskSpent = taskCost(repo, task).total;
-  if (taskSpent >= limit) return { usd: 0, reason: `${id} has spent ${usd(taskSpent)} of its ${usd(limit)} budget. Ask the user whether to raise it, then call set_budget` };
+  if (taskSpent >= limit) return { usd: 0, reason: `${id} has spent ${usd(taskSpent)} of its ${usd(limit)} budget. Ask the user whether to raise it with foreman budget ${id} <usd>` };
   return { usd: Math.min(limit - taskSpent, planLeft ?? Infinity) };
 }
 

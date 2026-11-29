@@ -1,10 +1,9 @@
 import { baseRef } from "./base.ts";
-import { loadConfig, neverRules, protectedGlobs } from "./config.ts";
+import { loadConfig } from "./config.ts";
 import { run } from "./exec.ts";
-import { usageError } from "./help.ts";
 import { owned } from "./hooks.ts";
 import type { Repo } from "./paths.ts";
-import { loadPlan, updatePlan } from "./plan.ts";
+import { loadPlan } from "./plan.ts";
 import { latest, type Verdict } from "./rounds.ts";
 import type { Task } from "./state.ts";
 
@@ -84,32 +83,4 @@ export function mergePr(root: string, pr: Merge, method: MergeMethod): string | 
   const r = run(["gh", "pr", "merge", String(pr.number), `--${method}`, "--match-head-commit", pr.sha], { cwd: root });
   if (r.code === 0) return undefined;
   return (r.stderr || r.stdout).trim().split("\n")[0] || `gh pr merge exited with ${r.code}`;
-}
-
-const ON = "Automerge is on until this plan finishes. Foreman merges each task's PR once the reviewer approves it and every check passes. Release PRs, the decisions PR and any PR Foreman didn't open stay with you";
-const OFF = "Automerge is off. You merge every PR yourself";
-
-const RISK_LINES: Record<Risk, string> = {
-  low: "It only merges PRs the reviewer rated low risk. Medium and high risk PRs stay with you",
-  medium: "It merges PRs the reviewer rated low or medium risk. High risk PRs stay with you",
-  high: "It merges PRs at any risk the reviewer gives",
-};
-
-const riskLine = (max: Risk): string => `${RISK_LINES[max]}. Set automerge.maxRisk in .foreman/config.json to change the level`;
-
-export function automerge(repo: Repo, args: string[]): string[] {
-  const [arg, ...extra] = args;
-  if (extra.length || (arg !== undefined && arg !== "on" && arg !== "off")) throw usageError("automerge");
-  if (arg === undefined) return automergeOn(repo) ? [ON, riskLine(maxRisk(repo))] : [OFF];
-  // Stored on the plan, not in config.json, so the next plan starts with it off.
-  updatePlan(repo, (plan) => {
-    if (!plan) throw new Error("no plan. This switches it for the current plan, and the orchestrator stores one with the plan tool");
-    return { ...plan, automerge: arg === "on" };
-  });
-  if (arg === "off") return [OFF];
-  const protect = protectedGlobs(loadConfig(repo));
-  const protectLines = protect.length ? ["It never merges a PR that touches a protected path, set by protect in .foreman/config.json:", ...protect.map((g) => `  - ${g}`)] : [];
-  const merging = neverRules(loadConfig(repo)).filter((r) => /merg/i.test(r));
-  const noChecks = allowNoChecks(repo) ? ["automerge.allowNoChecks is on in .foreman/config.json, so a PR with no checks merges once the reviewer approves it"] : [];
-  return [ON, riskLine(maxRisk(repo)), ...noChecks, ...protectLines, ...(merging.length ? ["Your never list mentions merging, and it still applies:", ...merging.map((r) => `  - ${r}`)] : [])];
 }

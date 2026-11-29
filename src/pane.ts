@@ -21,6 +21,7 @@ import { writeJson } from "./store.ts";
 import { STALL_MINUTES, watcherArmed } from "./watch.ts";
 import { blockParts } from "./permissions.ts";
 import { clip } from "./text.ts";
+import { settingLines } from "./status.ts";
 
 export type PaneTask = Entry & { title: string; spent: number; risk?: Verdict["risk"]; note?: string; activity?: Activity };
 export type OpenDecision = { id: string; title: string; by: string };
@@ -28,7 +29,7 @@ export type Recent = { at: number; text: string };
 export type PaneInput = {
   name: string; plan?: string; deadline?: string; approved: boolean; armed: boolean; now: number; stallMs: number;
   spent: number; limit?: number; maxWorkers: number; view: View<PaneTask>; recent: Recent[];
-  decisions: OpenDecision[]; usageLimit?: UsageLimit;
+  decisions: OpenDecision[]; usageLimit?: UsageLimit; settings?: { line: string; bad?: true }[];
 };
 
 type Tone = "bold" | "dim" | "red" | "yellow" | "green" | "cyan" | "heading";
@@ -66,6 +67,7 @@ export function renderPane(p: PaneInput, width: number, colour = false, height =
   const facts = fit(`${spend} · ${active.length} of ${p.maxWorkers} slots · ${watcher}`);
   out.push(facts.endsWith(watcher) ? c("dim", facts.slice(0, -watcher.length)) + c(p.armed ? "green" : "red", watcher) : c("dim", facts));
   if (p.usageLimit) out.push(c("yellow", fit(`Usage limit reached · work resumes at ${resetPhrase(p.usageLimit, p.now)}`)));
+  for (const s of p.settings ?? []) out.push(c(s.bad ? "red" : "dim", fit(s.line)));
   const own = v.orchestrator;
   const section = (title: string, rows: string[]) => rows.length && out.push("", c("heading", title.toUpperCase()), ...rows);
 
@@ -176,6 +178,7 @@ export function gatherPane(repo: Repo, now = Date.now(), costs: Map<string, numb
     recent: recent.filter((r) => !Number.isNaN(r.at)).sort((a, b) => b.at - a.at).slice(0, RECENT),
     decisions: loadDecisions(repo).filter((d) => d.status === "proposed").map((d) => ({ id: d.id, title: d.title, by: d.by })),
     usageLimit: activeLimit(repo, now),
+    settings: settingLines(repo),
   };
 }
 

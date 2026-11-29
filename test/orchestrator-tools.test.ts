@@ -68,7 +68,7 @@ test("the orchestrator gets every command it runs as a tool, and a worker gets n
   const repo = crew();
   expect(await server(repo).list()).toEqual([
     "plan", "next", "spawn", "send", "own", "review", "feedback", "deliver", "sync", "teardown", "pause", "resume", "restart", "tidy", "unblock",
-    "workers", "automerge", "set_budget", "decisions", "accept", "reject", "propose", "adr", "ask", "answer", "note", "notes", "shots",
+    "workers", "decisions", "accept", "reject", "propose", "adr", "ask", "answer", "note", "notes", "shots",
   ]);
   expect(await server(repo, "worker").list()).toEqual([]);
 });
@@ -182,12 +182,11 @@ test("note sends the fact to running workers, and notes lists it", async () => {
   expect(await ok("notes")).toBe("no notes yet. Add one with the note tool");
 });
 
-test("set_budget refuses a task that doesn't exist, or a task and the plan at once", async () => {
+test("the orchestrator can't change a check-in level, a budget or automerge", async () => {
   const repo = crew();
-  const { ok, call } = server(repo);
-  expect(await ok("set_budget", { usd: 8, task: "T1" })).toBe("budget: $5.00 per task, $40.00 for the plan, T1 $8.00");
-  expect((await call("set_budget", { usd: 8, task: "T9" })).isError).toBe(true);
-  expect((await call("set_budget", { usd: 8, task: "T1", plan: true })).isError).toBe(true);
+  const names = await server(repo).list();
+  expect(names.filter((n) => /set_budget|automerge|check_ins/.test(n))).toEqual([]);
+  expect(names).toContain("workers");
 });
 
 test("spawn takes the brief as text and starts the worker with it", async () => {
@@ -251,11 +250,9 @@ test("plan with tasks needs a plan to change", async () => {
   expect((await server(repo).call("plan", { tasks: planTask("T1", "feat: add tags") })).text).toBe("no plan to change. Give the whole plan as text first");
 });
 
-test("workers and automerge need a plan to change, and say so", async () => {
+test("workers refuses a count below 1", async () => {
   const repo = crew();
-  const { ok, call } = server(repo);
-  expect(await ok("automerge")).toStartWith("Automerge is off");
-  expect((await call("automerge", { on: true })).text).toStartWith("no plan.");
+  const { call } = server(repo);
   expect((await call("workers", { count: 0 })).text).toBe("count must be 1 or more");
 });
 

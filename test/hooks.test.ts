@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { homedir } from "node:os";
 import { saveConfig } from "../src/config.ts";
 import type { Call } from "../src/agent.ts";
-import { areaLock, bashWriteTargets, hookWho, mergeOrPush, mergeOrPushIn, owned, recordEventBlock, sessionStartContext, stopDecision, STOP_BLOCK_BUDGET, type LockContext } from "../src/hooks.ts";
+import { areaLock, bashWriteTargets, configEdit, handleEvent, hookWho, mergeOrPush, mergeOrPushIn, owned, recordEventBlock, sessionStartContext, stopDecision, STOP_BLOCK_BUDGET, type LockContext } from "../src/hooks.ts";
 import { openBlocks } from "../src/permissions.ts";
 import type { Task } from "../src/state.ts";
 import { fakeTerminal, tempRepo } from "./helpers.ts";
@@ -359,5 +359,43 @@ describe("permission hooks", () => {
     recordEventBlock(repo, { kind: "permission-refused", cwd: wt, call }, who);
     expect(openBlocks(repo)).toHaveLength(1);
     expect(recordEventBlock(repo, { kind: "turn-end", cwd: wt }, who)).toBeUndefined();
+  });
+});
+
+describe(".foreman/config.json is the user's alone", () => {
+  const sessions = ["orchestrator", "worker", "reviewer"] as const;
+  const writes = (config: string) => [
+    `echo '{}' > ${config}`,
+    `jq '.checkIns.merging = 0' ${config} | tee ${config}`,
+    `sed -i '' 's/3/0/' ${config}`,
+    `cp /tmp/mine.json ${config}`,
+    `mv /tmp/mine.json ${config}`,
+    `python3 -c "open('.foreman/config.json', 'w').write('{}')"`,
+    `bash -c "echo '{}' > ${config}"`,
+    `cd .foreman && sed -i '' 's/3/0/' config.json`,
+    `env FOO=1 perl -pi -e 's/3/0/' ${config}`,
+  ];
+
+  test("every session is refused an edit or a shell command that writes to it", () => {
+    const repo = tempRepo();
+    const config = `${repo.foreman}/config.json`;
+    const before = (call: Call) => ({ kind: "before-call" as const, cwd: repo.root, call });
+    for (const role of sessions) {
+      const refuse = (call: Call) => handleEvent(repo, before(call), { role, task: "T1" }, () => fakeTerminal())?.refuse;
+      expect(refuse({ kind: "edit", paths: [config] })).toContain("can't change .foreman/config.json");
+      expect(refuse({ kind: "edit", paths: [".foreman/config.json"] })).toContain("can't change .foreman/config.json");
+      for (const command of [...writes(config), ...writes(".foreman/config.json")]) expect([role, command, refuse({ kind: "shell", command })]).toEqual([role, command, expect.stringContaining("can't change .foreman/config.json")]);
+    }
+  });
+
+  test("reading it stays allowed", () => {
+    const repo = tempRepo();
+    const config = `${repo.foreman}/config.json`;
+    for (const command of [`cat ${config}`, `jq .checkIns .foreman/config.json`, `grep budget ${config} > /tmp/out`, `sed -n 1,5p ${config}`, `head ${config} | wc -l`]) {
+      expect([command, configEdit({ kind: "shell", command }, repo.root, repo)]).toEqual([command, undefined]);
+      for (const role of ["orchestrator", "reviewer"] as const) expect(handleEvent(repo, { kind: "before-call", cwd: repo.root, call: { kind: "shell", command } }, { role }, () => fakeTerminal())?.refuse).toBeUndefined();
+    }
+    expect(configEdit({ kind: "edit", paths: [`${repo.foreman}/tasks/T1/brief.in.md`] }, repo.root, repo)).toBeUndefined();
+    expect(configEdit({ kind: "shell", command: "echo hi > notes/config.json" }, repo.root, repo)).toBeUndefined();
   });
 });

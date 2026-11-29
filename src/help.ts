@@ -30,8 +30,6 @@ export const GROUPS: Group[] = [
     commands: [
       { usage: "workers", about: "How many workers run at once, and why" },
       { usage: "workers <n>", about: "Change how many run at once for this plan" },
-      { usage: "automerge", about: "Whether Foreman merges approved PRs itself" },
-      { usage: "automerge on|off", about: "Let Foreman merge approved PRs for this plan" },
       { usage: "resume <task>", about: "Reopen a stopped worker's session", full: "resume <task> [--model <name>]" },
       { usage: "restart <task>", about: "Close a worker and reopen its session", full: "restart <task> [--model <name>]" },
     ],
@@ -78,6 +76,7 @@ export const ON_THE_SERVER = [
 ];
 
 export function goneText(command: string): string | undefined {
+  if (command === "automerge") return "foreman: automerge isn't a command anymore. Set checkIns.merging in .foreman/config.json instead: 3 means you merge every PR, 2 lets Foreman merge low-risk PRs, 1 up to medium risk and 0 up to high risk.";
   if (!ON_THE_SERVER.includes(command)) return undefined;
   return `foreman: ${command} isn't a command anymore. The orchestrator and workers call the ${command} tool on Foreman's MCP server instead. Run foreman help to see the commands for people.`;
 }

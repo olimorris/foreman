@@ -2,9 +2,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { defaultConvention, detectAdr } from "../adr.ts";
 import { writeAdrs } from "../adrwrite.ts";
-import { automerge } from "../automerge.ts";
 import { loadConfig, saveConfig } from "../config.ts";
-import { budgetLeft, budgetLine, setBudget } from "../cost.ts";
+import { budgetLeft } from "../cost.ts";
 import { accept, findContext, reject, writeIndex } from "../decisions.ts";
 import { deliver } from "../deliver.ts";
 import { findDecision, loadDecisions, propose } from "../ledger.ts";
@@ -149,13 +148,6 @@ function spawnTool(repo: Repo, args: Args, term: Terminal): string {
   const task = spawn(repo, { id, title: text(args, "title"), model: text(args, "model"), brief, owns: list(args, "owns"), base: text(args, "base") ?? defaultBase(repo), session }, term);
   const on = task.stackedOn ? `, on top of ${task.stackedOn}'s branch, which isn't merged yet` : "";
   return `spawned ${task.id}: ${task.worktree} on ${task.branch}${on}, ${term.name} tab ${task.tab?.window}${onModel(task)}`;
-}
-
-function budgetTool(repo: Repo, args: Args): string {
-  const task = text(args, "task");
-  if (task && args.plan) throw new Error("give either task or plan, not both");
-  if (task) findTask(repo, task);
-  return budgetLine(setBudget(repo, { usd: args.usd as number, task, plan: !!args.plan }));
 }
 
 function askTool(repo: Repo, args: Args): string {
@@ -365,12 +357,6 @@ export const ORCHESTRATOR_TOOLS: Tool[] = [
       if (args.count !== undefined && (args.count as number) < 1) throw new Error("count must be 1 or more");
       return lines(workers(repo, args.count === undefined ? [] : [String(args.count)]));
     }),
-  tool("automerge", "Whether Foreman merges approved PRs itself, or switch it for this plan. Turn it on only when the user says Foreman can merge PRs.",
-    schema({ on: bool("true to turn it on, false to turn it off. Leave it out to see whether it's on") }),
-    (args, repo) => lines(automerge(repo, args.on === undefined ? [] : [args.on ? "on" : "off"]))),
-  tool("set_budget", "Set a spending limit in dollars: for every task, for one task, or for the whole plan. Raise a limit only when the user says so.",
-    schema({ usd: { type: "number", description: "The limit in US dollars" }, task: str("Set the limit for this task only"), plan: bool("Set the limit for the whole plan") }, ["usd"]),
-    (args, repo) => budgetTool(repo, args)),
   tool("decisions", "List proposed decisions and accepted ones that aren't in the repo yet.",
     schema({ all: bool("List every decision, including rejected ones and ones already recorded as ADRs") }),
     (args, repo) => {

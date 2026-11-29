@@ -18,7 +18,6 @@ test("a usage error lists only that command's forms, with their full flags", () 
     "       foreman budget --plan <usd>",
   ]);
   expect(usageError("workers").message.split("\n").slice(0, 2)).toEqual(["usage: foreman workers", "       foreman workers <n>"]);
-  expect(usageError("automerge").message.split("\n").slice(0, 2)).toEqual(["usage: foreman automerge", "       foreman automerge on|off"]);
   expect(usageError("resume").message).toStartWith("usage: foreman resume <task> [--model <name>]");
 });
 
@@ -43,7 +42,11 @@ test("the help lists the version command", () => {
 
 test("the help lists only the commands people use, plus the two the coding agent runs", () => {
   const commands = new Set(GROUPS.flatMap((g) => g.commands.map((c) => c.usage.split(" ")[0])));
-  expect([...commands].sort()).toEqual(["automerge", "budget", "cost", "doctor", "hook", "mcp", "note", "notes", "pane", "remove", "restart", "resume", "status", "summary", "timeline", "up", "version", "workers"]);
+  expect([...commands].sort()).toEqual(["budget", "cost", "doctor", "hook", "mcp", "note", "notes", "pane", "remove", "restart", "resume", "status", "summary", "timeline", "up", "version", "workers"]);
+});
+
+test("foreman automerge says the merging level replaced it", () => {
+  expect(goneText("automerge")).toStartWith("foreman: automerge isn't a command anymore. Set checkIns.merging in .foreman/config.json instead");
 });
 
 test("a command that moved to the MCP server says so and names the tool", () => {
