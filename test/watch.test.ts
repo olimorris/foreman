@@ -354,17 +354,26 @@ describe("a whole pass", () => {
     expect(calls).toEqual(["stop T1: over budget, $25.01 of its $20.00 limit plus $5.00 overage"]);
   });
 
-  test("the plan's limit stops every task at once, whatever the overage", () => {
+  test("with a 25% overage on a $100 plan, every task runs to $125 and stops there, naming the limit and the overage", () => {
     const tasks = [task("T1")];
-    const p: Probes = { ...probes({}), spend: () => ({ costs: [cost("T1", 2)], plan: 41, budget: { perTask: 5, plan: 40, overage: "$10" } }) };
+    const at = (plan: number): Probes => ({ ...probes({}), spend: () => ({ costs: [cost("T1", 2)], plan, budget: { perTask: 5, plan: 100, overage: "25%" } }) });
+    expect(scan(tasks, start, at(110)).stop).toEqual([]);
+    expect(scan(tasks, start, at(125)).stop).toEqual([]);
     const { calls, effects } = recording();
-    const r = scan(tasks, start, p);
+    const r = scan(tasks, start, at(126));
     applyPass(r, tasks, effects, 0);
-    expect(r.reasons).toEqual(["over-budget plan: $41.00 of $40.00", "stopped T1"]);
-    expect(calls).toEqual(["stop T1: the plan is over budget"]);
+    expect(r.reasons).toEqual(["over-budget plan: $126.00 of its $100.00 limit plus $25.00 overage", "stopped T1"]);
+    expect(calls).toEqual(["stop T1: the plan is over budget, $126.00 of its $100.00 limit plus $25.00 overage"]);
   });
 
-  test("a plan over its limit stops every task, naming why", () => {
+  test("a dollar overage lets the plan run that many dollars past its limit", () => {
+    const tasks = [task("T1")];
+    const at = (plan: number): Probes => ({ ...probes({}), spend: () => ({ costs: [cost("T1", 2)], plan, budget: { perTask: 5, plan: 100, overage: "$5" } }) });
+    expect(scan(tasks, start, at(105)).stop).toEqual([]);
+    expect(scan(tasks, start, at(105.01)).stop).toEqual([{ id: "T1", note: "the plan is over budget, $105.01 of its $100.00 limit plus $5.00 overage" }]);
+  });
+
+  test("with no overage, a plan over its limit stops every task, naming why", () => {
     const tasks = [task("T1")];
     const p: Probes = { ...probes({}), spend: () => ({ costs: [cost("T1", 2)], plan: 41, budget: { perTask: 5, plan: 40 } }) };
     const { calls, effects } = recording();

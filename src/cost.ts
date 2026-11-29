@@ -72,22 +72,27 @@ function overageOf(budget: Budget | undefined): Overage | undefined {
 
 export type TaskStop = { limit: number; overage: number; at: number };
 
-// Where the watcher stops a task: its limit plus the overage.
-export function taskStop(budget: Budget | undefined, id: string): TaskStop | undefined {
-  const limit = taskLimit(budget, id);
+function stopAt(budget: Budget | undefined, limit: number | undefined): TaskStop | undefined {
   if (limit === undefined) return undefined;
   const overage = overageUsd(overageOf(budget), limit);
   return { limit, overage, at: limit + overage };
 }
 
+// Where the watcher stops a task: its limit plus the overage.
+export const taskStop = (budget: Budget | undefined, id: string): TaskStop | undefined => stopAt(budget, taskLimit(budget, id));
+
+// Where the watcher stops every worker: the plan's limit plus the same overage a task gets.
+export const planStop = (budget: Budget | undefined): TaskStop | undefined => stopAt(budget, budget?.plan);
+
 export const stopText = (stop: TaskStop): string => (stop.overage ? `its ${usd(stop.limit)} limit plus ${usd(stop.overage)} overage` : `its ${usd(stop.limit)} limit`);
 
-export function overageLine(budget: Budget): string | undefined {
+// withPlan adds the plan's own stop point, for the interview, where the user chooses the overage for both.
+export function overageLine(budget: Budget, withPlan = false): string | undefined {
   const overage = parseOverage(budget.overage);
   if (!overage) return undefined;
-  const limit = budget.perTask;
-  const past = "usd" in overage || limit !== undefined ? `${usd(overageUsd(overage, limit ?? 0))} past ${limit !== undefined ? `its ${usd(limit)} limit` : "its limit"}` : `${overage.percent}% past its limit`;
-  return `Overage ${budget.overage!.trim()}: a task may run ${past}`;
+  const past = (limit: number | undefined) =>
+    "usd" in overage || limit !== undefined ? `${usd(overageUsd(overage, limit ?? 0))} past ${limit !== undefined ? `its ${usd(limit)} limit` : "its limit"}` : `${overage.percent}% past its limit`;
+  return `Overage ${budget.overage!.trim()}: a task may run ${past(budget.perTask)}${withPlan ? `, and the plan ${past(budget.plan)}` : ""}`;
 }
 
 // No task and no plan sets the limit for every task.
@@ -120,11 +125,12 @@ export function overBudget(costs: TaskCost[], planTotal: number, budget: Budget 
       next[c.id] = edge.at;
     }
   }
-  if (budget?.plan !== undefined && planTotal > budget.plan) {
+  const plan = planStop(budget);
+  if (plan && planTotal > plan.at) {
     stop.push(...costs.map((c) => c.id).filter((id) => !stop.includes(id)));
-    if (next["plan"] !== budget.plan) {
-      reasons.push(`over-budget plan: ${usd(planTotal)} of ${usd(budget.plan)}`);
-      next["plan"] = budget.plan;
+    if (next["plan"] !== plan.at) {
+      reasons.push(`over-budget plan: ${usd(planTotal)} of ${plan.overage ? stopText(plan) : usd(plan.limit)}`);
+      next["plan"] = plan.at;
     }
   } else delete next["plan"];
   return { reasons, alerted: next, stop };
@@ -172,10 +178,11 @@ export function resetBudget(repo: Repo, now = new Date()): string[] {
 export function budgetLeft(repo: Repo, tasks: Task[], id?: string): { usd?: number; reason?: string } {
   const budget = budgetOf(repo);
   const spent = planSpend(repo, tasks);
-  if (budget.plan !== undefined && spent >= budget.plan) {
-    return { usd: 0, reason: `the plan has spent ${usd(spent)} of its ${usd(budget.plan)} budget. Ask the user whether to raise it with foreman budget --plan <usd>, or start the plan's count again with foreman budget reset` };
+  const plan = planStop(budget);
+  if (plan && spent >= plan.at) {
+    return { usd: 0, reason: `the plan has spent ${usd(spent)} of ${plan.overage ? stopText(plan) : `its ${usd(plan.limit)} budget`}. Ask the user whether to raise it with foreman budget --plan <usd>, or start the plan's count again with foreman budget reset` };
   }
-  const planLeft = budget.plan === undefined ? undefined : budget.plan - spent;
+  const planLeft = plan ? plan.at - spent : undefined;
   const task = id ? tasks.find((t) => t.id === id) : undefined;
   const edge = id ? taskStop(budget, id) : undefined;
   if (!task || !edge) return { usd: planLeft };

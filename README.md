@@ -243,7 +243,7 @@ In the status pane, a worker that goes quiet turns yellow, then red. If a worker
 
 Each task gets $5 and the plan gets $50 by default. Foreman stops a worker that goes over its task budget, and stops every worker when the plan goes over. The plan's spend includes the orchestrator, counted from when you approved the plan. Only you can raise a limit, so the orchestrator asks when it needs more.
 
-Set `budget.overage` to let a task run past its limit before Foreman stops it, as a percentage such as `"25%"` or in dollars such as `"$5"`. With `"25%"`, a task with a $20 limit stops at $25. The plan's limit is always a hard stop.
+Set `budget.overage` to let a task run past its limit before Foreman stops it, as a percentage such as `"25%"` or in dollars such as `"$5"`. With `"25%"`, a task with a $20 limit stops at $25, and a $100 plan stops at $125.
 
 | Command | What it does |
 | --- | --- |
@@ -367,7 +367,7 @@ Every setting is optional. Settings are grouped by what they're for. The values 
 | `checkIns.merging` | Which PRs Foreman merges, from 0 (up to high risk) to 3 (none). Defaults to 3. See [Check-ins](#check-ins) |
 | `checkIns.decisions` | When the orchestrator asks you about a call, from 0 (never) to 3 (every call). Defaults to 1. See [Check-ins](#check-ins) |
 | `checkIns.allowNoChecks` | `true` lets Foreman merge PRs that have no checks. Defaults to `false`. See [Merging](#merging) |
-| `budget` | Spend limits in dollars: `perTask` for every task, `plan` for the whole plan and `tasks` for one task. `foreman budget` sets these for you. `overage` lets a task run past its limit, as `"25%"` or `"$5"`. No overage by default. See [Cost](#cost) |
+| `budget` | Spend limits in dollars: `perTask` for every task, `plan` for the whole plan and `tasks` for one task. `foreman budget` sets these for you. `overage` lets each task and the plan run past their limits, as `"25%"` or `"$5"`. No overage by default. See [Cost](#cost) |
 | `budget.prices` | Prices for models Foreman doesn't know, in dollars per million tokens, such as `{ "my-model": { "input": 3, "output": 15, "cacheRead": 0.3 } }` |
 | `tests.command` | Test command for the baseline and together checks. Include setup for a fresh checkout. The orchestrator works it out from the repo if it's missing |
 | `tests.minutes` | How long one test run can take before Foreman stops it as hung. Defaults to 15 |

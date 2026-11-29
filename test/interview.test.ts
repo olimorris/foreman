@@ -125,7 +125,7 @@ describe("settle", () => {
       "The interview proposes:",
       "  Merging 2: Foreman merges low-risk PRs (was 3)",
       "  Decisions 0: the orchestrator never asks, and lists its calls in the PR (was 1)",
-      "  Overage 25%: a task may run $1.25 past its $5.00 limit (was none)",
+      "  Overage 25%: a task may run $1.25 past its $5.00 limit, and the plan $12.50 past its $50.00 limit (was none)",
       "  Decisions are recorded only in Foreman's ledger under .foreman/decisions, with no ADR files and no decisions PR",
       "  A breaking change means a user's existing setup stops working or needs changing",
       "  Public surface: not named",
