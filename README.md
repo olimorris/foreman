@@ -24,7 +24,7 @@ Run `foreman summary` in the morning, or, read the orchestrator's summary in the
 ```markdown
 # Run summary: backlog.md items 1 to 5
 
-4 PR(s) ready, $4.94 spent of $40.00. 1 task(s) not finished.
+4 PR(s) ready, $4.94 spent of $50.00. 1 task(s) not finished.
 
 ## Review in this order
 
@@ -239,7 +239,7 @@ In the status pane, a worker that goes quiet turns yellow, then red. If a worker
 
 <img alt="foreman budget" src="assets/README/foreman-budget.png">
 
-Each task gets $5 and the plan gets $40 by default. Foreman stops a worker that goes over its task budget, and stops every worker when the plan goes over. The plan's spend includes the orchestrator, counted from when you approved the plan. Only you can raise a limit, so the orchestrator asks when it needs more.
+Each task gets $5 and the plan gets $50 by default. Foreman stops a worker that goes over its task budget, and stops every worker when the plan goes over. The plan's spend includes the orchestrator, counted from when you approved the plan. Only you can raise a limit, so the orchestrator asks when it needs more.
 
 Set `budget.overage` to let a task run past its limit before Foreman stops it, as a percentage such as `"25%"` or in dollars such as `"$5"`. With `"25%"`, a task with a $20 limit stops at $25. The plan's limit is always a hard stop.
 
@@ -340,7 +340,7 @@ Every setting is optional. Settings are grouped by what they're for. The values 
     "breaking": { "means": "Any change to an API that isn't backwards compatible", "surface": ["CLI commands and flags", "config keys"] }
   },
   "checkIns": { "merging": 3, "decisions": 1, "allowNoChecks": false },
-  "budget": { "perTask": 5, "plan": 40, "tasks": { "T3": 15 }, "overage": "25%", "prices": {} },
+  "budget": { "perTask": 5, "plan": 50, "tasks": { "T3": 15 }, "overage": "25%", "prices": {} },
   "tests": { "command": "bun install && bun test", "minutes": 15 },
   "decisions": { "record": "adr", "adr": { "dir": "docs/decisions" } },
   "screenshots": { "adapter": "web", "start": "npm run dev -- --port {port}", "url": "http://localhost:{port}", "inPRs": "local" }

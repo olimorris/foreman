@@ -29,7 +29,7 @@ test("status groups tasks by what they need from the user", () => {
     task("T3", "needs-decision", { worker: "W2" }),
   ] }));
   const lines = statusView(repo, PLAIN, false).split("\n");
-  expect(lines[0]).toBe("Watcher off, so nothing will wake the orchestrator  ·  $0.00 of $40.00 spent");
+  expect(lines[0]).toBe("Watcher off, so nothing will wake the orchestrator  ·  $0.00 of $50.00 spent");
   const at = (s: string) => lines.findIndex((l) => l.startsWith(s));
   expect(at("Needs you")).toBeLessThan(at("  T3"));
   expect(at("  T3")).toBeLessThan(at("In progress"));
