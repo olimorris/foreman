@@ -20,6 +20,7 @@ export const GROUPS: Group[] = [
   {
     title: "Check on a run",
     commands: [
+      { usage: "list", about: "Every repo Foreman runs in, and whether its orchestrator is running" },
       { usage: "status [--json]", about: "What each task is doing" },
       { usage: "pane", about: "Open the status pane beside this tab" },
       { usage: "summary", about: "Write the run summary of PRs to review and show it" },
@@ -33,6 +34,7 @@ export const GROUPS: Group[] = [
       { usage: "workers <n>", about: "Change how many run at once for this plan" },
       { usage: "resume <task>", about: "Reopen a stopped worker's session", full: "resume <task> [--model <name>]" },
       { usage: "restart <task>", about: "Close a worker and reopen its session", full: "restart <task> [--model <name>]" },
+      { usage: "down [<repo>]", about: "Close a repo's orchestrator, workers and status pane, keeping its tasks to carry on later" },
     ],
   },
   {

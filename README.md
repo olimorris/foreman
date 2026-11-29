@@ -183,6 +183,7 @@ foreman interview
 
 | Command | What it shows |
 | --- | --- |
+| `foreman list` | Every repo Foreman runs in, whether its orchestrator is running, its workers, its tasks in flight and its spend |
 | `foreman status` | What each task is doing |
 | `foreman summary` | The PRs to review, in order, and what still needs you |
 | `foreman timeline` | What happened when, and who waited |
@@ -198,6 +199,7 @@ foreman interview
 | `foreman note "<fact>"` | Tells every worker about a known problem, like a flaky test |
 | `foreman resume <task>` | Reopens a stopped worker |
 | `foreman restart <task>` | Closes a worker and reopens its session |
+| `foreman down [<repo>]` | Closes a repo's orchestrator, workers and status pane. Its worktrees, branches and tasks stay, so `foreman up` there carries on later |
 
 `foreman help` lists every command.
 

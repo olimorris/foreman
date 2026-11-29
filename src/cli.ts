@@ -28,6 +28,8 @@ import { restartedLine, restartWorker, resume, resumedLine } from "./stop.ts";
 import { onModel } from "./spawn.ts";
 import { gatherPane, livePane, openPane, renderPane, spendByTask } from "./pane.ts";
 import { changeNotes, listNotes, loadNotes } from "./notes.ts";
+import { knownRepos, pickRepo, recordRepo, type KnownRepo } from "./registry.ts";
+import { downLines, downRepo, listLines, repoRun } from "./down.ts";
 
 function version(): string {
   return JSON.parse(readFileSync(join(pluginRoot, ".claude-plugin", "plugin.json"), "utf8")).version;
@@ -91,6 +93,7 @@ async function main(argv: string[]): Promise<number> {
       if ("refused" in start) return console.log(start.refused), 1;
       // A trust prompt would otherwise swallow the user's first message and exit.
       agent().trust?.(repo.root, true);
+      recordRepo(repo.root, term.name.toLowerCase());
       const last = opts.new ? undefined : lastOrchestratorSession(repo);
       const cmd = orchestratorCommand(repo, socketPath(repo, "orchestrator"), model, last);
       const conversation = last ? "carrying on its last conversation" : "in a new conversation";
@@ -171,6 +174,19 @@ async function main(argv: string[]): Promise<number> {
       console.log(statusText(repo, styleFor()));
       return 0;
     }
+    case "list":
+      for (const line of listLines(knownRepos().map((r) => repoRun(r, termFor(r, term))))) console.log(line);
+      return 0;
+    case "down": {
+      const [arg] = positional;
+      const repos = knownRepos();
+      const choice = arg ? pickRepo(repos, arg) : { repo: repos.find((r) => r.root === findRepo().root) };
+      if ("refused" in choice) return console.log(choice.refused), 1;
+      const known = choice.repo;
+      const repo = known ? findRepo(known.root) : findRepo();
+      for (const line of downLines(repo, downRepo(repo, (known && termFor(known, term)) ?? term))) console.log(line);
+      return 0;
+    }
     case "pane": {
       const repo = findRepo();
       if (opts.live) return livePane(repo, term);
@@ -202,6 +218,16 @@ async function main(argv: string[]): Promise<number> {
       if (goneText(cmd)) return console.error(goneText(cmd)), 2;
       console.error(`foreman: there's no command "${cmd}". Run foreman help to see every command.`);
       return 2;
+  }
+}
+
+// Each repo's tabs live in the terminal it ran in, which may not be the one foreman list runs from.
+function termFor(known: KnownRepo, current: Terminal): Terminal | undefined {
+  if (!known.terminal || known.terminal === current.name.toLowerCase()) return current;
+  try {
+    return terminal(known.terminal);
+  } catch {
+    return undefined;
   }
 }
 
