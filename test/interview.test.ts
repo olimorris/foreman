@@ -115,7 +115,7 @@ describe("applyProposal", () => {
 
 describe("settle", () => {
   test("declining leaves .foreman/config.json exactly as it was", () => {
-    const repo = repoWith({ checkIns: { merging: 3, decisions: 1 }, maxWorkers: 2 });
+    const repo = repoWith({ checkIns: { merging: 3, decisions: 1 }, workers: { max: 2 } });
     const before = readFileSync(configPath(repo), "utf8");
     let shown: string[] = [];
     const out = settle(repo, proposal(), (lines) => ((shown = lines), false));
@@ -134,7 +134,7 @@ describe("settle", () => {
   });
 
   test("shows the breaking-change definition and each never rule, marking what changed", () => {
-    const repo = repoWith({ never: ["Merge a release PR"] });
+    const repo = repoWith({ rules: { never: ["Merge a release PR"] } });
     let shown: string[] = [];
     settle(repo, proposal({ breaking: { means: "Any API change that isn't backwards compatible", surface: ["CLI commands and flags", "config keys"] }, never: ["Merge a release PR", "Ship a change that breaks a user's setup without a backwards-compatible route"] }), (lines) => ((shown = lines), false));
     expect(shown.slice(-5)).toEqual([
@@ -147,7 +147,7 @@ describe("settle", () => {
   });
 
   test("with no proposal, it asks nothing and changes nothing", () => {
-    const repo = repoWith({ maxWorkers: 2 });
+    const repo = repoWith({ workers: { max: 2 } });
     const before = readFileSync(configPath(repo), "utf8");
     expect(settle(repo, undefined, () => { throw new Error("asked"); })).toContain("without a proposal");
     expect(readFileSync(configPath(repo), "utf8")).toBe(before);
@@ -177,7 +177,7 @@ describe("propose_settings", () => {
   });
 
   test("saves a proposal without touching .foreman/config.json", async () => {
-    const repo = repoWith({ maxWorkers: 2 });
+    const repo = repoWith({ workers: { max: 2 } });
     const before = readFileSync(configPath(repo), "utf8");
     const tool = toolsFor(TOOLS, "interview")[0]!;
     const out = await tool.handler({ merging: 1, decisions: 2, overage: "$5", record: "ledger", breaking: "Any API change", surface: ["MCP tool names"], never: ["Merge a release PR"] }, { role: "interview", repo, term: () => { throw new Error("no tab"); } });
@@ -200,7 +200,7 @@ describe("the interview session", () => {
   });
 
   test("is told what the repo has now, the ADR folder it found and the user's adr skill", () => {
-    const repo = repoWith({ checkIns: { merging: 2 }, budget: { perTask: 5, overage: "$2" }, never: ["Merge a release PR"], breaking: { means: "Any API change", surface: ["CLI flags"] } });
+    const repo = repoWith({ checkIns: { merging: 2 }, budget: { perTask: 5, overage: "$2" }, rules: { never: ["Merge a release PR"], breaking: { means: "Any API change", surface: ["CLI flags"] } } });
     mkdirSync(join(repo.foreman, "skills", "adr"), { recursive: true });
     writeFileSync(join(repo.foreman, "skills", "adr", "SKILL.md"), "---\nname: adr\ndescription: How we write ADRs\n---\n\nUse MADR.\n");
     const msg = interviewMessage(repo, defaultConvention("docs/adr"), [{ name: "adr", description: "", body: "", path: join(repo.foreman, "skills", "adr", "SKILL.md") }]);
