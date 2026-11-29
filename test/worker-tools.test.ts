@@ -89,9 +89,9 @@ test("report refuses a type it doesn't know", async () => {
 test("propose records the decision as the worker's, with each path, and tells the orchestrator", async () => {
   const { repo, call } = setup();
   const r = await call("propose", { decision: "Tags are lowercase", body: "Mixed case splits one tag in two. Rejected: folding case on read.", paths: "src/tags.ts  test/tags.test.ts" });
-  expect(r.text).toBe("proposed D-1. Carry on with the parts of your work it doesn't block.");
-  expect(loadDecisions(repo)).toMatchObject([{ id: "D-1", title: "Tags are lowercase", body: "Mixed case splits one tag in two. Rejected: folding case on read.", paths: ["src/tags.ts", "test/tags.test.ts"], status: "proposed", by: "T1" }]);
-  expect(readEvents(repo, "T1")).toMatchObject([{ type: "proposed", note: "D-1 Tags are lowercase" }]);
+  expect(r.text).toBe("proposed D1. Carry on with the parts of your work it doesn't block.");
+  expect(loadDecisions(repo)).toMatchObject([{ id: "D1", title: "Tags are lowercase", body: "Mixed case splits one tag in two. Rejected: folding case on read.", paths: ["src/tags.ts", "test/tags.test.ts"], status: "proposed", by: "T1" }]);
+  expect(readEvents(repo, "T1")).toMatchObject([{ type: "proposed", note: "D1 Tags are lowercase" }]);
 });
 
 test("note records the fact as the worker's and sends it to the other workers", async () => {

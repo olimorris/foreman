@@ -1,6 +1,6 @@
 # Foreman's MCP server
 
-The `foreman` CLI is for people. The MCP server, started by `foreman mcp`, is for the orchestrator and workers. D-16 records the split. D-17 and D-21 cover the MCP tasks. All three reach `docs/decisions/` in the next decisions PR. `src/agents/claude/README.md` has what was checked against Claude Code.
+The `foreman` CLI is for people. The MCP server, started by `foreman mcp`, is for the orchestrator and workers. D16 records the split. D17 and D21 cover the MCP tasks. All three reach `docs/decisions/` in the next decisions PR. `src/agents/claude/README.md` has what was checked against Claude Code.
 
 ## Why
 
@@ -10,7 +10,7 @@ Agents used to run `foreman` commands through the Bash tool.
 - `Bash(foreman *)` let a worker run `foreman accept` on its own proposal.
 - `foreman help` listed about 30 commands people never run.
 
-An earlier version of this note argued against a server, because every command would need two front doors. D-16 gives each command one home instead. Agent commands leave the CLI, and commands both need share one implementation.
+An earlier version of this note argued against a server, because every command would need two front doors. D16 gives each command one home instead. Agent commands leave the CLI, and commands both need share one implementation.
 
 ## What was built
 
@@ -33,13 +33,13 @@ An earlier version of this note argued against a server, because every command w
 
 ## MCP tasks
 
-`watch`, `baseline` and `together` can run for hours, so each returns an MCP task (D-17).
+`watch`, `baseline` and `together` can run for hours, so each returns an MCP task (D17).
 
 - The orchestrator ends its turn once the task starts. Claude Code checks it every 5 seconds, and its line wakes the orchestrator when it completes.
 - The tab shows "MCP task still running" while it waits, then "MCP task ... completed" before the orchestrator's reply.
 - A client without the tasks extension, like `claude -p`, gets the plain result. For `watch`, that call blocks until something happens.
 - `tasks/cancel` aborts the handler. The session exiting closes stdin, which aborts every task.
-- `watch` writes `.foreman/watch.pid` before it replies. The Stop hook reads it to block a turn that ends with tasks in flight and no watch running (D-21).
+- `watch` writes `.foreman/watch.pid` before it replies. The Stop hook reads it to block a turn that ends with tasks in flight and no watch running (D21).
 - A task can't outlive its session. After a restart the orchestrator calls `watch` again.
 
 ## Still on the CLI

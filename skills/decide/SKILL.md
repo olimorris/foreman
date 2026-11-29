@@ -16,7 +16,7 @@ When `decisions.record` is `"ledger"` in `.foreman/config.json`, the user chose 
 
 ## Adjudicate a proposal
 
-A watcher line `proposed T1: D-4 <title>` means a worker proposed one. T1 stays running while you decide. Read `.foreman/decisions/D-4.md`, then:
+A watcher line `proposed T1: D4 <title>` means a worker proposed one. T1 stays running while you decide. Read `.foreman/decisions/D4.md`, then:
 
 - **Already settled** (an accepted decision or ADR covers it, or the brief's intent answers it): call `reject` with a reason that points at the record, e.g. "ADR 35 already says one file per layer".
 - **Only a local choice**: reject with a reason telling the worker to decide inside its own paths. At decisions level 3, ask the user first, as for a cross-cutting one.
@@ -27,10 +27,10 @@ A watcher line `proposed T1: D-4 <title>` means a worker proposed one. T1 stays 
   - 2: also ask when accepting it would reverse an accepted decision or ADR, or it changes what a person sees or uses, such as CLI output, config, UI or an API.
   - 3: ask about every proposal.
 
-  To ask, record the question with `ask`, giving the question, the `decision` D-4 and your recommended answer as `call`, then ask the user. Put the question first, with the options in a line each. The worker carries on with whatever the decision doesn't block, so don't hold anything else up. Accept or reject as they say, which records their answer to Q-n on its own.
+  To ask, record the question with `ask`, giving the question, the `decision` D4 and your recommended answer as `call`, then ask the user. Put the question first, with the options in a line each. The worker carries on with whatever the decision doesn't block, so don't hold anything else up. Accept or reject as they say, which records their answer to the question on its own.
 
-  To decide it yourself, do it now. Make the call that best serves the user's intent and the plan. To reject, give a reason the worker can act on. To accept, rewrite the title and body to the repo's ADR rules. With an `adr` skill, write the body in its format, with its sections in its order, and leave out the title line and status, since `adr` with the action `write` adds those. Call `accept` with the `decision` D-4, the `title` (the decision, and what it protects), the rewritten `body` as text, and the `paths` it covers, such as `src/export/**`. Add `supersedes` with the ADR numbers it reverses, and `slug` when the repo's filenames use a style the default slug won't match.
-- **It would break one of the user's never rules**: this one waits for the user at every level, 0 included. Record the question with `ask`, giving the question and the `decision` D-4, then ask them. Put the question first, with the options in a line each. Accept or reject as they say, which records their answer to Q-n on its own.
+  To decide it yourself, do it now. Make the call that best serves the user's intent and the plan. To reject, give a reason the worker can act on. To accept, rewrite the title and body to the repo's ADR rules. With an `adr` skill, write the body in its format, with its sections in its order, and leave out the title line and status, since `adr` with the action `write` adds those. Call `accept` with the `decision` D4, the `title` (the decision, and what it protects), the rewritten `body` as text, and the `paths` it covers, such as `src/export/**`. Add `supersedes` with the ADR numbers it reverses, and `slug` when the repo's filenames use a style the default slug won't match.
+- **It would break one of the user's never rules**: this one waits for the user at every level, 0 included. Record the question with `ask`, giving the question and the `decision` D4, then ask them. Put the question first, with the options in a line each. Accept or reject as they say, which records their answer to the question on its own.
 
 Accepting a worker's proposal without asking records it as Foreman's call. It shows in the proposer's PR under Decisions, and in the run summary, so the user checks it when they review. Approving the PR agrees with it.
 
@@ -38,7 +38,7 @@ Accepting messages the proposer and every in-flight worker whose owned paths ove
 
 ## Overrule a decision Foreman made
 
-When the user disagrees with a decision Foreman accepted, usually in a comment on the task's PR, call `reject` for D-4 with the user's reason. It messages every worker the acceptance reached, telling them to undo work that follows it. Once the decision is in the decisions PR, `reject` refuses. Propose a decision that supersedes it instead, and accept it as the user said.
+When the user disagrees with a decision Foreman accepted, usually in a comment on the task's PR, call `reject` for D4 with the user's reason. It messages every worker the acceptance reached, telling them to undo work that follows it. Once the decision is in the decisions PR, `reject` refuses. Propose a decision that supersedes it instead, and accept it as the user said.
 
 ## Draft decisions from planning
 

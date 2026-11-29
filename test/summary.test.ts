@@ -18,12 +18,12 @@ test("the summary says why each PR is where it is, how to test it and what to ch
   const md = renderSummary({
     title: "Notes", merged: ["T0"], calls: ["Search runs on Enter."],
     away: [
-      { decision: { id: "D-3", title: "Exports keep the original audio", body: "", paths: [], supersedes: [], status: "accepted", by: "T1", createdAt: "", decidedBy: "foreman" } },
-      { question: { id: "Q-1", question: "Should tags be case sensitive?", call: "Lowercase them.", task: "T3", askedAt: "", by: "foreman" } },
+      { decision: { id: "D3", title: "Exports keep the original audio", body: "", paths: [], supersedes: [], status: "accepted", by: "T1", createdAt: "", decidedBy: "foreman" } },
+      { question: { id: "Q1", question: "Should tags be case sensitive?", call: "Lowercase them.", task: "T3", askedAt: "", by: "foreman" } },
     ],
-    asking: [{ id: "Q-4", question: "Which icon goes on the tag chip?", call: "a hash", task: "T6", askedAt: "" }],
+    asking: [{ id: "Q4", question: "Which icon goes on the tag chip?", call: "a hash", task: "T6", askedAt: "" }],
     cut: ["JSON download, to make the deadline."], spent: 14.2, limit: 40,
-    open: [{ id: "D-2", title: "Tag names are lowercase", body: "", paths: [], supersedes: [], status: "proposed", by: "T3", createdAt: "" }],
+    open: [{ id: "D2", title: "Tag names are lowercase", body: "", paths: [], supersedes: [], status: "proposed", by: "T3", createdAt: "" }],
     unfinished: [{ id: "T6", title: "feat: dark mode", reason: "blocked" }],
     ready: [
       ready("T3", 4, "medium", [], { done: { at: "", type: "done", test: ["Select work on the list. Only work notes show."] } }),
@@ -35,8 +35,8 @@ test("the summary says why each PR is where it is, how to test it and what to ch
   expect(md).toContain("2. **#4 feat: T3** (T3) - risk medium, so review it early");
   expect(md).toContain("- **feat: dark mode** (T6): blocked");
   expect(md).toContain("## Calls Foreman made for you\n\n- Search runs on Enter.");
-  expect(md).toContain("## Calls Foreman made during the run\n\n- T1: Foreman accepted D-3, Exports keep the original audio. To undo it, comment on T1's PR or tell Foreman to overrule D-3.\n- T3: Should tags be case sensitive? Foreman's call: Lowercase them.");
-  expect(md).toContain("- Q-4 (T6): Which icon goes on the tag chip? Waiting for your answer.\n- D-2: Tag names are lowercase. Proposed by T3 and not decided yet.\n- Out of scope: JSON download, to make the deadline.");
+  expect(md).toContain("## Calls Foreman made during the run\n\n- T1: Foreman accepted D3, Exports keep the original audio. To undo it, comment on T1's PR or tell Foreman to overrule D3.\n- T3: Should tags be case sensitive? Foreman's call: Lowercase them.");
+  expect(md).toContain("- Q4 (T6): Which icon goes on the tag chip? Waiting for your answer.\n- D2: Tag names are lowercase. Proposed by T3 and not decided yet.\n- Out of scope: JSON download, to make the deadline.");
 });
 
 test("the plan's head carries the calls and what's out of scope", () => {

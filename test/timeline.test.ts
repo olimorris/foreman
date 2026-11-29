@@ -121,13 +121,13 @@ describe("which reports excuse a quiet stretch", () => {
 
   test("a rebase or a proposed decision leaves the worker working, so the gap after it still shows", () => {
     expect(quietAfter(ev("rebased", "00:23", "rebased onto main"))).toBe(true);
-    expect(quietAfter(ev("proposed", "00:23", "D-17 Fades are stored on the clip"))).toBe(true);
+    expect(quietAfter(ev("proposed", "00:23", "D17 Fades are stored on the clip"))).toBe(true);
   });
 
   test("done, blocked or a question for the user hands the work back, so the gap after it is excused", () => {
     expect(quietAfter(ev("done", "00:23", "built fades"))).toBe(false);
     expect(quietAfter(ev("blocked", "00:23", "need the API shape"))).toBe(false);
-    expect(quietAfter(ev("needs-decision", "00:23", "D-13's tool needs EditTool.swift; may I own it?"))).toBe(false);
+    expect(quietAfter(ev("needs-decision", "00:23", "D13's tool needs EditTool.swift; may I own it?"))).toBe(false);
   });
 });
 

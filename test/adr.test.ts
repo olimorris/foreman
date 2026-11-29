@@ -16,7 +16,7 @@ function fixture(files: Record<string, string>): string {
 }
 
 const decision = (title: string, extra: Partial<Decision> = {}): Decision => ({
-  id: "D-1", title, body: "Because reasons. Rejected: the other way.", paths: [], supersedes: [], status: "accepted", by: "T1", createdAt: "", ...extra,
+  id: "D1", title, body: "Because reasons. Rejected: the other way.", paths: [], supersedes: [], status: "accepted", by: "T1", createdAt: "", ...extra,
 });
 
 describe("a Strata-style folder", () => {
@@ -50,12 +50,12 @@ describe("a Strata-style folder", () => {
     const prs = [{ files: [{ path: "docs/decisions/0180-x.md" }, { path: "src/0190-y.md" }] }, { files: [{ path: "docs/decisions/superseded/0185-z.md" }] }];
     const reserved = parseOpenPrNumbers(prs, conv);
     expect(reserved).toEqual([180, 185]);
-    expect(planAdrs(root, conv, [decision("Next")], reserved).recorded["D-1"]!.number).toBe(186);
+    expect(planAdrs(root, conv, [decision("Next")], reserved).recorded["D1"]!.number).toBe(186);
   });
 
   test("plans a new record and moves the one it supersedes", () => {
     const plan = planAdrs(root, conv, [decision("Workers own their folders", { supersedes: [35] })]);
-    expect(plan.recorded["D-1"]).toEqual({ number: 172, file: "docs/decisions/0172-workers-own-their-folders.md" });
+    expect(plan.recorded["D1"]).toEqual({ number: 172, file: "docs/decisions/0172-workers-own-their-folders.md" });
     expect(plan.files[0]!.content).toBe("# 172. Workers own their folders\n\nBecause reasons. Rejected: the other way.\n");
     expect(plan.files[1]).toMatchObject({ from: "docs/decisions/0035-one-file.md", file: "docs/decisions/superseded/0035-one-file.md" });
     expect(plan.files[1]!.content).toBe("# 35. One file per layer\n\nSuperseded by ADR 172.\n\nBody.\n");

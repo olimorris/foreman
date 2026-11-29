@@ -217,7 +217,7 @@ A plan with one task per backlog item, nothing out of scope and no open decision
 
 Once it starts, the orchestrator only asks you about the calls your [decisions level](#decisions) covers, and makes the rest itself. Each PR lists the calls Foreman made for that task, so approving the PR agrees with them. To change one, comment on the PR.
 
-Tasks are numbered T1, T2 and so on, and the count carries on into your next plan. Workers show as W1 to Wn, and a worker's number goes to the next task when it finishes. Decisions are D-1, D-2 and questions Q-1, Q-2.
+Tasks are numbered T1, T2 and so on, and the count carries on into your next plan. Workers show as W1 to Wn, and a worker's number goes to the next task when it finishes. Decisions are D1, D2 and questions Q1, Q2.
 
 A task whose dependency has an approved, open PR starts on top of that PR's branch, even if they share files. Chains of PRs build up this way, and each PR says which one to merge first. When one merges, Foreman asks the worker on the next PR up to rebase, and points that PR at the branch below. Set `workers.stack` to `false` to make tasks wait for the merge instead.
 
