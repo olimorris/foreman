@@ -29,3 +29,14 @@ describe("the always list in a brief", () => {
     for (const config of [{}, { always: [] }, { always: [" "] }]) expect(briefWith(config)).not.toContain("Always do these");
   });
 });
+
+describe("the decisions level in a brief", () => {
+  test("shows the level in force in words, defaulting to 1", () => {
+    expect(briefWith({})).toContain("- Decisions level in force: level 1, where the orchestrator asks only when a call would reverse an accepted decision or touch a protected path. A question you report may wait for the user, so carry on with whatever it doesn't block\n");
+    expect(briefWith({ checkIns: { decisions: 0 } })).toContain("level 0, where the orchestrator never asks, and lists its calls in the PR.");
+  });
+
+  test("shows level 3 and why when the setting can't be read", () => {
+    expect(briefWith({ checkIns: { decisions: 7 } } as unknown as Config)).toContain("level 3, because checkIns.decisions in .foreman/config.json must be 0, 1, 2 or 3, not 7, so the orchestrator asks about every call.");
+  });
+});
