@@ -95,7 +95,7 @@ export function decisionsRule(config: Config): string[] {
     ASKS_ABOUT[level],
     "At every level, money, lost work, merging or closing a PR, and anything that would break a never rule wait for the user.",
     "Record each question with ask, giving the task it holds up, and tell that task's worker to carry on with whatever the question doesn't block. It waits for the user's answer, with no timeout.",
-    "Only the user changes this level, with the foreman CLI or by editing .foreman/config.json. Never set it, not even a stricter one for a plan or a task.",
+    "Only the user changes this level, by editing checkIns.decisions in .foreman/config.json. Never set it, not even a stricter one for a plan or a task.",
   ];
 }
 
