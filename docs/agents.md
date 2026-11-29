@@ -13,6 +13,7 @@ Tasks are named T1, T2 and so on, and the numbers keep counting across plans in 
 - macOS, inside a terminal app Foreman can drive. Rex (https://www.superlogical.com) is the default. Foreman detects the terminal it's in, so `FOREMAN_TERMINAL=<name>` is only needed to override that and pick another. `foreman doctor` lists the ones available, and each terminal's setup is in its folder under `src/terminals/`.
 - Claude Code 2.1.331 or later: `brew install --cask claude-code`. Claude Code is the coding agent Foreman runs every session in, and its setup is in `src/agents/claude/`.
 - git, and gh signed in with `gh auth login`. Homebrew installs Bun, jq, fswatch and gh along with Foreman.
+- The user's repo has its remote on GitHub, because Foreman opens, checks and merges every PR there.
 - Web screenshots need Playwright's Chromium: `bunx playwright install chromium`.
 - macOS app screenshots need Xcode, and Screen Recording permission for the terminal in System Settings > Privacy & Security > Screen & System Audio Recording.
 

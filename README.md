@@ -122,6 +122,7 @@ Foreman runs on macOS in Ghostty, Orca, Herdr or Rex. You need:
 
 - Claude Code 2.1.331 or later
 - [GitHub CLI](https://cli.github.com/) signed in with `gh auth login`
+- Your repo's remote on GitHub, because Foreman opens, checks and merges every PR there
 
 ```sh
 brew install olimorris/tap/foreman
