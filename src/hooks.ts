@@ -323,7 +323,7 @@ const READERS = ["cat", "sed", "head", "tail", "less", "more", "bat", "grep", "e
 // Best effort, like mergeOrPushIn: a command that names config.json is allowed only when every program it runs on it is a reader.
 function configWriterIn(command: string, cwd: string, config: string, depth = 0): boolean {
   // A `cd .foreman` earlier in the command moves where a bare config.json points, so that counts too.
-  const names = (word: string) => word.includes(".foreman/config.json") || resolve(cwd, expandWord(word) ?? word) === config || (basename(word) === "config.json" && command.includes(".foreman"));
+  const names = (word: string) => word.includes(".foreman/config.json") || resolve(cwd, expandWord(word) ?? word) === config || (word === "config.json" && command.includes(".foreman"));
   for (const call of shellCalls(command)) {
     const [first, ...args] = unwrap(call);
     if (first === undefined) continue;
