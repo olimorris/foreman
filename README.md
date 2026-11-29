@@ -289,7 +289,7 @@ Foreman merges an approved task PR within your level once its GitHub checks pass
 
 These PRs always wait for you, and show under Ready to merge with the reason:
 
-- A PR with no checks, unless `checkIns.allowNoChecks` is on. Foreman waits while GitHub shows checks on their way for the PR's latest commit
+- A PR with no checks, unless `checkIns.allowNoChecks` is on
 - A PR the reviewer rated riskier than your level allows
 - A PR that changes a file matching `rules.protect`
 - A PR the reviewer marked as a [breaking change](#breaking-changes)
