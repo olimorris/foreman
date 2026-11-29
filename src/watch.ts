@@ -7,7 +7,7 @@ import type { Repo } from "./paths.ts";
 import type { Terminal } from "./terminal.ts";
 import { sendToTask } from "./send.ts";
 import { baseRef } from "./base.ts";
-import { budgetOf, overBudget, planSpend, stopText, taskCost, taskStop, usd, type Budget, type TaskCost } from "./cost.ts";
+import { budgetOf, overBudget, planSpend, planStop, stopText, taskCost, taskStop, usd, type Budget, type TaskCost } from "./cost.ts";
 import { history } from "./sessions.ts";
 import { loadConfig } from "./config.ts";
 import { loadPlan, readyTasks, maxWorkers, stackable } from "./plan.ts";
@@ -169,7 +169,9 @@ function checkBudget(spend: Spend | undefined, cursor: Cursor, reasons: string[]
   return over.stop.map((id) => {
     const spent = spend.costs.find((c) => c.id === id)!.total;
     const edge = taskStop(spend.budget, id);
-    return { id, note: edge && spent > edge.at ? `over budget, ${usd(spent)} of ${edge.overage ? stopText(edge) : usd(edge.limit)}` : "the plan is over budget" };
+    if (edge && spent > edge.at) return { id, note: `over budget, ${usd(spent)} of ${edge.overage ? stopText(edge) : usd(edge.limit)}` };
+    const plan = planStop(spend.budget);
+    return { id, note: plan?.overage ? `the plan is over budget, ${usd(spend.plan)} of ${stopText(plan)}` : "the plan is over budget" };
   });
 }
 

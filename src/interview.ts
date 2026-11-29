@@ -108,7 +108,7 @@ export function proposalLines(repo: Repo, proposal: Proposal): string[] {
   return [
     `Merging ${proposal.merging}: ${levelMeaning("merging", proposal.merging)}${was(now?.merging !== proposal.merging, now ? String(now.merging) : "unreadable")}`,
     `Decisions ${proposal.decisions}: ${levelMeaning("decisions", proposal.decisions)}${was(now?.decisions !== proposal.decisions, now ? String(now.decisions) : "unreadable")}`,
-    `${proposal.overage ? overageLine({ perTask: budget.perTask, overage: proposal.overage }) : "No overage: a task stops at its limit"}${was((budget.overage ?? "") !== proposal.overage, budget.overage || "none")}`,
+    `${proposal.overage ? overageLine({ perTask: budget.perTask, plan: budget.plan, overage: proposal.overage }, true) : "No overage: a task and the plan stop at their limits"}${was((budget.overage ?? "") !== proposal.overage, budget.overage || "none")}`,
     `Decisions are recorded ${recordingWords(proposal.recording)}`,
     ...breakingLines(config, proposal.breaking),
     ...neverLines(config, proposal.never),

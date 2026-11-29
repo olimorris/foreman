@@ -43,11 +43,11 @@ Say that when it asks, the task carries on with whatever the question doesn't bl
 
 Scenario: "A task has a $5 limit and it's nearly done when it reaches $5. Should Foreman stop it there, or let it run a little longer to finish?"
 
-- No overage: a task stops at its limit. This is the default.
-- A percentage, such as "25%", lets a task run that much past its limit.
-- Dollars, such as "$5", let a task run that many dollars past its limit.
+- No overage: a task stops at its limit, and the plan stops at its own. This is the default.
+- A percentage, such as "25%", lets each task and the plan run that much past their limits.
+- Dollars, such as "$5", let each task and the plan run that many dollars past their limits.
 
-Say that Foreman stops the task at that edge itself, with no agent involved, and that the plan's limit is always a hard stop.
+Say that Foreman stops a task at that edge itself, with no agent involved, and that the same overage applies to the plan: with "25%" and a $100 plan, every worker stops at $125.
 
 ## 4. How decisions are recorded
 

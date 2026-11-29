@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { saveConfig } from "../src/config.ts";
-import { budgetLeft, budgetLine, overBudget, planSpend, resetBudget, setBudget, taskCost } from "../src/cost.ts";
+import { budgetLeft, budgetLine, overBudget, planSpend, resetBudget, setBudget, taskCost, usd } from "../src/cost.ts";
 import { loadConfig } from "../src/config.ts";
 import { recordSession, sessionsFile } from "../src/sessions.ts";
 import { transcriptDir } from "../src/agents/claude/history.ts";
@@ -39,6 +39,17 @@ test("overBudget stops a task at its limit plus the overage, a bad overage count
   expect(overBudget(costs, 6, { perTask: 5, overage: "lots" }, {}).reasons).toEqual(["over-budget T1: $6.00 of $5.00"]);
   const first = overBudget(costs, 6, { perTask: 5, overage: "$0.50" }, {});
   expect(overBudget(costs, 6, { perTask: 5, overage: "$0.75" }, first.alerted).reasons).toEqual(["over-budget T1: $6.00 of its $5.00 limit plus $0.75 overage"]);
+});
+
+test("overBudget stops the plan at its limit plus the overage, and with none at its limit", () => {
+  const costs = [{ id: "T1", worker: 2, review: 0, total: 2, unpriced: [] }];
+  expect(overBudget(costs, 110, { plan: 100, overage: "25%" }, {}).stop).toEqual([]);
+  const over = overBudget(costs, 126, { plan: 100, overage: "25%" }, {});
+  expect(over.stop).toEqual(["T1"]);
+  expect(over.reasons).toEqual(["over-budget plan: $126.00 of its $100.00 limit plus $25.00 overage"]);
+  expect(overBudget(costs, 126, { plan: 100, overage: "25%" }, over.alerted).reasons).toEqual([]);
+  expect(overBudget(costs, 126, { plan: 100, overage: "20%" }, over.alerted).reasons).toEqual(["over-budget plan: $126.00 of its $100.00 limit plus $20.00 overage"]);
+  expect(overBudget(costs, 101, { plan: 100 }, {}).reasons).toEqual(["over-budget plan: $101.00 of $100.00"]);
 });
 
 // Every reply is a million input tokens on Opus, so each costs $4.00.
@@ -84,6 +95,16 @@ test("budgetLeft gives a task room up to its limit plus the overage, so a review
   expect(budgetLeft(repo, tasks, "T2")).toEqual({ usd: 2 });
   saveConfig(repo, { budget: { perTask: 2, plan: 40, overage: "$1" } });
   expect(budgetLeft(repo, tasks, "T2").reason).toBe("T2 has spent $4.00 of its $2.00 limit plus $1.00 overage. Ask the user whether to raise it with foreman budget T2 <usd>");
+});
+
+test("budgetLeft gives the plan room up to its limit plus the overage", () => {
+  const repo = laterPlan();
+  const tasks = loadTasks(repo);
+  const spent = planSpend(repo, tasks);
+  saveConfig(repo, { budget: { plan: spent - 1, overage: "$3" } });
+  expect(budgetLeft(repo, tasks).usd).toBeCloseTo(2, 6);
+  saveConfig(repo, { budget: { plan: spent - 4, overage: "$3" } });
+  expect(budgetLeft(repo, tasks).reason).toBe(`the plan has spent ${usd(spent)} of its ${usd(spent - 4)} limit plus $3.00 overage. Ask the user whether to raise it with foreman budget --plan <usd>, or start the plan's count again with foreman budget reset`);
 });
 
 test("with no plan stored, every task and all of the orchestrator's spend count", () => {
