@@ -135,7 +135,7 @@ brew upgrade foreman
 
 For web screenshots, install Playwright's Chromium with `bunx playwright install chromium`. For macOS screenshots, install Xcode and grant your terminal Screen Recording permission in System Settings > Privacy & Security > Screen & System Audio Recording.
 
-Run `foreman doctor` to check dependencies, terminal support and screenshot setup.
+Run `foreman doctor` to check dependencies, terminal support, screenshot setup and your `.foreman/config.json`.
 
 ### Uninstall
 
@@ -375,6 +375,8 @@ Every setting is optional. Settings are grouped by what they're for. The values 
 | `screenshots.inPRs` | `"local"` lists screenshot paths in the PR. `"branch"` pushes them to a `foreman-screenshots` branch so they show on GitHub |
 
 Foreman reads settings only from these places. If your file still has a setting from an older Foreman, such as `maxWorkers` or `"adr": false`, `foreman doctor`, `foreman up` and `foreman status` print one line naming it and where it moved. Foreman never rewrites the file for you.
+
+`foreman doctor` also checks the whole file and prints one line for each problem, such as broken JSON, a misspelled setting or a value out of range: `checkIns.merging is 5, but it must be 0, 1, 2 or 3`.
 
 For a macOS app, `screenshots` builds the app instead of starting a server:
 

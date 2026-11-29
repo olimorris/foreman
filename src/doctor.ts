@@ -1,9 +1,11 @@
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./exec.ts";
 import type { Agent } from "./agent.ts";
 import { agent, availableAgents } from "./agents/index.ts";
 import { loadConfig, movedKeyLines, type Config } from "./config.ts";
-import { findRepo, pluginRoot } from "./paths.ts";
+import { configProblems } from "./configcheck.ts";
+import { findRepo, pluginRoot, type Repo } from "./paths.ts";
 import { availableTerminals, terminal } from "./terminals/index.ts";
 import type { Check, Terminal } from "./terminal.ts";
 
@@ -36,8 +38,9 @@ export function doctor(): Check[] {
     const ok = run(["gh", "auth", "status"]).code === 0;
     checks.push({ name: "gh auth", ok, detail: ok ? "logged in" : "run: gh auth login" });
   }
-  const config = repoConfig();
-  checks.push(...movedKeyLines(config).map((detail) => ({ name: "config", ok: false, detail })));
+  const repo = currentRepo();
+  const config = repoConfig(repo);
+  checks.push(...configChecks(repo));
   checks.push(...(coder?.checks?.(config) ?? []));
   const capture = run(["swift", join(pluginRoot, "scripts", "windows.swift"), "check"]).stdout.trim();
   checks.push({
@@ -53,9 +56,27 @@ export function doctor(): Check[] {
   return checks;
 }
 
-function repoConfig(): Config {
+function currentRepo(): Repo | undefined {
   try {
-    return loadConfig(findRepo());
+    return findRepo();
+  } catch {
+    return undefined;
+  }
+}
+
+// A missing file is fine, so it gets no line at all.
+export function configChecks(repo: Repo | undefined): Check[] {
+  const path = repo && join(repo.foreman, "config.json");
+  if (!path || !existsSync(path)) return [];
+  const text = readFileSync(path, "utf8");
+  const lines = [...movedKeyLines(repoConfig(repo)), ...configProblems(text)];
+  if (!lines.length) return [{ name: "config", ok: true, detail: ".foreman/config.json has only settings Foreman reads, each with an allowed value" }];
+  return lines.map((detail) => ({ name: "config", ok: false, detail }));
+}
+
+function repoConfig(repo: Repo | undefined): Config {
+  try {
+    return repo ? loadConfig(repo) : {};
   } catch {
     return {};
   }

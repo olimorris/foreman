@@ -1,8 +1,8 @@
 import { join } from "node:path";
-import type { AdrConvention } from "./adr.ts";
+import type { AdrConvention, StatusStyle } from "./adr.ts";
 import type { Price } from "./agent.ts";
 import type { Repo } from "./paths.ts";
-import type { ShotsConfig } from "./shots.ts";
+import type { MacShots, ShotsConfig, WebShots } from "./shots.ts";
 import type { Budget } from "./cost.ts";
 import { jsonStore } from "./store.ts";
 
@@ -26,6 +26,79 @@ export type Config = {
   decisions?: Decisions;
   screenshots?: ShotsConfig & { inPRs?: "branch" | "local" };
   telegram?: { when?: string };
+};
+
+/** What foreman doctor accepts for one setting in .foreman/config.json. */
+export type Setting =
+  | "text"
+  | "texts"
+  | "yesNo"
+  | "aboveZero"
+  | "countAboveZero"
+  | "zeroOrMore"
+  | "countZeroOrMore"
+  | "level"
+  | "overage"
+  | { oneOf: readonly string[] }
+  | { group: Record<string, Setting> }
+  | { each: Setting }
+  | { tag: string; variants: Record<string, Record<string, Setting>> };
+
+// Every key of T must appear, so a setting added to a type without a check here fails typecheck.
+type Shape<T> = { [K in keyof Required<T>]-?: Setting };
+const group = <T>(shape: Shape<T>): Setting => ({ group: shape });
+const variant = <T>(shape: Shape<T>): Record<string, Setting> => shape;
+
+type InPRs = { inPRs?: "branch" | "local" };
+const inPRs: Setting = { oneOf: ["branch", "local"] };
+type Status<K extends StatusStyle["kind"]> = Extract<StatusStyle, { kind: K }>;
+
+export const SETTINGS: Shape<Config> = {
+  agent: "text",
+  context: "text",
+  statusPane: "yesNo",
+  models: group<Models>({ orchestrator: "text", worker: "text", reviewer: "text" }),
+  workers: group<Workers>({ max: "countAboveZero", stallMinutes: "aboveZero", stack: "yesNo" }),
+  rules: group<Rules>({ never: "texts", always: "texts", protect: "texts", breaking: group<Breaking>({ means: "text", surface: "texts" }) }),
+  checkIns: group<NonNullable<Config["checkIns"]>>({ merging: "level", decisions: "level", allowNoChecks: "yesNo" }),
+  budget: group<NonNullable<Config["budget"]>>({
+    perTask: "aboveZero",
+    plan: "aboveZero",
+    tasks: { each: "aboveZero" },
+    overage: "overage",
+    prices: { each: group<Price>({ input: "zeroOrMore", output: "zeroOrMore", cacheRead: "zeroOrMore" }) },
+  }),
+  tests: group<Tests>({ command: "text", minutes: "aboveZero" }),
+  decisions: group<Decisions>({
+    record: { oneOf: ["adr", "ledger"] },
+    adr: group<AdrConvention>({
+      dir: "text",
+      pad: "countZeroOrMore",
+      separator: "text",
+      title: "text",
+      status: {
+        tag: "kind",
+        variants: {
+          none: variant<Status<"none">>({ kind: "text" }),
+          line: variant<Status<"line">>({ kind: "text", label: "text", accepted: "text" }),
+          section: variant<Status<"section">>({ kind: "text", heading: "text", accepted: "text" }),
+          frontmatter: variant<Status<"frontmatter">>({ kind: "text", key: "text", accepted: "text" }),
+        },
+      },
+      supersededDir: "text",
+      supersededLine: "text",
+      readme: "text",
+      template: "text",
+    }),
+  }),
+  screenshots: {
+    tag: "adapter",
+    variants: {
+      web: variant<WebShots & InPRs>({ adapter: "text", install: "text", start: "text", url: "text", viewport: "text", readySeconds: "aboveZero", inPRs }),
+      macos: variant<MacShots & InPRs>({ adapter: "text", prepare: "text", build: "text", app: "text", settleSeconds: "aboveZero", env: { each: "text" }, inPRs }),
+    },
+  },
+  telegram: group<NonNullable<Config["telegram"]>>({ when: "text" }),
 };
 
 /** How the user defines a breaking change in this repo, in their words, and the parts of it other people rely on. */
@@ -115,6 +188,8 @@ function newPlace(key: string, value: unknown): string | undefined {
   }
   return MOVED[key];
 }
+
+export const isMovedKey = (key: string): boolean => key in MOVED || key === "adr" || key === "automerge";
 
 /** One line for each top-level key Foreman no longer reads, naming where it moved. Foreman never rewrites the file itself. */
 export function movedKeyLines(config: Config): string[] {
