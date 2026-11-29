@@ -36,7 +36,7 @@ Uninstall: `brew uninstall foreman` removes the command and the plugin, but not 
 3. The orchestrator asks about anything unclear, then writes one plan: the tasks, what runs first, which model each task runs on and what it would cut. If each backlog item became one task, nothing is cut and no decision is open, it starts straight away and shows the plan. Otherwise it waits for the user to approve it.
 4. Workers start, up to `maxWorkers` at once. A task waits for the tasks it depends on, and for any running task that owns the same files.
 5. When a worker finishes, the reviewer checks it and sends feedback until it's right. Then Foreman pushes the branch and opens the PR.
-6. A task that depends on one other task starts on top of that task's branch once its PR is approved and open, unless `stackTasks` is `false`. Its PR says which PR to merge first.
+6. A task that depends on one other task starts on top of that task's branch once its PR is approved and open, even when they share files, unless `stackTasks` is `false`. That task may itself be built on another one, so PRs can form a chain. Each PR says which PR to merge first, and when one merges, Foreman moves the PR above it to the next branch down.
 7. When a PR merges, Foreman removes that task's worktree and tab, asks the other workers to rebase and starts the tasks that were waiting on it.
 8. At the end, Foreman writes `.foreman/summary.md`: the PRs in review order, how to test each, the assumptions to check and the calls Foreman made on its own.
 
@@ -48,7 +48,7 @@ The user talks to the orchestrator in its tab for anything about the plan or a t
 
 - A worker slot is free. At most `maxWorkers` workers run at once.
 - No running task owns files that overlap its own. Each task owns the smallest set of paths it changes, so two tasks that touch the same files run one after the other.
-- The tasks it depends on have merged. A task with exactly one unmerged dependency is the exception: it starts on top of that dependency's branch once its PR is approved and open, unless `stackTasks` is `false`. With two or more unmerged dependencies, it waits for them to merge.
+- The tasks it depends on have merged. A task with exactly one unmerged dependency is the exception: it starts on top of that dependency's branch once its PR is approved and open, unless `stackTasks` is `false`. That dependency can itself be built on another task, and the files they share don't make it wait. With two or more unmerged dependencies, it waits for them to merge.
 
 Contract tasks go first. They're small tasks that set up a type, API or schema that other tasks share.
 

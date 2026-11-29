@@ -89,7 +89,7 @@ Every PR in that list has already passed the reviewer. The reviewer can send a c
 
 You talk to one Claude Code session, the orchestrator. It turns your backlog into tasks (`Tn`) and starts a worker (`Wn`) for each one in its own tab.
 
-Each worker gets its own git worktree. A worktree is a second checkout of your repo, with its own branch and its own copy of the files. Workers can edit, build and run tests at the same time without touching each other's files or the checkout you're working in. Each task also owns a set of paths, and a task that shares paths with a running one waits its turn.
+Each worker gets its own git worktree. A worktree is a second checkout of your repo, with its own branch and its own copy of the files. Workers can edit, build and run tests at the same time without touching each other's files or the checkout you're working in. Each task also owns a set of paths, and a task that shares paths with a running one waits its turn, unless it starts on top of that task's branch.
 
 When a worker finishes, a separate reviewer reads the change and either approves it or sends it back. Foreman pushes approved branches and opens their PRs. It also opens a PR that adds accepted decisions to your ADR folder. You merge the PRs unless your [merging level](#check-ins) lets Foreman merge some.
 
@@ -220,7 +220,7 @@ Once the plan starts, your [decisions level](#decisions) says which calls the or
 
 Each task in the plan gets an ID like T1. IDs keep counting across plans in the same repo, so your second plan might start at T6. The worker on a task shows as W1, W2 and so on. When a task finishes, its worker number goes to the next task, so with three workers you only ever see W1 to W3. Decisions are numbered D-1, D-2 and so on, and questions Q-1, Q-2.
 
-Tasks with one unmerged dependency can start on top of its approved, open PR. Set `stackTasks` to `false` if you want them to wait for the merge.
+Tasks with one unmerged dependency can start on top of its approved, open PR, even when they share files. A task started this way can have its own dependents start on top of it in turn, so a chain of PRs grows one on top of the next. Each PR says which PR to merge first, and when one merges, Foreman asks the worker above it to rebase and moves its PR to the next branch down. Set `stackTasks` to `false` if you want them to wait for the merge.
 
 ### Watching a run
 

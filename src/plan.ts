@@ -117,6 +117,12 @@ export function stackable(repo: Repo): CanStackOn | undefined {
   return (dep) => dep.status === "pr-open" && !dep.prClosed && !dep.mergedInto && latest(repo, dep)?.verdict?.verdict === "approve";
 }
 
+function chainBelow(byId: Map<string, Task>, id: string): Set<string> {
+  const ids = new Set<string>();
+  for (let t = byId.get(id); t && !ids.has(t.id); t = t.stackedOn ? byId.get(t.stackedOn) : undefined) ids.add(t.id);
+  return ids;
+}
+
 export function readyTasks(plan: Plan, tasks: Task[], max: number, canStackOn?: CanStackOn): { start: Starting[]; waiting: Waiting[] } {
   const byId = new Map(tasks.map((t) => [t.id, t]));
   const busy = tasks.filter(holdsSlot);
@@ -125,11 +131,12 @@ export function readyTasks(plan: Plan, tasks: Task[], max: number, canStackOn?: 
   for (const t of [...plan.tasks].sort(byPriority(plan))) {
     if (byId.has(t.id)) continue;
     const blockers = t.deps.filter((d) => !byId.get(d) || !isMerged(byId.get(d)!));
-    // Only one level deep, because every rebase down a chain of unmerged branches can conflict.
     const parent = blockers.length === 1 && canStackOn ? byId.get(blockers[0]!) : undefined;
-    const stackedOn = parent && !parent.stackedOn && canStackOn!(parent) ? parent.id : undefined;
-    const clash = [...busy.map((b) => ({ id: b.id, owns: b.owns })), ...start].find((b) => overlaps(b.owns, t.owns));
-    if (blockers.length && !stackedOn) waiting.push({ id: t.id, reason: parent && !parent.stackedOn ? `waits for ${parent.id}'s PR` : `waits for ${blockers.join(", ")} to merge` });
+    const stackedOn = parent && canStackOn!(parent) ? parent.id : undefined;
+    // A task built on top of a branch already carries that branch's changes, so sharing its files is no reason to wait.
+    const below = stackedOn ? chainBelow(byId, stackedOn) : new Set<string>();
+    const clash = [...busy.map((b) => ({ id: b.id, owns: b.owns })), ...start].find((b) => !below.has(b.id) && overlaps(b.owns, t.owns));
+    if (blockers.length && !stackedOn) waiting.push({ id: t.id, reason: parent ? `waits for ${parent.id}'s PR` : `waits for ${blockers.join(", ")} to merge` });
     else if (clash) waiting.push({ id: t.id, reason: `shares paths with ${clash.id}` });
     else if (busy.length + start.length >= max) waiting.push({ id: t.id, reason: `all ${max} worker slots are busy` });
     else start.push(stackedOn ? { ...t, stackedOn } : t);
