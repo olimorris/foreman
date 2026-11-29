@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,6 +17,9 @@ import { fakeTerminal, tempRepo, writeRound, updateTask } from "./helpers.ts";
 
 process.env.CLAUDE_CONFIG_DIR = mkdtempSync(join(tmpdir(), "foreman-claude-"));
 writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, ".claude.json"), "{}");
+
+// Each test makes worktrees and real rebases, which take longer than bun's 5s default while other suites load the machine.
+setDefaultTimeout(30_000);
 
 const approve: Verdict = { verdict: "approve", summary: "Matches the intent.", issues: [], risk: "low", risk_note: "", decisions_touched: [] };
 
@@ -70,10 +73,24 @@ describe("readyTasks with stacking", () => {
     expect(readyTasks(PLAN, [task("T1", { status: "pr-open" })], 3).waiting[0]).toEqual({ id: "T2", reason: "waits for T1 to merge" });
   });
 
-  test("never stacks on a task that is itself stacked", () => {
-    const tasks = [task("T1", { status: "merged", mergedAt: "now" }), task("T2", { status: "pr-open", stackedOn: "T1" })];
-    const plan = parsePlan("# P\n\n## T4: feat: x\n- Owns: x\n- Depends on: T2\n\n### Intent\ni\n\n### Spec\ns\n");
-    expect(readyTasks(plan, tasks, 3, approved).waiting).toEqual([{ id: "T4", reason: "waits for T2 to merge" }]);
+  const one = (id: string, owns: string, dep: string) => `## ${id}: feat: ${id}\n- Owns: ${owns}\n- Depends on: ${dep}\n\n### Intent\ni\n\n### Spec\ns\n`;
+
+  test("stacks on a task that is itself stacked", () => {
+    const tasks = [task("T1", { status: "pr-open" }), task("T2", { status: "pr-open", stackedOn: "T1" })];
+    const plan = parsePlan(`# P\n\n${one("T4", "x", "T2")}`);
+    expect(readyTasks(plan, tasks, 3, approved).start.map((t) => [t.id, t.stackedOn])).toEqual([["T4", "T2"]]);
+  });
+
+  test("starts on its dependency's branch even when they share paths, all the way down the chain", () => {
+    const tasks = [task("T1", { status: "pr-open", owns: ["src/a.ts"] }), task("T2", { status: "pr-open", stackedOn: "T1", owns: ["src/b.ts"] })];
+    const plan = parsePlan(`# P\n\n${one("T4", "src/a.ts, src/b.ts", "T2")}`);
+    expect(readyTasks(plan, tasks, 3, approved).start.map((t) => [t.id, t.stackedOn])).toEqual([["T4", "T2"]]);
+  });
+
+  test("still waits for any other unfinished task that shares its paths", () => {
+    const tasks = [task("T1", { status: "pr-open" }), task("T5", { owns: ["src/a.ts"] })];
+    const plan = parsePlan(`# P\n\n${one("T4", "src/a.ts", "T1")}`);
+    expect(readyTasks(plan, tasks, 3, approved).waiting).toEqual([{ id: "T4", reason: "shares paths with T5" }]);
   });
 });
 
@@ -224,6 +241,80 @@ describe("a stacked task", () => {
     expect(sync(repo, "main", term, probes()).asked).toEqual(["T2"]);
     expect(lastMessage()).toContain("git rebase main");
     expect(findTask(repo, "T2").stackedOn).toBeUndefined();
+  });
+});
+
+describe("a chain of stacked tasks", () => {
+  function chain() {
+    const s = setup();
+    const { repo, term, git, commit, approveTask } = s;
+    approveTask("T2", 8);
+    const brief = join(repo.root, "..", `brief-T3-${Date.now()}.md`);
+    writeFileSync(brief, "## Intent\n\nGreet in T3.\n\n## Spec\n\nWrite T3.txt.\n");
+    spawn(repo, { id: "T3", brief, owns: ["T3.txt"], base: "main", session: "s", stackedOn: "T2" }, term);
+    commit("T3");
+    updateTask(repo, "T3", { pr: 9, status: "pr-open" });
+    const squash = (id: string, pr: number) => {
+      git(repo.root, "merge", "-q", "--squash", `foreman/${id}`);
+      git(repo.root, "commit", "-qm", `${id} (#${pr})`);
+    };
+    const rebase = (id: string, ...args: string[]) => git(findTask(repo, id).worktree, "rebase", "-q", ...args);
+    const tip = (id: string) => git(repo.root, "rev-parse", `foreman/${id}`);
+    return { ...s, squash, rebase, tip };
+  }
+
+  test("a third task starts on a stacked task's branch, and its PR names the PR to merge first", () => {
+    const { repo, tip } = chain();
+    expect(findTask(repo, "T3")).toMatchObject({ base: "main", stackedOn: "T2", parentSha: tip("T2"), startSha: tip("T2") });
+    expect(diffBase(repo, findTask(repo, "T3"))).toBe("foreman/T2");
+    writeRound(repo, "T3", 1, { verdict: approve });
+    updateTask(repo, "T3", { reviews: 1, pr: undefined, status: "done" });
+    const md = readFileSync(deliver(repo, "T3", { dryRun: true, title: "feat: greet" }).packet, "utf8");
+    expect(md).toContain("This builds on #8 and should merge after it.");
+    expect(md).not.toContain("T1.txt");
+    expect(md).not.toContain("T2.txt");
+  });
+
+  test("rebases down the chain in order when the bottom merges, and moves each PR down one branch as its parent merges", () => {
+    const { repo, term, git, squash, rebase, tip, t1, lastMessage } = chain();
+    const bases: Record<number, string> = { 7: "main", 8: "foreman/T1", 9: "foreman/T2" };
+    const merged = new Set([7]);
+    const p = probes({ prState: (n) => (merged.has(n) ? "MERGED" : "OPEN"), prBase: (n) => bases[n], setPrBase: (n, base) => (p.edited.push(`#${n} -> ${base}`), (bases[n] = base), true) });
+
+    squash("T1", 7);
+    expect(sync(repo, "main", term, p)).toMatchObject({ merged: ["T1"], asked: ["T2"], retargeted: [] });
+    expect(lastMessage()).toContain(`git rebase --onto main ${t1}`);
+
+    const t2 = tip("T2");
+    rebase("T2", "--onto", "main", t1);
+    expect(sync(repo, "main", term, p)).toMatchObject({ asked: ["T3"], retargeted: ["T2"] });
+    expect(lastMessage()).toContain(`git rebase --onto foreman/T2 ${t2}`);
+    expect(findTask(repo, "T2").stackedOn).toBeUndefined();
+
+    rebase("T3", "--onto", "foreman/T2", t2);
+    expect(git(findTask(repo, "T3").worktree, "log", "--format=%s", "main..HEAD")).toBe("change T3\nchange T2");
+    expect(sync(repo, "main", term, p)).toMatchObject({ asked: [], retargeted: [] });
+    expect(findTask(repo, "T3")).toMatchObject({ stackedOn: "T2", parentSha: tip("T2") });
+
+    const t2b = tip("T2");
+    squash("T2", 8);
+    merged.add(8);
+    expect(sync(repo, "main", term, p)).toMatchObject({ merged: ["T2"], asked: ["T3"] });
+    expect(lastMessage()).toContain(`git rebase --onto main ${t2b}`);
+    rebase("T3", "--onto", "main", t2b);
+    expect(sync(repo, "main", term, p)).toMatchObject({ asked: [], retargeted: ["T3"] });
+    expect(p.edited).toEqual(["#8 -> main", "#9 -> main"]);
+    expect(findTask(repo, "T3").stackedOn).toBeUndefined();
+    expect(git(findTask(repo, "T3").worktree, "log", "--format=%s", "main..HEAD")).toBe("change T3");
+  });
+
+  test("PRs merged into the branch below count as merged once the bottom of the chain reaches the base", () => {
+    const { repo, term, squash } = chain();
+    const bases: Record<number, string> = { 7: "main", 8: "foreman/T1", 9: "foreman/T2" };
+    const early = probes({ prState: (n) => (n === 7 ? "OPEN" : "MERGED"), prBase: (n) => bases[n] });
+    expect(sync(repo, "main", term, early)).toMatchObject({ merged: [], mergedEarly: ["T2", "T3"] });
+    squash("T1", 7);
+    expect(sync(repo, "main", term, probes({ prState: () => "MERGED", prBase: (n) => bases[n] }))).toMatchObject({ merged: ["T1", "T2", "T3"], asked: [] });
   });
 });
 
