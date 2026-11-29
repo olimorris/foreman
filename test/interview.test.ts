@@ -61,24 +61,29 @@ describe("parseProposal", () => {
 
 describe("applyProposal", () => {
   test("writes the levels, the overage and ledger-only decisions, keeping every other setting", () => {
-    const repo = repoWith({ maxWorkers: 4, never: ["Merge a release PR"], budget: { perTask: 8, plan: 50 }, checkIns: { merging: 3 } });
+    const repo = repoWith({ workers: { max: 4 }, rules: { never: ["Merge a release PR"], always: ["Fix a broken test"] }, budget: { perTask: 8, plan: 50, prices: { m: { input: 1, output: 2, cacheRead: 0 } } }, checkIns: { merging: 3, allowNoChecks: true }, decisions: { record: "adr", adr: defaultConvention("docs/adr") } });
     applyProposal(repo, proposal({ never: ["Merge a release PR"] }));
-    expect(loadConfig(repo)).toEqual({ maxWorkers: 4, never: ["Merge a release PR"], budget: { perTask: 8, plan: 50, overage: "25%" }, checkIns: { merging: 2, decisions: 0 }, adr: false });
+    expect(loadConfig(repo)).toEqual({
+      workers: { max: 4 },
+      rules: { never: ["Merge a release PR"], always: ["Fix a broken test"] },
+      budget: { perTask: 8, plan: 50, prices: { m: { input: 1, output: 2, cacheRead: 0 } }, overage: "25%" },
+      checkIns: { merging: 2, decisions: 0, allowNoChecks: true },
+      decisions: { record: "ledger" },
+    });
   });
 
   test("writes the confirmed never list and breaking-change definition in place of the old ones", () => {
-    const repo = repoWith({ never: ["Merge a release PR", "Delete a branch"], breaking: { means: "old words" } });
+    const repo = repoWith({ rules: { never: ["Merge a release PR", "Delete a branch"], breaking: { means: "old words" } } });
     const breaking = { means: "Any API change that isn't backwards compatible", surface: ["CLI commands and flags"] };
     applyProposal(repo, proposal({ breaking, never: ["Merge a release PR", "Ship a change that breaks a user's setup without a backwards-compatible route"] }));
-    expect(loadConfig(repo).never).toEqual(["Merge a release PR", "Ship a change that breaks a user's setup without a backwards-compatible route"]);
-    expect(loadConfig(repo).breaking).toEqual(breaking);
+    expect(loadConfig(repo).rules?.never).toEqual(["Merge a release PR", "Ship a change that breaks a user's setup without a backwards-compatible route"]);
+    expect(loadConfig(repo).rules?.breaking).toEqual(breaking);
   });
 
   test("an empty never list and the default definition remove both settings", () => {
-    const repo = repoWith({ never: ["Merge a release PR"], breaking: { means: "old words" } });
+    const repo = repoWith({ rules: { never: ["Merge a release PR"], breaking: { means: "old words" } } });
     applyProposal(repo, proposal());
-    expect(loadConfig(repo).never).toBeUndefined();
-    expect(loadConfig(repo).breaking).toBeUndefined();
+    expect(loadConfig(repo).rules).toEqual({});
   });
 
   test("no overage removes the one already set", () => {
@@ -91,26 +96,26 @@ describe("applyProposal", () => {
     const repo = repoWith({});
     const found = { ...defaultConvention("docs/adr"), title: "# ADR-{N}: {title}" };
     applyProposal(repo, proposal({ recording: { kind: "existing", dir: "docs/adr" } }), () => found);
-    expect(loadConfig(repo).adr).toEqual(found);
+    expect(loadConfig(repo).decisions).toEqual({ record: "adr", adr: found });
   });
 
   test("keeping the folder already saved keeps its convention", () => {
     const saved = { ...defaultConvention("docs/adr"), pad: 3 };
-    const repo = repoWith({ adr: saved });
+    const repo = repoWith({ decisions: { record: "adr", adr: saved } });
     applyProposal(repo, proposal({ recording: { kind: "existing", dir: "docs/adr" } }), () => undefined);
-    expect(loadConfig(repo).adr).toEqual(saved);
+    expect(loadConfig(repo).decisions?.adr).toEqual(saved);
   });
 
   test("a new folder starts the default convention there", () => {
     const repo = repoWith({});
     applyProposal(repo, proposal({ recording: { kind: "new", dir: "docs/decisions" } }));
-    expect((loadConfig(repo).adr as { dir: string }).dir).toBe("docs/decisions");
+    expect(loadConfig(repo).decisions?.adr?.dir).toBe("docs/decisions");
   });
 });
 
 describe("settle", () => {
   test("declining leaves .foreman/config.json exactly as it was", () => {
-    const repo = repoWith({ checkIns: { merging: 3, decisions: 1 }, maxWorkers: 2 });
+    const repo = repoWith({ checkIns: { merging: 3, decisions: 1 }, workers: { max: 2 } });
     const before = readFileSync(configPath(repo), "utf8");
     let shown: string[] = [];
     const out = settle(repo, proposal(), (lines) => ((shown = lines), false));
@@ -129,7 +134,7 @@ describe("settle", () => {
   });
 
   test("shows the breaking-change definition and each never rule, marking what changed", () => {
-    const repo = repoWith({ never: ["Merge a release PR"] });
+    const repo = repoWith({ rules: { never: ["Merge a release PR"] } });
     let shown: string[] = [];
     settle(repo, proposal({ breaking: { means: "Any API change that isn't backwards compatible", surface: ["CLI commands and flags", "config keys"] }, never: ["Merge a release PR", "Ship a change that breaks a user's setup without a backwards-compatible route"] }), (lines) => ((shown = lines), false));
     expect(shown.slice(-5)).toEqual([
@@ -142,7 +147,7 @@ describe("settle", () => {
   });
 
   test("with no proposal, it asks nothing and changes nothing", () => {
-    const repo = repoWith({ maxWorkers: 2 });
+    const repo = repoWith({ workers: { max: 2 } });
     const before = readFileSync(configPath(repo), "utf8");
     expect(settle(repo, undefined, () => { throw new Error("asked"); })).toContain("without a proposal");
     expect(readFileSync(configPath(repo), "utf8")).toBe(before);
@@ -172,7 +177,7 @@ describe("propose_settings", () => {
   });
 
   test("saves a proposal without touching .foreman/config.json", async () => {
-    const repo = repoWith({ maxWorkers: 2 });
+    const repo = repoWith({ workers: { max: 2 } });
     const before = readFileSync(configPath(repo), "utf8");
     const tool = toolsFor(TOOLS, "interview")[0]!;
     const out = await tool.handler({ merging: 1, decisions: 2, overage: "$5", record: "ledger", breaking: "Any API change", surface: ["MCP tool names"], never: ["Merge a release PR"] }, { role: "interview", repo, term: () => { throw new Error("no tab"); } });
@@ -195,7 +200,7 @@ describe("the interview session", () => {
   });
 
   test("is told what the repo has now, the ADR folder it found and the user's adr skill", () => {
-    const repo = repoWith({ checkIns: { merging: 2 }, budget: { perTask: 5, overage: "$2" }, never: ["Merge a release PR"], breaking: { means: "Any API change", surface: ["CLI flags"] } });
+    const repo = repoWith({ checkIns: { merging: 2 }, budget: { perTask: 5, overage: "$2" }, rules: { never: ["Merge a release PR"], breaking: { means: "Any API change", surface: ["CLI flags"] } } });
     mkdirSync(join(repo.foreman, "skills", "adr"), { recursive: true });
     writeFileSync(join(repo.foreman, "skills", "adr", "SKILL.md"), "---\nname: adr\ndescription: How we write ADRs\n---\n\nUse MADR.\n");
     const msg = interviewMessage(repo, defaultConvention("docs/adr"), [{ name: "adr", description: "", body: "", path: join(repo.foreman, "skills", "adr", "SKILL.md") }]);
@@ -221,17 +226,17 @@ test("existingAdr reads the ADR folder on the base branch", () => {
   expect(existsSync(join(repo.foreman, "interview.json"))).toBe(false);
 });
 
-describe('"adr": false keeps decisions in the ledger only', () => {
+describe('decisions.record "ledger" keeps decisions in the ledger only', () => {
   test("the adr tool refuses detect, init and write", async () => {
-    const repo = repoWith({ adr: false });
+    const repo = repoWith({ decisions: { record: "ledger" } });
     const adr = toolsFor(TOOLS, "orchestrator").find((t) => t.name === "adr")!;
     const session = { role: "orchestrator" as const, repo, term: () => { throw new Error("no tab"); } };
     for (const action of ["detect", "init", "write"]) expect(() => adr.handler({ action }, session)).toThrow("only in Foreman's ledger");
-    expect(loadConfig(repo).adr).toBe(false);
+    expect(loadConfig(repo).decisions).toEqual({ record: "ledger" });
   });
 
   test("the decisions index has no section for the repo's ADR folder", async () => {
-    const repo = repoWith({ adr: false });
+    const repo = repoWith({ decisions: { record: "ledger" } });
     const { writeIndex } = await import("../src/decisions.ts");
     const text = readFileSync(writeIndex(repo), "utf8");
     expect(text).toContain("## Accepted");

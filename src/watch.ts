@@ -367,7 +367,7 @@ export async function watchFor(repo: Repo, base: string, term: Terminal, { signa
     outlook: (task, pr) => outlook(repo, task, pr),
     spend: (tasks) => ({ costs: tasks.map((t) => taskCost(repo, t)), plan: planSpend(repo, loadTasks(repo)), budget: budgetOf(repo) }),
   };
-  const stallMs = (loadConfig(repo).stallMinutes ?? STALL_MINUTES) * 60_000;
+  const stallMs = (loadConfig(repo).workers?.stallMinutes ?? STALL_MINUTES) * 60_000;
   const waiting = (id: string) => {
     const plan = loadPlan(repo);
     if (!plan?.approvedAt) return [];

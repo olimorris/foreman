@@ -6,7 +6,7 @@ import { rounds } from "./rounds.ts";
 import { history } from "./sessions.ts";
 import { loadTasks, type Task } from "./state.ts";
 
-// Dollars per million tokens, as users write them under "prices" in config.json for models the coding agent has no price for.
+// Dollars per million tokens, as users write them under budget.prices in config.json for models the coding agent has no price for.
 export type { Price };
 
 export type Spend = { usd: number; unpriced: string[] };
@@ -200,7 +200,7 @@ export function costText(repo: Repo): string {
   lines.push(`${"total".padEnd(8)} ${usd(total).padStart(8)}  at list prices`);
   lines.push(`${"plan".padEnd(8)} ${usd(plan.usd).padStart(8)}${budget.plan !== undefined ? `  of ${usd(budget.plan)}` : ""}  ${countedText(plan)}`);
   const unpriced = [...new Set([...costs.flatMap((c) => c.unpriced), ...orch.unpriced])];
-  if (unpriced.length) lines.push(`not counted: ${unpriced.join(", ")} has no price. Add it under "prices" in .foreman/config.json`);
+  if (unpriced.length) lines.push(`not counted: ${unpriced.join(", ")} has no price. Add it under budget.prices in .foreman/config.json`);
   return lines.join("\n");
 }
 

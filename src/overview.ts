@@ -20,10 +20,10 @@ export function shortModel(model: string): string {
   return short.length > MODEL_WIDTH ? short.slice(0, MODEL_WIDTH - 3) + "..." : short;
 }
 
-// A model other than workerModel goes beside the title, since it explains why the task cost more or less than the rest.
+// A model other than models.worker goes beside the title, since it explains why the task cost more or less than the rest.
 export function taskTitle(repo: Repo, task: Task, width = TITLE_WIDTH): string {
   const title = task.title ?? loadPlan(repo)?.tasks.find((t) => t.id === task.id)?.title;
-  const model = task.model && task.model !== loadConfig(repo).workerModel ? `(${shortModel(task.model)})` : "";
+  const model = task.model && task.model !== loadConfig(repo).models?.worker ? `(${shortModel(task.model)})` : "";
   if (!title) return model;
   return [clip(plainTitle(title), width - (model ? model.length + 1 : 0)), model].filter(Boolean).join(" ");
 }
@@ -99,7 +99,7 @@ export function budgetOverview(repo: Repo, style: Style = PLAIN, change = "Chang
     ...plan,
     ...sectionLines(sections, style, () => [spentAt]),
     "",
-    ...(unpriced.length ? [style.yellow(`Not counted: ${unpriced.join(", ")} has no price. Add it under "prices" in .foreman/config.json`), ""] : []),
+    ...(unpriced.length ? [style.yellow(`Not counted: ${unpriced.join(", ")} has no price. Add it under budget.prices in .foreman/config.json`), ""] : []),
     style.dim(change),
   ].join("\n");
 }

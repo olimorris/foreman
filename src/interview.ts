@@ -4,7 +4,7 @@ import { defaultConvention, detectAdr, type AdrConvention } from "./adr.ts";
 import type { InterviewLaunch } from "./agent.ts";
 import { agent, agentName } from "./agents/index.ts";
 import { baseRef } from "./base.ts";
-import { breakingOf, checkIns, DEFAULT_BREAKING, levelMeaning, loadConfig, neverRules, saveConfig, type Breaking, type Config, type Level } from "./config.ts";
+import { adrConvention, breakingOf, checkIns, DEFAULT_BREAKING, ledgerOnly, levelMeaning, loadConfig, neverRules, saveConfig, type Breaking, type Config, type Decisions, type Level } from "./config.ts";
 import { budgetOf, overageLine, parseOverage } from "./cost.ts";
 import { toolServer } from "./mcp.ts";
 import { defaultBase, pluginRoot, type Repo } from "./paths.ts";
@@ -93,8 +93,9 @@ export function recordingWords(recording: Recording): string {
 }
 
 function currentRecording(config: Config): string {
-  if (config.adr === false) return recordingWords({ kind: "ledger" });
-  if (config.adr) return `as ADRs in ${config.adr.dir}`;
+  const adr = adrConvention(config);
+  if (ledgerOnly(config)) return recordingWords({ kind: "ledger" });
+  if (adr) return `as ADRs in ${adr.dir}`;
   return "not chosen yet";
 }
 
@@ -143,21 +144,27 @@ function safeLevels(config: Config) {
 /** Writes the proposal into .foreman/config.json, keeping every other setting. */
 export function applyProposal(repo: Repo, proposal: Proposal, existing: () => AdrConvention | undefined = () => existingAdr(repo)): Config {
   const config = loadConfig(repo);
-  const { overage: _, ...budget } = config.budget ?? {};
-  const adr = adrFor(repo, proposal.recording, config, existing);
   return saveConfig(repo, {
-    checkIns: { ...config.checkIns, merging: proposal.merging, decisions: proposal.decisions },
-    budget: proposal.overage ? { ...budget, overage: proposal.overage } : budget,
-    adr,
-    breaking: proposal.breaking.means || proposal.breaking.surface?.length ? proposal.breaking : undefined,
-    never: proposal.never.length ? proposal.never : undefined,
+    checkIns: { merging: proposal.merging, decisions: proposal.decisions },
+    budget: { overage: proposal.overage || undefined },
+    decisions: decisionsFor(repo, proposal.recording, config, existing),
+    rules: {
+      breaking: proposal.breaking.means || proposal.breaking.surface?.length ? proposal.breaking : undefined,
+      never: proposal.never.length ? proposal.never : undefined,
+    },
   });
 }
 
-function adrFor(repo: Repo, recording: Recording, config: Config, existing: () => AdrConvention | undefined): AdrConvention | false {
-  if (recording.kind === "ledger") return false;
+// Ledger drops the convention, since decisions.adr only belongs beside "adr".
+function decisionsFor(repo: Repo, recording: Recording, config: Config, existing: () => AdrConvention | undefined): Decisions {
+  if (recording.kind === "ledger") return { record: "ledger", adr: undefined };
+  return { record: "adr", adr: adrFor(repo, recording, config, existing) };
+}
+
+function adrFor(repo: Repo, recording: Exclude<Recording, { kind: "ledger" }>, config: Config, existing: () => AdrConvention | undefined): AdrConvention {
   // An answer that keeps the folder already saved keeps its convention, which adr detect may have tuned.
-  if (config.adr && config.adr.dir === recording.dir) return config.adr;
+  const saved = config.decisions?.adr;
+  if (saved && saved.dir === recording.dir) return saved;
   if (recording.kind === "existing") {
     const found = existing();
     if (!found) throw new Error(`there's no ADR folder at ${recording.dir} on the base branch anymore, so nothing was written`);
@@ -226,7 +233,7 @@ export function interviewLaunch(repo: Repo, existing: AdrConvention | undefined,
 
 export function interviewCommand(launch: InterviewLaunch): string[] {
   const coder = agent();
-  if (!coder.interview) throw new Error(`${coder.name} can't run foreman interview yet. Set checkIns, budget.overage, adr, breaking and never in .foreman/config.json by hand`);
+  if (!coder.interview) throw new Error(`${coder.name} can't run foreman interview yet. Set checkIns, budget.overage, decisions, rules.breaking and rules.never in .foreman/config.json by hand`);
   return coder.interview(launch);
 }
 

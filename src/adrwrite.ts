@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DEFAULT_README, detectAdr, highestNumber, layoutReadme, renderAdr, supersede, withLayout, type AdrConvention, type AdrLayout } from "./adr.ts";
-import { loadConfig } from "./config.ts";
+import { adrConvention, ledgerOnly, loadConfig } from "./config.ts";
 import { writeIndex } from "./decisions.ts";
 import { must, run } from "./exec.ts";
 import { loadDecisions, updateDecision, type Decision } from "./ledger.ts";
@@ -65,15 +65,16 @@ export function parseOpenPrNumbers(prs: { files?: { path: string }[] }[], conv: 
   }));
 }
 
-export const LEDGER_ONLY = "the user keeps decisions only in Foreman's ledger (\"adr\": false in .foreman/config.json), so there are no ADR files and no decisions PR. Only the user changes that, with foreman interview";
+export const LEDGER_ONLY = "the user keeps decisions only in Foreman's ledger (decisions.record is \"ledger\" in .foreman/config.json), so there are no ADR files and no decisions PR. Only the user changes that, with foreman interview";
 
 export type WriteOptions = { dryRun: boolean; push: boolean; base: string; reserved?: number[] };
 
 export function writeAdrs(repo: Repo, opts: WriteOptions): AdrBatch {
   const decisions = loadDecisions(repo).filter((d) => d.status === "accepted" && !d.adr);
   if (!decisions.length) throw new Error("no accepted decisions are waiting to be recorded");
-  const configured = loadConfig(repo).adr;
-  if (configured === false) throw new Error(LEDGER_ONLY);
+  const config = loadConfig(repo);
+  if (ledgerOnly(config)) throw new Error(LEDGER_ONLY);
+  const configured = adrConvention(config);
   const layout = adrLayout(loadSkills(repo));
   const stamp = new Date().toISOString().slice(0, 16).replace(/\D/g, "");
   const branch = `foreman/decisions-${stamp}`;

@@ -113,7 +113,7 @@ export type CanStackOn = (dep: Task) => boolean;
 
 // Nothing merges while the user sleeps, so a task whose last unmerged dependency is approved starts on that dependency's branch.
 export function stackable(repo: Repo): CanStackOn | undefined {
-  if (loadConfig(repo).stackTasks === false) return undefined;
+  if (loadConfig(repo).workers?.stack === false) return undefined;
   return (dep) => dep.status === "pr-open" && !dep.prClosed && !dep.mergedInto && latest(repo, dep)?.verdict?.verdict === "approve";
 }
 
@@ -151,7 +151,7 @@ export function workerLimit(repo: Repo, flag?: string): WorkerLimit {
   const sources: [unknown, string][] = [
     [flag, "--max"],
     [loadPlan(repo)?.maxWorkers, "this plan, set with foreman workers"],
-    [loadConfig(repo).maxWorkers, "maxWorkers in .foreman/config.json"],
+    [loadConfig(repo).workers?.max, "workers.max in .foreman/config.json"],
   ];
   const [value, from] = sources.find(([v]) => v !== undefined) ?? [DEFAULT_WORKERS, "Foreman's default"];
   const n = Number(value);
@@ -234,6 +234,6 @@ export function describePlan(plan: Plan, workerModel?: string): string {
       return `${id}${notes.length ? ` (${notes.join(", ")})` : ""}`;
     }).join(", ")}`),
     ...sharedPaths(plan),
-    ...(plan.tasks.some((t) => !t.model) ? [`tasks with no Model line run on ${workerModel ? `${workerModel}, from workerModel in .foreman/config.json` : agent().defaultModel}`] : []),
+    ...(plan.tasks.some((t) => !t.model) ? [`tasks with no Model line run on ${workerModel ? `${workerModel}, from models.worker in .foreman/config.json` : agent().defaultModel}`] : []),
   ].join("\n");
 }

@@ -198,7 +198,7 @@ export function gatherTimeline(repo: Repo, now = Date.now(), only?: string): Tim
     h.events = readEvents(repo, h.id);
     h.replies = history(repo, task).replyTimes();
   }
-  const stallMs = (loadConfig(repo).stallMinutes ?? STALL_MINUTES) * MIN;
+  const stallMs = (loadConfig(repo).workers?.stallMinutes ?? STALL_MINUTES) * MIN;
   return { title: plan?.title ?? "Foreman tasks", now, stallMs, approvedAt: ms(plan?.approvedAt), log: readRunLog(repo), tasks: histories };
 }
 

@@ -127,11 +127,11 @@ export async function runReview(repo: Repo, id: string, deps: ReviewDeps = {}): 
 
 // Every review with a bad model would fail, each one counted as a round, so the check runs before a round starts.
 export function reviewerModel(repo: Repo): string | undefined {
-  const model = loadConfig(repo).reviewerModel;
+  const model = loadConfig(repo).models?.reviewer;
   try {
     if (model !== undefined) checkModel(model);
   } catch (err) {
-    throw new Error(`reviewerModel in .foreman/config.json: ${(err as Error).message}`);
+    throw new Error(`models.reviewer in .foreman/config.json: ${(err as Error).message}`);
   }
   return model;
 }

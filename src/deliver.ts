@@ -181,7 +181,7 @@ export function deliver(repo: Repo, id: string, opts: { dryRun?: boolean; title?
 
   let shots = local;
   let shotsNote: string | undefined = shots.length ? `Screenshots are on the machine that ran the review, in \`${dir}\`.` : undefined;
-  if (shots.length && github && loadConfig(repo).prScreenshots === "branch") {
+  if (shots.length && github && loadConfig(repo).screenshots?.inPRs === "branch") {
     shots = uploadShots(repo, shots, `${id}/round-${round}`, github);
     shotsNote = undefined;
   }

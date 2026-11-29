@@ -129,7 +129,7 @@ test("status says when the merging level leaves an open PR with the user because
   git("checkout", "-q", "main");
   writeFileSync(join(repo.foreman, "tasks.json"), JSON.stringify({ tasks: [task("T1", "pr-open", { pr: 41, reviews: 1 })] }));
   writeRound(repo, "T1", 1, { verdict: { verdict: "approve", summary: "", issues: [], risk: "low", risk_note: "", decisions_touched: [] } });
-  saveConfig(repo, { checkIns: { merging: 2 }, protect: ["migrations/**"] });
+  saveConfig(repo, { checkIns: { merging: 2 }, rules: { protect: ["migrations/**"] } });
   const lines = statusView(repo, PLAIN, true).split("\n");
   const at = lines.findIndex((l) => l.startsWith("  T1"));
   expect(lines[at - 1]).toBe("Ready to merge");
@@ -177,15 +177,15 @@ test("status and the pane show the check-in levels in words, and the overage in 
 test("status shows the breaking-change definition once it's set", () => {
   const repo = tempRepo();
   expect(statusView(repo, PLAIN, false)).not.toContain("Breaking change");
-  saveConfig(repo, { breaking: { means: "Any API change that isn't backwards compatible", surface: ["CLI commands and flags", "config keys"] } });
+  saveConfig(repo, { rules: { breaking: { means: "Any API change that isn't backwards compatible", surface: ["CLI commands and flags", "config keys"] } } });
   expect(statusView(repo, PLAIN, false).split("\n")).toContain("Breaking change: Any API change that isn't backwards compatible. Public surface: CLI commands and flags, config keys");
 });
 
-test("a config that still sets automerge.maxRisk gets a line saying to use the merging level", () => {
+test("a config that still has an old key gets a line naming where it moved", () => {
   const repo = tempRepo();
-  saveConfig(repo, { automerge: { maxRisk: "medium" } as never });
-  expect(statusView(repo, PLAIN, false)).toContain("automerge.maxRisk in .foreman/config.json does nothing now. Set checkIns.merging instead");
-  expect(gatherPane(repo).settings!.filter((s) => s.bad).map((s) => s.line.split(" ")[0])).toEqual(["automerge.maxRisk"]);
+  saveConfig(repo, { maxWorkers: 4 } as never);
+  expect(statusView(repo, PLAIN, false)).toContain('.foreman/config.json still has "maxWorkers", which Foreman no longer reads. Move it to workers.max');
+  expect(gatherPane(repo).settings!.filter((s) => s.bad).map((s) => s.line)).toHaveLength(1);
 });
 
 test("a bad check-in level or overage shows as a line naming the setting, and status still shows the run", () => {

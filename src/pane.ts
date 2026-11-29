@@ -170,7 +170,7 @@ export function gatherPane(repo: Repo, now = Date.now(), costs: Map<string, numb
     approved: !!plan?.approvedAt,
     armed: watcherArmed(repo),
     now,
-    stallMs: (loadConfig(repo).stallMinutes ?? STALL_MINUTES) * 60_000,
+    stallMs: (loadConfig(repo).workers?.stallMinutes ?? STALL_MINUTES) * 60_000,
     spent: costs.get("plan") ?? 0,
     limit: budget.plan,
     maxWorkers: maxWorkers(repo),

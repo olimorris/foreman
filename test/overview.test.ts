@@ -43,7 +43,7 @@ test("a long model id is shortened, so the title keeps its room", () => {
 
 test("a task on workerModel shows no model, since every task would say the same", () => {
   const repo = tempRepo();
-  saveConfig(repo, { workerModel: "sonnet" });
+  saveConfig(repo, { models: { worker: "sonnet" } });
   const task = (model: string) => ({ id: "T1", title: "docs: explain tags", model }) as Task;
   expect(taskTitle(repo, task("sonnet"))).toBe("explain tags");
   expect(taskTitle(repo, task("opus"))).toBe("explain tags (opus)");

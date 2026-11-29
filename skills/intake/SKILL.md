@@ -12,7 +12,7 @@ The user gives you a backlog (a list, a file or an issue query) and usually a de
 - Read every backlog item in full. Quote the user's own words for each one, because they become that task's Intent.
 - Look at the code the items touch, enough to name the files each task changes. Don't design the solutions yet.
 - Read the decisions index (`.foreman/decisions/index.md`, or call `adr` with the action `index`) and the repo's `AGENTS.md` when there is one.
-- If `.foreman/config.json` has no `test`, work out the command that runs the repo's tests from `package.json`, `Package.swift`, a `Makefile` or the CI config. It runs in a fresh checkout, so include any install step, like `bun install && bun test`. You save it in step 5.
+- If `.foreman/config.json` has no `tests.command`, work out the command that runs the repo's tests from `package.json`, `Package.swift`, a `Makefile` or the CI config. It runs in a fresh checkout, so include any install step, like `bun install && bun test`. You save it in step 5.
 
 ## 2. Ask only what changes the plan
 
@@ -44,7 +44,7 @@ No plan or brief field sets a check-in level, and each brief shows the level in 
 - Owned paths are the smallest set each task changes. Two tasks that own overlapping paths never run at the same time. If that serialises too much, split the files or make a contract task.
 - Order tasks by what the user needs first. Within the dependency order, `next` starts them in the order the plan lists them.
 - When a choice affects several tasks (naming, a library, a pattern), propose it with `propose` now and mention it in the plan, so the user settles it with the plan.
-- **Models.** A task with no `Model` line runs on the default: `workerModel` in `.foreman/config.json` when it's set, or Claude Code's own default. The `plan` tool prints the model each task will run on. Give a task `- Model: sonnet` when it's small and its spec leaves little to decide: a contract task, a docs-only change, or a mechanical edit such as a rename. Use `haiku` only for mechanical edits. Anything that needs judgment, and all UI work, stays on the default. If `plan` shows the default is itself a smaller model, such as sonnet or haiku, give those tasks `- Model: opus` instead. List each choice under `Calls:`, like "T3 and T5 run on sonnet: docs-only changes with a clear spec". Tasks on the default aren't listed.
+- **Models.** A task with no `Model` line runs on the default: `models.worker` in `.foreman/config.json` when it's set, or Claude Code's own default. The `plan` tool prints the model each task will run on. Give a task `- Model: sonnet` when it's small and its spec leaves little to decide: a contract task, a docs-only change, or a mechanical edit such as a rename. Use `haiku` only for mechanical edits. Anything that needs judgment, and all UI work, stays on the default. If `plan` shows the default is itself a smaller model, such as sonnet or haiku, give those tasks `- Model: opus` instead. List each choice under `Calls:`, like "T3 and T5 run on sonnet: docs-only changes with a clear spec". Tasks on the default aren't listed.
 
 ## 4. Write the plan
 

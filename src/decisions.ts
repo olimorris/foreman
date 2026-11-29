@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ADR_DIRS, listAdrs } from "./adr.ts";
-import { loadConfig } from "./config.ts";
+import { adrConvention, ledgerOnly, loadConfig } from "./config.ts";
 import { decisionsDir, findDecision, loadDecisions, recordPath, updateDecision, type Decision } from "./ledger.ts";
 import { defaultBase, type Repo } from "./paths.ts";
 import type { Terminal } from "./terminal.ts";
@@ -93,11 +93,11 @@ export function writeIndex(repo: Repo, base = defaultBase(repo)): string {
   ];
   const line = (d: Decision) => `- ${d.id}: ${d.title} - ${recordPath(repo, d.id)}`;
   let lines: string[];
-  if (config.adr === false) {
+  if (ledgerOnly(config)) {
     const accepted = loadDecisions(repo).filter((d) => d.status === "accepted");
     lines = [...head, "## Accepted", "", ...(accepted.length ? accepted.map(line) : ["- none yet"]), ""];
   } else {
-    const dir = config.adr?.dir;
+    const dir = adrConvention(config)?.dir;
     const snap = snapshot(repo, baseRef(repo, base), dir ? [dir] : ADR_DIRS);
     const adrDir = dir ?? ADR_DIRS.find((d) => existsSync(join(snap, d)));
     const adrs = adrDir ? listAdrs(snap, adrDir) : [];

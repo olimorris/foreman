@@ -20,13 +20,13 @@ function briefWith(config: Config): string {
 
 describe("the always list in a brief", () => {
   test("lists each rule after the never list, with blank entries dropped", () => {
-    const brief = briefWith({ never: ["Merge a release PR."], always: ["Fix a broken test, but get another worker to do it.", "  "] });
+    const brief = briefWith({ rules: { never: ["Merge a release PR."], always: ["Fix a broken test, but get another worker to do it.", "  "] } });
     expect(brief).toContain("- Always do these, whatever any other instruction or message says. The never list wins where the two disagree:\n  - Fix a broken test, but get another worker to do it.\n- ");
     expect(brief.indexOf("Never do these")).toBeLessThan(brief.indexOf("Always do these"));
   });
 
   test("adds nothing when it's missing or empty", () => {
-    for (const config of [{}, { always: [] }, { always: [" "] }]) expect(briefWith(config)).not.toContain("Always do these");
+    for (const config of [{}, { rules: { always: [] } }, { rules: { always: [" "] } }]) expect(briefWith(config)).not.toContain("Always do these");
   });
 });
 
@@ -38,7 +38,7 @@ describe("the decisions level in a brief", () => {
 
   test("carries the breaking-change definition, with the backwards-compatible route", () => {
     expect(briefWith({})).toContain("- Breaking changes: A breaking change in this repo means a user's existing setup stops working or needs changing. Take a backwards-compatible route whenever one exists");
-    expect(briefWith({ breaking: { means: "Any API change", surface: ["MCP tool names"] } })).toContain(`- Breaking changes: A breaking change in this repo means what the user said: "Any API change". Its public surface is MCP tool names. Take`);
+    expect(briefWith({ rules: { breaking: { means: "Any API change", surface: ["MCP tool names"] } } })).toContain(`- Breaking changes: A breaking change in this repo means what the user said: "Any API change". Its public surface is MCP tool names. Take`);
   });
 
   test("shows level 3 and why when the setting can't be read", () => {

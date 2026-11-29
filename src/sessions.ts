@@ -19,5 +19,5 @@ export function recordSession(file: string, id: string): void {
 
 /** A task's worker sessions, or the orchestrator's with no task, as the coding agent recorded them. */
 export function history(repo: Repo, task?: Pick<Task, "id" | "worktree">): History {
-  return agent().history(task?.worktree ?? repo.root, loadSessions(sessionsFile(repo, task?.id)), loadConfig(repo).prices);
+  return agent().history(task?.worktree ?? repo.root, loadSessions(sessionsFile(repo, task?.id)), loadConfig(repo).budget?.prices);
 }

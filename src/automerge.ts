@@ -11,7 +11,7 @@ export type PrView = { state: string; base?: string; head?: string; sha?: string
 export type Risk = Verdict["risk"];
 export type Merge = { id: string; number: number; sha: string };
 
-export const allowNoChecks = (repo: Repo): boolean => loadConfig(repo).automerge?.allowNoChecks === true;
+export const allowNoChecks = (repo: Repo): boolean => loadConfig(repo).checkIns?.allowNoChecks === true;
 
 const RISKS: Risk[] = ["low", "medium", "high"];
 

@@ -299,7 +299,7 @@ describe("the never list", () => {
   const rule = "Merge a release PR, such as release-please's \"chore(main): release ...\". The user cuts every release.";
   const orchestratorContext = (never?: string[]) => {
     const repo = tempRepo();
-    if (never) saveConfig(repo, { never });
+    if (never) saveConfig(repo, { rules: { never } });
     return sessionStartContext(repo.root, { role: "orchestrator", repo }, fakeTerminal());
   };
 
@@ -319,7 +319,7 @@ describe("the always list", () => {
   const rule = "Fix a broken test, but get another worker to do it.";
   const orchestratorContext = (always?: string[], never?: string[]) => {
     const repo = tempRepo();
-    saveConfig(repo, { ...(always ? { always } : {}), ...(never ? { never } : {}) });
+    saveConfig(repo, { rules: { ...(always ? { always } : {}), ...(never ? { never } : {}) } });
     return sessionStartContext(repo.root, { role: "orchestrator", repo }, fakeTerminal());
   };
 
@@ -360,7 +360,7 @@ describe("the decisions level", () => {
   });
 
   test("carries the repo's breaking-change definition and surface, with the backwards-compatible route", () => {
-    const context = orchestratorContext({ breaking: { means: "Any API change that isn't backwards compatible", surface: ["CLI commands and flags", "config keys"] } });
+    const context = orchestratorContext({ rules: { breaking: { means: "Any API change that isn't backwards compatible", surface: ["CLI commands and flags", "config keys"] } } });
     expect(context).toContain(`A breaking change in this repo means what the user said: "Any API change that isn't backwards compatible". Its public surface is CLI commands and flags, config keys.`);
     expect(context).toContain("Take that backwards-compatible route whenever one exists, and list it in the task's PR.");
   });
@@ -372,7 +372,7 @@ describe("the decisions level", () => {
   });
 
   test("comes after the never list", () => {
-    const context = orchestratorContext({ never: ["Merge a release PR."] });
+    const context = orchestratorContext({ rules: { never: ["Merge a release PR."] } });
     expect(context.indexOf("Never do these")).toBeLessThan(context.indexOf("Decisions level"));
   });
 });

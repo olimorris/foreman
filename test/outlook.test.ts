@@ -95,7 +95,7 @@ describe("the merge outlook", () => {
     expect(holdLine({ tooRisky: "medium", merging: 2 })).toBe("waits for you: risk medium is above merging 2, where Foreman merges low-risk PRs");
     expect(holdLine({ protected: ["migrations/1.sql", "bun.lock"] })).toBe("waits for you: touches protected paths migrations/1.sql, bun.lock");
     expect(holdLine({ protected: [] })).toBe("waits for you: it may touch a protected path, as its changed files couldn't be listed");
-    expect(holdLine({ noChecks: true })).toBe("waits for you: no checks ran on it, and automerge.allowNoChecks is off");
+    expect(holdLine({ noChecks: true })).toBe("waits for you: no checks ran on it, and checkIns.allowNoChecks is off");
   });
 });
 
@@ -114,11 +114,11 @@ test("outlook reads the merging level, the verdict, the config and the changed f
   expect(outlook(repo, delivered)).toEqual({ state: "ineligible" });
   saveConfig(repo, { checkIns: { merging: 2 } });
   expect(outlook(repo, delivered)).toEqual({ state: "checks" });
-  saveConfig(repo, { checkIns: { merging: 2 }, protect: ["migrations/**"] });
+  saveConfig(repo, { checkIns: { merging: 2 }, rules: { protect: ["migrations/**"] } });
   expect(outlook(repo, delivered)).toEqual({ state: "checks", hold: { protected: ["migrations/1.sql"] } });
   expect(outlook(repo, delivered, pr({ sha: "foreman/T1" }))).toEqual({ state: "user", hold: { protected: ["migrations/1.sql"] } });
-  saveConfig(repo, { protect: ["migrations/**"], automerge: { allowNoChecks: true } });
+  saveConfig(repo, { rules: { protect: ["migrations/**"] }, checkIns: { allowNoChecks: true } });
   expect(outlook(repo, delivered, pr({ sha: "foreman/T1", checks: [] }))).toEqual({ state: "user", hold: { protected: ["migrations/1.sql"] } });
-  saveConfig(repo, { protect: [] });
+  saveConfig(repo, { rules: { protect: [] } });
   expect(outlook(repo, delivered, pr({ sha: "foreman/T1", checks: [] }))).toEqual({ state: "merge" });
 });

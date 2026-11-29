@@ -143,10 +143,10 @@ export async function runBaseline(repo: Repo, req: BaselineRequest): Promise<str
   const runs = req.runs ?? BASELINE_RUNS;
   if (!Number.isInteger(runs) || runs < 1) throw new Error("runs must be a whole number of at least 1");
   ensureForeman(repo);
-  if (req.test?.trim()) saveConfig(repo, { test: req.test.trim() });
-  const config = loadConfig(repo);
-  if (!config.test) throw new Error("there's no test command in .foreman/config.json. Call baseline again with test set to the command that runs the repo's tests");
-  const r = await baseline(repo, { base: req.base, command: config.test, minutes: config.testMinutes ?? TEST_MINUTES, runs, term: req.term, signal: req.signal });
+  if (req.test?.trim()) saveConfig(repo, { tests: { command: req.test.trim() } });
+  const { command, minutes = TEST_MINUTES } = loadConfig(repo).tests ?? {};
+  if (!command) throw new Error("there's no test command at tests.command in .foreman/config.json. Call baseline again with test set to the command that runs the repo's tests");
+  const r = await baseline(repo, { base: req.base, command, minutes, runs, term: req.term, signal: req.signal });
   return r.line;
 }
 

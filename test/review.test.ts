@@ -45,7 +45,7 @@ test("parseVerdict prefers structured output and falls back to the reply's last 
   expect(parseVerdict("not json")).toBeUndefined();
 });
 
-test("the reviewer runs on reviewerModel when it's set, within the task's budget, reading only its task's folders", () => {
+test("the reviewer runs on models.reviewer when it's set, within the task's budget, reading only its task's folders", () => {
   const repo = tempRepo();
   const launch = reviewLaunch(repo, "T1", 2, "sonnet");
   expect(launch).toMatchObject({ model: "sonnet", budget: 2 });
@@ -53,14 +53,14 @@ test("the reviewer runs on reviewerModel when it's set, within the task's budget
   expect(reviewLaunch(repo, "T1").model).toBeUndefined();
 });
 
-test("a bad reviewerModel fails before the review opens or a round is counted", async () => {
+test("a bad models.reviewer fails before the review opens or a round is counted", async () => {
   const repo = tempRepo();
   withTasks(repo, (ts) => ts.push({ id: "T1", status: "done", branch: "foreman/T1", base: "main", worktree: repo.root, owns: ["src/"], socket: "/nonexistent.sock", createdAt: "" }));
-  saveConfig(repo, { reviewerModel: "sonet" });
+  saveConfig(repo, { models: { reviewer: "sonet" } });
   const term = fakeTerminal();
-  expect(() => startReview(repo, "T1", term)).toThrow('reviewerModel in .foreman/config.json: "sonet" isn\'t a model name');
+  expect(() => startReview(repo, "T1", term)).toThrow('models.reviewer in .foreman/config.json: "sonet" isn\'t a model name');
   expect(term.labels).toEqual([]);
-  expect(await runReview(repo, "T1")).toStartWith("failed before round 1: reviewerModel");
+  expect(await runReview(repo, "T1")).toStartWith("failed before round 1: models.reviewer");
   expect(findTask(repo, "T1").reviews).toBeUndefined();
   expect(readEvents(repo, "T1").at(-1)).toMatchObject({ type: "reviewed" });
 });
@@ -113,7 +113,7 @@ describe("the always list", () => {
     withTasks(repo, (ts) => ts.push({ id: "T1", status: "done", branch: "main", base: "main", worktree: repo.root, owns: ["src/"], socket: "/nonexistent.sock", createdAt: "" }));
     mkdirSync(join(repo.foreman, "tasks", "T1"), { recursive: true });
     writeFileSync(join(repo.foreman, "tasks", "T1", "brief.md"), "## Intent\n\nx\n");
-    saveConfig(repo, { budget: {}, ...(always ? { always } : {}) });
+    saveConfig(repo, { budget: {}, ...(always ? { rules: { always } } : {}) });
     expect(await runReview(repo, "T1", { reviewer: () => ({ code: 0, stdout: approve, stderr: "" }), say: () => {} })).toStartWith("approve");
     return readFileSync(roundFiles(roundDir(repo, "T1", 1)).prompt, "utf8");
   }
@@ -137,7 +137,7 @@ describe("the never list", () => {
     withTasks(repo, (ts) => ts.push({ id: "T1", status: "done", branch: "main", base: "main", worktree: repo.root, owns: ["src/"], socket: "/nonexistent.sock", createdAt: "" }));
     mkdirSync(join(repo.foreman, "tasks", "T1"), { recursive: true });
     writeFileSync(join(repo.foreman, "tasks", "T1", "brief.md"), "## Intent\n\nx\n");
-    saveConfig(repo, { budget: {}, ...(never ? { never } : {}), ...(merging !== undefined ? { checkIns: { merging } } : {}) });
+    saveConfig(repo, { budget: {}, ...(never ? { rules: { never } } : {}), ...(merging !== undefined ? { checkIns: { merging } } : {}) });
     expect(await runReview(repo, "T1", { reviewer: () => ({ code: 0, stdout: approve, stderr: "" }), say: () => {} })).toStartWith("approve");
     return readFileSync(roundFiles(roundDir(repo, "T1", 1)).prompt, "utf8");
   }
@@ -168,7 +168,7 @@ describe("breaking changes", () => {
     withTasks(repo, (ts) => ts.push({ id: "T1", status: "done", branch: "main", base: "main", worktree: repo.root, owns: ["src/"], socket: "/nonexistent.sock", createdAt: "" }));
     mkdirSync(join(repo.foreman, "tasks", "T1"), { recursive: true });
     writeFileSync(join(repo.foreman, "tasks", "T1", "brief.md"), "## Intent\n\nx\n");
-    saveConfig(repo, { budget: {}, ...(breaking ? { breaking } : {}) });
+    saveConfig(repo, { budget: {}, ...(breaking ? { rules: { breaking } } : {}) });
     await runReview(repo, "T1", { reviewer: () => ({ code: 0, stdout: approve, stderr: "" }), say: () => {} });
     return readFileSync(roundFiles(roundDir(repo, "T1", 1)).prompt, "utf8");
   }

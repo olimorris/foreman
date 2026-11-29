@@ -7,9 +7,9 @@ description: Adjudicate Foreman decision proposals, record accepted decisions as
 
 ## Set up once per repo
 
-When `.foreman/config.json` has `"adr": false`, the user chose to keep decisions only in Foreman's ledger. Skip these steps, never open a decisions PR, and leave accepted decisions in the ledger. The `adr` tool refuses everything but `index` while it's set. Only the user changes that, with `foreman interview`.
+When `decisions.record` is `"ledger"` in `.foreman/config.json`, the user chose to keep decisions only in Foreman's ledger. Skip these steps, never open a decisions PR, and leave accepted decisions in the ledger. The `adr` tool refuses everything but `index` while it's set. Only the user changes that, with `foreman interview`.
 
-1. Call `adr` with the action `detect`. It reads the base branch, not the user's checkout, and saves the convention to `.foreman/config.json`: folder, numbering, title line, status field, superseded handling, README and template. Show the user the result in two lines and ask them to confirm it.
+1. Call `adr` with the action `detect`. It reads the base branch, not the user's checkout, and saves the convention to `decisions.adr` in `.foreman/config.json`: folder, numbering, title line, status field, superseded handling, README and template. Show the user the result in two lines and ask them to confirm it.
 2. If it finds no ADR folder, ask the user whether to start one in `docs/decisions`. Only on a yes, call `adr` with the action `init`. The folder and its README arrive with the first decisions PR. When the user has an `adr` skill, in `.foreman/skills/adr/SKILL.md` or `~/.config/foreman/skills/adr/SKILL.md`, the new folder takes its title line and status style, and its README describes that format.
 3. If the convention's README or template has writing rules, read them now. Every record you accept must follow them.
 4. If the `user-skills:adr` skill is listed, load it now. It's the user's format for every record you accept. Where it disagrees with an existing ADR folder, the folder's convention wins.
@@ -50,6 +50,6 @@ When `pr-comments` wakes you, read the new comments. A comment that disagrees wi
 
 ## Record accepted decisions in the repo
 
-Skip this section when `"adr"` is `false` in `.foreman/config.json`.
+Skip this section when `decisions.record` is `"ledger"` in `.foreman/config.json`.
 
 Open the decisions PR without asking. When a few decisions have been accepted, and always once every task in the plan has a PR or has stopped, call `adr` with the action `write` and no `dry_run`. Then tell the user the PR link in one line. It makes one docs-only branch from the base branch, writes the records with the next free numbers, moves superseded ones the way the repo does, then pushes and opens a PR. The user's checkout isn't touched. The watcher reports when that PR gets comments or is merged. After the merge, call `adr` with the action `index`.

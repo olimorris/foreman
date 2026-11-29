@@ -80,7 +80,7 @@ test("deliver writes the same line at every merging level and with a protected p
   expect(usage()).toContain("AI made this PR.");
   saveConfig(repo, { checkIns: { merging: 0 } });
   expect(usage()).toContain("AI made this PR.");
-  saveConfig(repo, { protect: ["*.txt"] });
+  saveConfig(repo, { rules: { protect: ["*.txt"] } });
   expect(usage()).toContain("AI made this PR.");
   expect(usage()).not.toMatch(/merges it/);
 });
