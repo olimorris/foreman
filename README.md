@@ -19,7 +19,7 @@ A single Claude Code session won't chomp through that backlog. Five Claude Code 
 
 ## :sunrise: What you wake up to
 
-Run `foreman summary` in the morning:
+Run `foreman summary` in the morning, or, read the orchestrator's summary in the conversation:
 
 ```markdown
 # Run summary: backlog.md items 1 to 5
@@ -59,7 +59,7 @@ Every PR in that list has already passed the reviewer. The reviewer can send a c
 
 ## :sparkles: Features
 
-### Foreman runs agents in parallel, for you
+**Foreman runs agents in parallel, for you**
 
 - :hourglass_flowing_sand: Makes its own calls mid-run, as far as your decisions level allows, and lists them in each PR for you to check
 - :zzz: Restarts hung workers
@@ -68,7 +68,7 @@ Every PR in that list has already passed the reviewer. The reviewer can send a c
 - :bulb: Warns every worker about known problems, like a flaky test
 - :speech_balloon: Pings you on Telegram when you choose
 
-### Foreman ensures the work gets delivered
+**Foreman ensures the work gets delivered**
 
 - :clipboard: Reviews each task and rates its risk before opening a PR
 - :test_tube: Finds failing and flaky tests on the base branch
@@ -76,7 +76,7 @@ Every PR in that list has already passed the reviewer. The reviewer can send a c
 - :memo: Lists PRs in review order, with test steps and assumptions
 - :camera: Captures before and after screenshots of web and macOS apps
 
-### Foreman sticks to your rules
+**Foreman sticks to your rules**
 
 - :policeman: Checks each change against your [`never` and `always` lists](#rules)
 - :lock: Blocks edit tools outside each task's owned paths
@@ -85,7 +85,7 @@ Every PR in that list has already passed the reviewer. The reviewer can send a c
 - :hammer_and_wrench: Uses your skills to build, review and document work
 - :raised_hand: Leaves merging to you unless you lower its check-in level
 
-## How Foreman works
+## :mag: How Foreman works
 
 You talk to one Claude Code session, the orchestrator. It turns your backlog into tasks (`Tn`) and starts a worker (`Wn`) for each one in its own tab.
 
@@ -95,9 +95,11 @@ When a worker finishes, a separate reviewer reads the change and either approves
 
 Foreman saves its state as it goes, so it picks up where it left off after a restart.
 
-## What Foreman guarantees
+### Guarantees
 
-### Enforced in code
+To give you confidence to hand Foreman autonomy, the plugin guarantees the following:
+
+**Enforced in code**
 
 - Worker edit tools are limited to owned paths and temp folders
 - A running task only gets more paths when no other unfinished task owns them
@@ -108,7 +110,7 @@ Foreman saves its state as it goes, so it picks up where it left off after a res
 - While running, the watcher enforces budgets, restarts hung workers and handles usage limits
 - Cleanup refuses unmerged or uncommitted work unless told to discard it
 
-### Asked of the agents
+**Asked of the agents**
 
 - The orchestrator never writes code. Its Bash writes are not checked
 - Workers stay within their brief and owned paths. Bash checks cannot catch every file a program writes, or pushes and merges hidden in scripts
@@ -152,7 +154,7 @@ It closes any open worker tabs and also removes the `.foreman/` line Foreman add
 
 The command refuses to run while the repo's orchestrator is running or any task has unmerged commits or uncommitted files. It names the tasks with work to keep. Run `foreman remove --discard` to discard that work. Pushed branches and PRs stay on GitHub; close or delete them there.
 
-### Working with an agent
+### Troubleshooting
 
 Paste this to your coding agent, so it can answer questions about Foreman and help you set it up:
 
@@ -172,7 +174,7 @@ This starts the orchestrator in your current pane, with the status pane beside i
 
 `foreman up --new` starts a new conversation instead of carrying on the last one. `foreman up --no-status-pane` skips the status pane for that run.
 
-Run the interview once per repo to set its config. It aligns Foreman's autonomy with your risk appetite:
+Foreman also ships with an interview skill. Run it once per repo to set its config and align Foreman's autonomy with your risk appetite:
 
 ```sh
 foreman interview
@@ -283,7 +285,7 @@ Run `foreman interview` to choose them by answering a few questions, or set them
 
 Only you change these levels. No Foreman session can edit `.foreman/config.json`, and the orchestrator never sets a level, even a stricter one. A value other than 0, 1, 2 or 3 shows as an error naming the setting in `foreman status`.
 
-#### Merging
+**Merging**
 
 | Level | What Foreman merges |
 | --- | --- |
@@ -307,7 +309,7 @@ The reviewer is instructed to reject a PR covered by a `never` rule about mergin
 
 A PR built on another task's branch waits until that task merges. Foreman uses squash merges when the repo allows them.
 
-#### Decisions
+**Decisions**
 
 | Level | When the orchestrator asks you |
 | --- | --- |
@@ -318,7 +320,7 @@ A PR built on another task's branch waits until that task merges. Foreman uses s
 
 When the orchestrator asks you something, the task carries on with whatever the question doesn't block. Spending more money, losing work, merging or closing a PR, and anything that would break one of your never rules wait for you at every level, 0 included. The orchestrator's session-start context and each worker's brief state the level in words.
 
-#### Breaking changes
+**Breaking changes**
 
 Every project draws the line differently, so `foreman interview` asks what a breaking change means in yours and what its public surface is, such as CLI commands and flags, config keys, MCP tool names or an HTTP API. It saves your answer under `rules.breaking` in `.foreman/config.json`, and `foreman status` shows it:
 
