@@ -11,7 +11,7 @@ import { runReview } from "./review.ts";
 import { join } from "node:path";
 import { areaLock, hookWho, mergeOrPush, recordHookBlock, sessionStartContext, stopHook, type HookInput, type LockContext } from "./hooks.ts";
 import { ensureForeman, findRepo, pluginRoot, socketPath, type Repo } from "./paths.ts";
-import { terminal } from "./integrations/index.ts";
+import { terminal } from "./terminals/index.ts";
 import { requireSession, tryNameTab, type Terminal } from "./terminal.ts";
 import { budgetOverview } from "./overview.ts";
 import { findTask, loadTasks } from "./state.ts";

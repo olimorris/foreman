@@ -10,7 +10,7 @@ Tasks are named T1, T2 and so on, and the numbers keep counting across plans in 
 
 ## Requirements
 
-- macOS, inside a terminal app Foreman can drive. Rex (https://www.superlogical.com) is the default. Foreman detects the terminal it's in, so `FOREMAN_TERMINAL=<name>` is only needed to override that and pick another. `foreman doctor` lists the ones available, and each terminal's setup is in its folder under `src/integrations/`.
+- macOS, inside a terminal app Foreman can drive. Rex (https://www.superlogical.com) is the default. Foreman detects the terminal it's in, so `FOREMAN_TERMINAL=<name>` is only needed to override that and pick another. `foreman doctor` lists the ones available, and each terminal's setup is in its folder under `src/terminals/`.
 - Claude Code 2.1.331 or later: `brew install --cask claude-code`.
 - git, and gh signed in with `gh auth login`. Homebrew installs Bun, jq, fswatch and gh along with Foreman.
 - Web screenshots need Playwright's Chromium: `bunx playwright install chromium`.

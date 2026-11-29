@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } fr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run, type Result } from "../src/exec.ts";
-import { terminal } from "../src/integrations/index.ts";
+import { terminal } from "../src/terminals/index.ts";
 import {
   createArgs,
   findTabWorkspace,
@@ -13,7 +13,7 @@ import {
   parseCreate,
   quote,
   typedCommand,
-} from "../src/integrations/orca/index.ts";
+} from "../src/terminals/orca/index.ts";
 
 const ok = (result: unknown): Result => ({ code: 0, stdout: JSON.stringify({ id: "1", ok: true, result }), stderr: "" });
 const failed = (stderr: string): Result => ({ code: 1, stdout: "", stderr });

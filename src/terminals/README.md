@@ -9,7 +9,7 @@ Foreman runs its orchestrator and workers in terminal tabs. A terminal integrati
 3. Add a `README.md` in the folder with the terminal's requirements and setup, and what you learned about driving it. This is what `docs/findings.md` holds for the rest of Foreman.
 4. Give it an `inside(env)` that says whether a process with that environment runs in this terminal, usually from `TERM_PROGRAM`. Foreman asks every integration when `FOREMAN_TERMINAL` isn't set. Without `inside`, the integration is only used when `FOREMAN_TERMINAL=<name>` selects it. `foreman doctor` lists every folder it found.
 
-A folder that fails to load just doesn't say yes, so a broken integration doesn't affect the others. If two integrations both say yes, Foreman asks the user to set `FOREMAN_TERMINAL`.
+A folder that fails to load just doesn't say yes, so a broken terminal folder doesn't affect the others. If two terminals both say yes, Foreman asks the user to set `FOREMAN_TERMINAL`.
 
 The integration must:
 
