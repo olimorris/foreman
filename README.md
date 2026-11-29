@@ -61,7 +61,7 @@ Every PR in that list has already passed the reviewer. The reviewer can send a c
 
 ### Foreman runs agents in parallel, for you
 
-- :hourglass_flowing_sand: Makes its own calls mid-run, and lists them in each PR for you to check
+- :hourglass_flowing_sand: Makes its own calls mid-run, as far as your decisions level allows, and lists them in each PR for you to check
 - :zzz: Restarts hung workers
 - :money_with_wings: Stops workers that exceed task or plan budgets
 - :repeat: Waits out usage limits, then resumes work
@@ -208,7 +208,7 @@ To keep its context small, the orchestrator starts with only the built-in tools 
 
 A plan with one task per backlog item, no cuts and no open decisions starts straight away. Any other plan waits for your approval.
 
-Once the plan starts, the orchestrator doesn't stop to ask you things. When a worker proposes a decision or asks a question, the orchestrator makes the call and carries on. Each PR's Decisions section lists the calls Foreman made for that task, so approving the PR agrees with them. To change one, comment on the PR. Only four kinds of question wait for you mid-run: spending more money, losing work, merging, and anything that would break one of your never rules.
+Once the plan starts, your [decisions level](#decisions) says which calls the orchestrator asks you about. It makes every other call itself and carries on. Each PR's Decisions section lists the calls Foreman made for that task, so approving the PR agrees with them. To change one, comment on the PR. Four kinds of question wait for you at every level: spending more money, losing work, merging or closing a PR, and anything that would break one of your never rules. While a question waits, the task carries on with whatever it doesn't block.
 
 Each task in the plan gets an ID like T1. IDs keep counting across plans in the same repo, so your second plan might start at T6. The worker on a task shows as W1, W2 and so on. When a task finishes, its worker number goes to the next task, so with three workers you only ever see W1 to W3. Decisions are numbered D-1, D-2 and so on, and questions Q-1, Q-2.
 
@@ -309,7 +309,7 @@ A PR built on another task's branch waits until that task merges. Foreman uses s
 | 2 | Also about anything that changes what a person sees or uses, such as CLI output, config, UI or an API |
 | 3 | About every call |
 
-When the orchestrator asks you something, the task carries on with whatever the question doesn't block.
+When the orchestrator asks you something, the task carries on with whatever the question doesn't block. Spending more money, losing work, merging or closing a PR, and anything that would break one of your never rules wait for you at every level, 0 included. The orchestrator's session-start context and each worker's brief state the level in words.
 
 ## :gear: Configuration
 

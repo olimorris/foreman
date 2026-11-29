@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { homedir } from "node:os";
-import { saveConfig } from "../src/config.ts";
+import { saveConfig, type Config } from "../src/config.ts";
 import type { Call } from "../src/agent.ts";
 import { areaLock, bashWriteTargets, configEdit, handleEvent, hookWho, mergeOrPush, mergeOrPushIn, owned, recordEventBlock, sessionStartContext, stopDecision, STOP_BLOCK_BUDGET, type LockContext } from "../src/hooks.ts";
 import { openBlocks } from "../src/permissions.ts";
@@ -333,6 +333,39 @@ describe("the always list", () => {
 
   test("adds nothing when it's missing or empty", () => {
     for (const always of [undefined, [], [" "]]) expect(orchestratorContext(always)).not.toContain("Always do these");
+  });
+});
+
+describe("the decisions level", () => {
+  const orchestratorContext = (config: Config) => {
+    const repo = tempRepo();
+    saveConfig(repo, config);
+    return sessionStartContext(repo.root, { role: "orchestrator", repo }, fakeTerminal());
+  };
+
+  test("reaches the orchestrator in words, with the questions that wait at every level", () => {
+    const context = orchestratorContext({});
+    expect(context).toContain("\nDecisions level 1: the orchestrator asks only when a call would reverse an accepted decision or touch a protected path.\nAsk the user before a call that would reverse an accepted decision or touch a protected path.");
+    expect(context).toContain("At every level, money, lost work, merging or closing a PR, and anything that would break a never rule wait for the user.");
+    expect(context).toContain("carry on with whatever the question doesn't block");
+    expect(context).toContain("Never set it, not even a stricter one for a plan or a task.");
+  });
+
+  test("says what waits at each level", () => {
+    expect(orchestratorContext({ checkIns: { decisions: 0 } })).toContain("Decide every call yourself, even one that reverses an accepted decision");
+    expect(orchestratorContext({ checkIns: { decisions: 2 } })).toContain("change what a person sees or uses, such as CLI output, config, UI or an API");
+    expect(orchestratorContext({ checkIns: { decisions: 3 } })).toContain("Ask the user before every call");
+  });
+
+  test("follows level 3 and names the setting when it can't be read", () => {
+    const context = orchestratorContext({ checkIns: { decisions: "2" } } as unknown as Config);
+    expect(context).toContain('Decisions level: checkIns.decisions in .foreman/config.json must be 0, 1, 2 or 3, not "2". Until the user fixes it, follow level 3');
+    expect(context).toContain("Ask the user before every call");
+  });
+
+  test("comes after the never list", () => {
+    const context = orchestratorContext({ never: ["Merge a release PR."] });
+    expect(context.indexOf("Never do these")).toBeLessThan(context.indexOf("Decisions level"));
   });
 });
 

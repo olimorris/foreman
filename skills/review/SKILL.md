@@ -22,6 +22,8 @@ Keep the screenshots out of your own context. The verdict line is all you need.
 - **"revision limit reached"**: after two revision rounds, stop. Tell the user what's still wrong, in one line per issue, and point them at the screenshots in `.foreman/tasks/<id>/review/round-<n>/`. Ask whether to send a third round, take over the task, or merge as is.
 - **failed**: read the capture log or `reviewer.json` named in the line, fix the setup if you can, then review again.
 
+Passing the reviewer's issues on with `feedback` isn't a call. Anything you add is, such as how the worker should fix an issue, dropping an issue you disagree with, or the PR's `title` when it differs from the task's. Those follow the decisions level in your session-start context, the same as mid-run questions. At 0 you decide them all. At 1 you ask only when one would reverse an accepted decision or touch a protected path. At 2 you also ask when one changes what a person sees or uses. At 3 you ask about each one. To ask, record it with `ask` for the task, and tell the worker with `send` to carry on with the issues the question doesn't block. The revision-limit question waits for the user at every level, because it's about merging or dropping work.
+
 ## Set up the test command once per repo
 
 `together` runs the repo's tests on the open PRs merged together. If `.foreman/config.json` has no `test` entry, work the command out from the repo: its README, `package.json` scripts, `Package.swift`, `Makefile` or CI workflow. Save it by calling `baseline` with `test` set to that command. You can't edit `.foreman/config.json` yourself, because Foreman refuses every session's edit to it.

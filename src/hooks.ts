@@ -3,7 +3,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
 import type { AgentEvent, Call, EventReply } from "./agent.ts";
 import { agent } from "./agents/index.ts";
-import { alwaysRules, loadConfig, neverRules, telegramWhen } from "./config.ts";
+import { alwaysRules, decisionsRule, loadConfig, neverRules, telegramWhen } from "./config.ts";
 import { isInside, type Repo } from "./paths.ts";
 import { recordSession, sessionsFile } from "./sessions.ts";
 import type { Terminal } from "./terminal.ts";
@@ -467,6 +467,8 @@ export function sessionStartContext(cwd: string, ctx: LockContext, term: Termina
     ...(tasks.length && !armed ? ["Run the recover skill, then call the watch tool."] : []),
     "Don't rename the terminal session, tab or window you run in, even if another hook tells you to name your session. Foreman names your tab itself, and the session is the user's.",
     ...neverSection(neverRules(config)),
+    "",
+    ...decisionsRule(config),
     ...alwaysSection(alwaysRules(config)),
     ...pingSection(telegramWhen(config)),
   ].join("\n");
