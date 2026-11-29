@@ -61,6 +61,27 @@ export function parseOverage(text: unknown): Overage | undefined {
 export const overageUsd = (overage: Overage | undefined, limit: number): number =>
   !overage ? 0 : "usd" in overage ? overage.usd : (limit * overage.percent) / 100;
 
+// A bad overage counts as none, so a typo never lets a task run on. foreman status shows the problem.
+function overageOf(budget: Budget | undefined): Overage | undefined {
+  try {
+    return parseOverage(budget?.overage);
+  } catch {
+    return undefined;
+  }
+}
+
+export type TaskStop = { limit: number; overage: number; at: number };
+
+// Where the watcher stops a task: its limit plus the overage.
+export function taskStop(budget: Budget | undefined, id: string): TaskStop | undefined {
+  const limit = taskLimit(budget, id);
+  if (limit === undefined) return undefined;
+  const overage = overageUsd(overageOf(budget), limit);
+  return { limit, overage, at: limit + overage };
+}
+
+export const stopText = (stop: TaskStop): string => (stop.overage ? `its ${usd(stop.limit)} limit plus ${usd(stop.overage)} overage` : `its ${usd(stop.limit)} limit`);
+
 export function overageLine(budget: Budget): string | undefined {
   const overage = parseOverage(budget.overage);
   if (!overage) return undefined;
@@ -85,18 +106,18 @@ export function setBudget(repo: Repo, change: BudgetChange): Budget {
 export const budgetLine = (b: Budget) =>
   `budget: ${b.perTask !== undefined ? `${usd(b.perTask)} per task` : "no per-task limit"}, ${b.plan !== undefined ? `${usd(b.plan)} for the plan` : "no plan limit"}${Object.entries(b.tasks ?? {}).map(([id, n]) => `, ${id} ${usd(n)}`).join("")}`;
 
-// Alerts fire once per limit, so a raised limit can alert again, and so can a plan that a reset brought back under its limit. Stop lists every task over its limit on every pass.
+// Alerts fire once per stopping point, so a raised limit or overage can alert again, and so can a plan that a reset brought back under its limit. Stop lists every task over its limit on every pass.
 export function overBudget(costs: TaskCost[], planTotal: number, budget: Budget | undefined, alerted: Record<string, number>): { reasons: string[]; alerted: Record<string, number>; stop: string[] } {
   const next = { ...alerted };
   const reasons: string[] = [];
   const stop: string[] = [];
   for (const c of costs) {
-    const limit = taskLimit(budget, c.id);
-    if (limit === undefined || c.total <= limit) continue;
+    const edge = taskStop(budget, c.id);
+    if (!edge || c.total <= edge.at) continue;
     stop.push(c.id);
-    if (next[c.id] !== limit) {
-      reasons.push(`over-budget ${c.id}: ${usd(c.total)} of ${usd(limit)}`);
-      next[c.id] = limit;
+    if (next[c.id] !== edge.at) {
+      reasons.push(`over-budget ${c.id}: ${usd(c.total)} of ${edge.overage ? stopText(edge) : usd(edge.limit)}`);
+      next[c.id] = edge.at;
     }
   }
   if (budget?.plan !== undefined && planTotal > budget.plan) {
@@ -156,11 +177,11 @@ export function budgetLeft(repo: Repo, tasks: Task[], id?: string): { usd?: numb
   }
   const planLeft = budget.plan === undefined ? undefined : budget.plan - spent;
   const task = id ? tasks.find((t) => t.id === id) : undefined;
-  const limit = id ? taskLimit(budget, id) : undefined;
-  if (!task || limit === undefined) return { usd: planLeft };
+  const edge = id ? taskStop(budget, id) : undefined;
+  if (!task || !edge) return { usd: planLeft };
   const taskSpent = taskCost(repo, task).total;
-  if (taskSpent >= limit) return { usd: 0, reason: `${id} has spent ${usd(taskSpent)} of its ${usd(limit)} budget. Ask the user whether to raise it with foreman budget ${id} <usd>` };
-  return { usd: Math.min(limit - taskSpent, planLeft ?? Infinity) };
+  if (taskSpent >= edge.at) return { usd: 0, reason: `${id} has spent ${usd(taskSpent)} of ${stopText(edge)}. Ask the user whether to raise it with foreman budget ${id} <usd>` };
+  return { usd: Math.min(edge.at - taskSpent, planLeft ?? Infinity) };
 }
 
 export function costText(repo: Repo): string {

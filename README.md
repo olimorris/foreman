@@ -360,7 +360,7 @@ Every setting is optional. The values below are defaults, or examples where no d
 | `prScreenshots` | `"local"` lists screenshot paths in the PR. `"branch"` pushes them to a `foreman-screenshots` branch so they show on GitHub |
 | `never` | Things Foreman must never do in this repo. See [Rules](#rules) |
 | `always` | Things Foreman always does in this repo. See [Rules](#rules) |
-| `automerge.allowNoChecks` | `true` lets Foreman merge PRs that have no checks. Defaults to `false`. See [Merging](#merging) |
+| `automerge.allowNoChecks` | `true` lets Foreman merge PRs that have no checks. Defaults to `false`. `automerge.maxRisk` is gone, and `foreman status` says to set `checkIns.merging` if your config still has it. See [Merging](#merging) |
 | `protect` | File globs, such as `migrations/**`, whose PRs Foreman always leaves to you to merge. No default |
 | `telegram` | Enables pings through Claude Code's Telegram plugin after you install and pair it. `when` tells the orchestrator when to ping you. Without `when`, it pings for questions and a finished run. See [setup instructions](docs/agents.md) |
 

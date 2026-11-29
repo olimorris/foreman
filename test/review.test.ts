@@ -132,13 +132,12 @@ describe("the always list", () => {
 describe("the never list", () => {
   const approve = JSON.stringify({ structured_output: { ...changes, verdict: "approve", issues: [] } });
 
-  async function promptWith(never?: string[], automerge = false) {
+  async function promptWith(never?: string[], merging?: 0 | 1 | 2 | 3) {
     const repo = tempRepo();
     withTasks(repo, (ts) => ts.push({ id: "T1", status: "done", branch: "main", base: "main", worktree: repo.root, owns: ["src/"], socket: "/nonexistent.sock", createdAt: "" }));
     mkdirSync(join(repo.foreman, "tasks", "T1"), { recursive: true });
     writeFileSync(join(repo.foreman, "tasks", "T1", "brief.md"), "## Intent\n\nx\n");
-    saveConfig(repo, { budget: {}, ...(never ? { never } : {}) });
-    if (automerge) savePlan(repo, { ...parsePlan("# Plan\n"), automerge: true });
+    saveConfig(repo, { budget: {}, ...(never ? { never } : {}), ...(merging !== undefined ? { checkIns: { merging } } : {}) });
     expect(await runReview(repo, "T1", { reviewer: () => ({ code: 0, stdout: approve, stderr: "" }), say: () => {} })).toStartWith("approve");
     return readFileSync(roundFiles(roundDir(repo, "T1", 1)).prompt, "utf8");
   }
@@ -148,10 +147,11 @@ describe("the never list", () => {
     expect(prompt).toContain("- This repo's never list. A change that breaks one of these is an issue:\n  - Merge a release PR. The user cuts every release.\n");
   });
 
-  test("with automerge on, tells the reviewer that approving merges the PR", async () => {
-    const line = "Automerge is on, so approving means Foreman merges this PR once its checks pass.";
-    expect(await promptWith(["Merge a PR that changes a migration"], true)).toContain(line);
-    expect(await promptWith(["Merge a PR that changes a migration"])).not.toContain(line);
+  test("below merging 3, tells the reviewer that approving can merge the PR", async () => {
+    const line = "The merging level is 2, so approving can mean Foreman merges this PR once its checks pass.";
+    expect(await promptWith(["Merge a PR that changes a migration"], 2)).toContain(line);
+    expect(await promptWith(["Merge a PR that changes a migration"], 3)).not.toContain("The merging level");
+    expect(await promptWith(["Merge a PR that changes a migration"])).not.toContain("The merging level");
   });
 
   test("adds nothing to the prompt when it's missing or empty", async () => {

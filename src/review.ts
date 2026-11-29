@@ -2,12 +2,12 @@ import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node
 import { join } from "node:path";
 import type { ReviewLaunch } from "./agent.ts";
 import { agent, agentName } from "./agents/index.ts";
-import { alwaysRules, loadConfig, neverRules } from "./config.ts";
+import { alwaysRules, loadConfig, neverRules, type Level } from "./config.ts";
+import { mergingLevel } from "./automerge.ts";
 import { indexPath, writeIndex } from "./decisions.ts";
 import { lastDone } from "./events.ts";
 import { must, run, type Result, type RunOptions } from "./exec.ts";
 import { limitLine, loadLimit, saveLimit, waitForReset, type Sleep } from "./limits.ts";
-import { loadPlan } from "./plan.ts";
 import { pluginRoot, sharedPrompt, taskDir, worktreeDir, type Repo } from "./paths.ts";
 import type { Terminal } from "./terminal.ts";
 import { sendToTask } from "./send.ts";
@@ -95,7 +95,7 @@ export async function runReview(repo: Repo, id: string, deps: ReviewDeps = {}): 
     const stat = must(["git", "-C", task.worktree, "diff", "--shortstat", `${base}...HEAD`]).trim();
     const dirty = must(["git", "-C", task.worktree, "status", "--porcelain"]).trim();
     const config = loadConfig(repo);
-    const prompt = reviewPrompt({ task, against: against(task), round, diff, stat, dirty, shots, index: writeIndex(repo, task.base), previous: previousVerdict(repo, task, round), done: lastDone(repo, id), brief: join(taskDir(repo, id), "brief.md"), never: neverRules(config), always: alwaysRules(config), automerge: loadPlan(repo)?.automerge === true, skills: loadSkills(repo) });
+    const prompt = reviewPrompt({ task, against: against(task), round, diff, stat, dirty, shots, index: writeIndex(repo, task.base), previous: previousVerdict(repo, task, round), done: lastDone(repo, id), brief: join(taskDir(repo, id), "brief.md"), never: neverRules(config), always: alwaysRules(config), merging: mergingLevel(repo), skills: loadSkills(repo) });
     writeFileSync(files.prompt, prompt);
 
     const env = { FOREMAN_ROLE: "reviewer", FOREMAN_AGENT: agentName() };
@@ -234,7 +234,7 @@ const handover = (id: string, done?: { test?: string[]; assumptions?: string[] }
 
 type PromptInput = {
   done?: { test?: string[]; assumptions?: string[] };
-  task: Task; against: string; round: number; diff: string; stat: string; dirty: string; index: string; brief: string; previous?: string; never: string[]; always: string[]; automerge?: boolean; skills: Skill[];
+  task: Task; against: string; round: number; diff: string; stat: string; dirty: string; index: string; brief: string; previous?: string; never: string[]; always: string[]; merging?: Level; skills: Skill[];
   shots: Capture & { before?: string; after?: string; note?: string };
 };
 
@@ -257,7 +257,7 @@ function reviewPrompt(p: PromptInput): string {
     ...handover(p.task.id, p.done),
     `- Owned paths: ${p.task.owns.join(", ")}`,
     ...(p.never.length ? ["- This repo's never list. A change that breaks one of these is an issue:", ...p.never.map((r) => `  - ${r}`)] : []),
-    ...(p.never.length && p.automerge ? ["- Automerge is on, so approving means Foreman merges this PR once its checks pass. A never rule about merging that this PR falls under is an issue."] : []),
+    ...(p.never.length && p.merging !== undefined && p.merging < 3 ? [`- The merging level is ${p.merging}, so approving can mean Foreman merges this PR once its checks pass. A never rule about merging that this PR falls under is an issue.`] : []),
     ...(p.always.length ? ["- This repo's always list. A change that goes against one of these is an issue, unless a never rule forbids it:", ...p.always.map((r) => `  - ${r}`)] : []),
     ...skillsSection(p.skills),
     "",

@@ -12,15 +12,15 @@ import { tempRepo, writeRound } from "./helpers.ts";
 const task = (extra: Partial<Task> = {}): Task => ({ id: "T1", status: "pr-open", branch: "foreman/T1", base: "main", worktree: "/w/T1", owns: [], socket: "", pr: 41, createdAt: "", ...extra });
 const pass: Check = { name: "test", state: "pass" };
 const pr = (extra: Partial<PrView> = {}): PrView => ({ state: "OPEN", base: "main", head: "foreman/T1", sha: "abc", checks: [pass], ...extra });
-const rules = (extra: Partial<Rules> = {}): Rules => ({ automerge: true, verdict: { verdict: "approve", risk: "low" }, allowNoChecks: false, maxRisk: "low", protect: [], changed: () => [], ...extra });
+const rules = (extra: Partial<Rules> = {}): Rules => ({ merging: 2, verdict: { verdict: "approve", risk: "low" }, allowNoChecks: false, protect: [], changed: () => [], ...extra });
 
 describe("the merge outlook", () => {
   test("an approved PR with passing checks is one Foreman merges", () => {
     expect(decide(task(), pr(), rules())).toEqual({ state: "merge" });
   });
 
-  test("with automerge off, an unapproved verdict or a task not delivered yet, it's not Foreman's to merge", () => {
-    expect(decide(task(), pr(), rules({ automerge: false }))).toEqual({ state: "ineligible" });
+  test("at merging 3, an unapproved verdict or a task not delivered yet, it's not Foreman's to merge", () => {
+    expect(decide(task(), pr(), rules({ merging: 3 }))).toEqual({ state: "ineligible" });
     expect(decide(task(), pr(), rules({ verdict: { verdict: "changes", risk: "low" } }))).toEqual({ state: "ineligible" });
     expect(decide(task(), pr(), rules({ verdict: undefined }))).toEqual({ state: "ineligible" });
     expect(decide(task({ status: "done" }), pr(), rules())).toEqual({ state: "ineligible" });
@@ -37,10 +37,11 @@ describe("the merge outlook", () => {
     expect(decide(task(), pr({ checks: [{ name: "lint", state: "fail" }, { name: "e2e", state: "pending" }] }), rules())).toEqual({ state: "failing", failing: ["lint"] });
   });
 
-  test("a PR above maxRisk waits for the user, and a verdict without a risk counts as medium", () => {
-    expect(decide(task(), pr(), rules({ verdict: { verdict: "approve", risk: "high" }, maxRisk: "medium" }))).toEqual({ state: "user", hold: { tooRisky: "high", max: "medium" } });
-    expect(decide(task(), pr(), rules({ verdict: { verdict: "approve" } }))).toEqual({ state: "user", hold: { tooRisky: "medium", max: "low" } });
-    expect(decide(task(), pr(), rules({ verdict: { verdict: "approve", risk: "medium" }, maxRisk: "medium" }))).toEqual({ state: "merge" });
+  test("a PR above the merging level waits for the user, and a verdict without a risk counts as medium", () => {
+    expect(decide(task(), pr(), rules({ verdict: { verdict: "approve", risk: "high" }, merging: 1 }))).toEqual({ state: "user", hold: { tooRisky: "high", merging: 1 } });
+    expect(decide(task(), pr(), rules({ verdict: { verdict: "approve" } }))).toEqual({ state: "user", hold: { tooRisky: "medium", merging: 2 } });
+    expect(decide(task(), pr(), rules({ verdict: { verdict: "approve", risk: "medium" }, merging: 1 }))).toEqual({ state: "merge" });
+    expect(decide(task(), pr(), rules({ verdict: { verdict: "approve", risk: "high" }, merging: 0 }))).toEqual({ state: "merge" });
   });
 
   test("a PR touching a protected path waits for the user, with the paths it touches", () => {
@@ -60,7 +61,7 @@ describe("the merge outlook", () => {
   });
 
   test("risk is the reason given when a PR is both too risky and protected", () => {
-    expect(decide(task(), pr(), rules({ verdict: { verdict: "approve", risk: "high" }, protect: ["**"], changed: () => ["a"] }))).toEqual({ state: "user", hold: { tooRisky: "high", max: "low" } });
+    expect(decide(task(), pr(), rules({ verdict: { verdict: "approve", risk: "high" }, protect: ["**"], changed: () => ["a"] }))).toEqual({ state: "user", hold: { tooRisky: "high", merging: 2 } });
   });
 
   test("a PR with no checks waits for the user unless allowNoChecks is on", () => {
@@ -71,8 +72,8 @@ describe("the merge outlook", () => {
 
   test("a held PR whose checks haven't settled still says why it will wait for the user", () => {
     const risky = rules({ verdict: { verdict: "approve", risk: "high" } });
-    expect(decide(task(), pr({ checks: [{ name: "test", state: "pending" }] }), risky)).toEqual({ state: "checks", hold: { tooRisky: "high", max: "low" } });
-    expect(decide(task(), pr({ checks: [{ name: "test", state: "fail" }] }), risky)).toEqual({ state: "failing", failing: ["test"], hold: { tooRisky: "high", max: "low" } });
+    expect(decide(task(), pr({ checks: [{ name: "test", state: "pending" }] }), risky)).toEqual({ state: "checks", hold: { tooRisky: "high", merging: 2 } });
+    expect(decide(task(), pr({ checks: [{ name: "test", state: "fail" }] }), risky)).toEqual({ state: "failing", failing: ["test"], hold: { tooRisky: "high", merging: 2 } });
   });
 
   test("without a PR view the checks count as not run yet, and holds still show", () => {
@@ -81,14 +82,14 @@ describe("the merge outlook", () => {
   });
 
   test("each hold reads as a line for status and the pane", () => {
-    expect(holdLine({ tooRisky: "medium", max: "low" })).toBe("waits for you: risk medium is above maxRisk low");
+    expect(holdLine({ tooRisky: "medium", merging: 2 })).toBe("waits for you: risk medium is above merging 2, where Foreman merges low-risk PRs");
     expect(holdLine({ protected: ["migrations/1.sql", "bun.lock"] })).toBe("waits for you: touches protected paths migrations/1.sql, bun.lock");
     expect(holdLine({ protected: [] })).toBe("waits for you: it may touch a protected path, as its changed files couldn't be listed");
     expect(holdLine({ noChecks: true })).toBe("waits for you: no checks ran on it, and automerge.allowNoChecks is off");
   });
 });
 
-test("outlook reads automerge, the verdict, the config and the changed files from the repo", () => {
+test("outlook reads the merging level, the verdict, the config and the changed files from the repo", () => {
   const repo = tempRepo();
   const git = (...args: string[]) => must(["git", "-C", repo.root, ...args]);
   git("checkout", "-qb", "foreman/T1");
@@ -101,12 +102,12 @@ test("outlook reads automerge, the verdict, the config and the changed files fro
 
   const delivered = task({ reviews: 1 });
   expect(outlook(repo, delivered)).toEqual({ state: "ineligible" });
-  savePlan(repo, { ...parsePlan("# Plan\n"), automerge: true });
+  saveConfig(repo, { checkIns: { merging: 2 } });
   expect(outlook(repo, delivered)).toEqual({ state: "checks" });
-  saveConfig(repo, { protect: ["migrations/**"] });
+  saveConfig(repo, { checkIns: { merging: 2 }, protect: ["migrations/**"] });
   expect(outlook(repo, delivered)).toEqual({ state: "checks", hold: { protected: ["migrations/1.sql"] } });
   expect(outlook(repo, delivered, pr({ sha: "foreman/T1" }))).toEqual({ state: "user", hold: { protected: ["migrations/1.sql"] } });
-  saveConfig(repo, { protect: ["migrations/**"], automerge: { allowNoChecks: true, maxRisk: "high" } });
+  saveConfig(repo, { protect: ["migrations/**"], automerge: { allowNoChecks: true } });
   expect(outlook(repo, delivered, pr({ sha: "foreman/T1", checks: [] }))).toEqual({ state: "user", hold: { protected: ["migrations/1.sql"] } });
   saveConfig(repo, { protect: [] });
   expect(outlook(repo, delivered, pr({ sha: "foreman/T1", checks: [] }))).toEqual({ state: "merge" });

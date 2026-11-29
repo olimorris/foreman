@@ -13,7 +13,7 @@ import { usageError } from "./help.ts";
 
 export type PlanTask = { id: string; title: string; owns: string[]; deps: string[]; contract: boolean; model?: string; brief: string };
 // startedAt is the first approval and stays when an edited plan is approved again, so the plan's budget keeps counting its own tasks.
-export type Plan = { title: string; deadline?: string; approvedAt?: string; startedAt?: string; budgetResetAt?: string; calls?: string[]; cut?: string[]; maxWorkers?: number; automerge?: boolean; tasks: PlanTask[] };
+export type Plan = { title: string; deadline?: string; approvedAt?: string; startedAt?: string; budgetResetAt?: string; calls?: string[]; cut?: string[]; maxWorkers?: number; tasks: PlanTask[] };
 
 const list = (v: string) => v.split(",").map((s) => s.trim().replace(/^`|`$/g, "")).filter((s) => s && !/^(none|-)$/i.test(s));
 
@@ -212,8 +212,7 @@ export function savePlan(repo: Repo, plan: Plan): void {
   if (reused.length) throw new Error(`${reused.join(", ")} ${reused.length > 1 ? "are" : "is"} already used by earlier tasks. Give the plan's tasks new ids`);
   mkdirSync(join(repo.foreman, "plan"), { recursive: true });
   for (const t of plan.tasks) writeFileSync(planBrief(repo, t.id), `# ${t.id}: ${t.title}\n\n${t.brief}`);
-  // Re-storing an edited plan mid-run would otherwise switch automerge off and leave approved PRs unmerged.
-  updatePlan(repo, (before) => (plan.automerge === undefined && before?.automerge && runningPlan(repo, before) ? { ...plan, automerge: true } : plan));
+  updatePlan(repo, () => plan);
 }
 
 export const planBrief = (repo: Repo, id: string) => join(repo.foreman, "plan", `${id}.md`);

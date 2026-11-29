@@ -1,9 +1,8 @@
 import { baseRef } from "./base.ts";
-import { loadConfig } from "./config.ts";
+import { checkIns, loadConfig, type Level } from "./config.ts";
 import { run } from "./exec.ts";
 import { owned } from "./hooks.ts";
 import type { Repo } from "./paths.ts";
-import { loadPlan } from "./plan.ts";
 import { latest, type Verdict } from "./rounds.ts";
 import type { Task } from "./state.ts";
 
@@ -12,17 +11,21 @@ export type PrView = { state: string; base?: string; head?: string; sha?: string
 export type Risk = Verdict["risk"];
 export type Merge = { id: string; number: number; sha: string };
 
-export const automergeOn = (repo: Repo): boolean => loadPlan(repo)?.automerge === true;
-
 export const allowNoChecks = (repo: Repo): boolean => loadConfig(repo).automerge?.allowNoChecks === true;
 
 const RISKS: Risk[] = ["low", "medium", "high"];
 
-// A hand-typed level Foreman doesn't know falls back to the default, so a typo never lets riskier PRs merge.
-export function maxRisk(repo: Repo): Risk {
-  const level = loadConfig(repo).automerge?.maxRisk;
-  return level && RISKS.includes(level) ? level : "low";
+// A bad level counts as 3, so a typo never lets Foreman merge. foreman status shows the problem.
+export function mergingLevel(repo: Repo): Level {
+  try {
+    return checkIns(loadConfig(repo)).merging;
+  } catch {
+    return 3;
+  }
 }
+
+// The riskiest PR Foreman merges at a merging level, or undefined at 3, where the user merges every PR.
+export const mergeLimit = (level: Level): Risk | undefined => (level === 3 ? undefined : RISKS[2 - level]);
 
 // The reviewer fills a missing risk with medium, so an old verdict without one counts as medium here too.
 export const aboveRisk = (risk: Risk | undefined, max: Risk): boolean => RISKS.indexOf(risk ?? "medium") > RISKS.indexOf(max);
