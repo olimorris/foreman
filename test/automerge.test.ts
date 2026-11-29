@@ -6,7 +6,7 @@ import { loadPlan, parsePlan, savePlan, updatePlan } from "../src/plan.ts";
 import type { Repo } from "../src/paths.ts";
 import { withTasks, type Task } from "../src/state.ts";
 import { decide } from "../src/outlook.ts";
-import { scan, type Cursor, type PrState, type Probes, type TrackedPr } from "../src/watch.ts";
+import { scan, type Clock, type Cursor, type PrState, type Probes, type TrackedPr } from "../src/watch.ts";
 import { tempRepo } from "./helpers.ts";
 
 const task = (id: string, extra: Partial<Task> = {}): Task => ({
@@ -19,13 +19,13 @@ const open = (extra: Partial<PrState> = {}): PrState => ({ state: "OPEN", commen
 const tracked: TrackedPr[] = [{ key: "T1", number: 41, base: "main" }];
 const start: Cursor = { events: {}, main: "aaa" };
 
-type Opts = { merging?: Level; approved?: boolean; noChecks?: boolean; risk?: Risk | null; breaking?: string; protect?: string[]; changed?: string[] | null | (() => string[]) };
+type Opts = { now?: number; merging?: Level; approved?: boolean; noChecks?: boolean; risk?: Risk | null; breaking?: string; protect?: string[]; changed?: string[] | null | (() => string[]) };
 
 // risk null stands for an old verdict written before the reviewer gave one.
 function probes(pr: PrState, opts: Opts = {}): Probes {
   const verdict = { verdict: opts.approved === false ? ("changes" as const) : ("approve" as const), ...(opts.risk === null ? {} : { risk: opts.risk ?? "low" }), ...(opts.breaking ? { breaking: true, breaking_note: opts.breaking } : {}) };
   const changed = () => (typeof opts.changed === "function" ? opts.changed() : opts.changed === null ? undefined : opts.changed ?? []);
-  const rules = { merging: opts.merging ?? 2, verdict, allowNoChecks: opts.noChecks ?? false, protect: opts.protect ?? [], changed };
+  const rules = { merging: opts.merging ?? 2, verdict, allowNoChecks: opts.noChecks ?? false, protect: opts.protect ?? [], changed, now: opts.now ?? Date.now() };
   return { events: () => [], mainSha: () => "aaa", alive: () => true, pr: () => pr, outlook: (task, view) => decide(task, view, rules) };
 }
 
@@ -34,17 +34,47 @@ describe("merging approved PRs", () => {
     expect(scan([task("T1")], start, probes(open()), tracked).merge).toEqual([{ id: "T1", number: 41, sha: "abc" }]);
   });
 
-  test("a PR with no checks waits, and the orchestrator hears about it once per PR", () => {
-    const bare = open({ checks: [] });
-    const first = scan([task("T1")], start, probes(bare), tracked);
-    expect(first).toMatchObject({ merge: [], reasons: ["no-checks T1 #41"] });
-    expect(scan([task("T1")], first.cursor, probes(bare), tracked)).toMatchObject({ merge: [], reasons: [] });
-    expect(scan([task("T1")], first.cursor, probes(open({ checks: [], sha: "def" })), tracked)).toMatchObject({ merge: [], reasons: [] });
-    expect(scan([task("T1")], first.cursor, probes(open()), tracked).merge).toEqual([{ id: "T1", number: 41, sha: "abc" }]);
+  const at = (now: number): Clock => ({ now, stallMs: 20 * 60_000 });
+  const later = 5 * 60_000;
+
+  test("a new PR with no checks waits for them to start without waking the orchestrator", () => {
+    const r = scan([task("T1")], start, probes(open({ checks: [] }), { now: 0 }), tracked, at(0));
+    expect(r).toMatchObject({ merge: [], reasons: [] });
+    expect(r.cursor.prs!["41"]!.seenAt).toBe(0);
   });
 
-  test("a PR with no checks merges once approved when allowNoChecks is on", () => {
-    const r = scan([task("T1")], start, probes(open({ checks: [] }), { noChecks: true }), tracked);
+  test("a PR still with no checks five minutes after its head was first seen waits, and the orchestrator hears about it once per PR", () => {
+    const bare = open({ checks: [] });
+    const seen = scan([task("T1")], start, probes(bare, { now: 0 }), tracked, at(0)).cursor;
+    const first = scan([task("T1")], seen, probes(bare, { now: later }), tracked, at(later));
+    expect(first).toMatchObject({ merge: [], reasons: ["no-checks T1 #41"] });
+    expect(first.cursor.prs!["41"]!.seenAt).toBe(0);
+    expect(scan([task("T1")], first.cursor, probes(bare, { now: later }), tracked, at(later))).toMatchObject({ merge: [], reasons: [] });
+    expect(scan([task("T1")], first.cursor, probes(open({ checks: [], sha: "def" }), { now: 2 * later }), tracked, at(2 * later))).toMatchObject({ merge: [], reasons: [] });
+    expect(scan([task("T1")], first.cursor, probes(open(), { now: later }), tracked, at(later)).merge).toEqual([{ id: "T1", number: 41, sha: "abc" }]);
+  });
+
+  test("a PR whose checks appear within five minutes merges once they pass, with no no-checks line", () => {
+    const seen = scan([task("T1")], start, probes(open({ checks: [] }), { now: 0 }), tracked, at(0));
+    const pending = scan([task("T1")], seen.cursor, probes(open({ checks: [{ name: "test", state: "pending" }] }), { now: 60_000 }), tracked, at(60_000));
+    const passed = scan([task("T1")], pending.cursor, probes(open(), { now: 2 * later }), tracked, at(2 * later));
+    expect([seen, pending, passed].flatMap((r) => r.reasons)).toEqual([]);
+    expect(passed.merge).toEqual([{ id: "T1", number: 41, sha: "abc" }]);
+  });
+
+  test("a push restarts the wait for checks, and a restarted watcher keeps the head's first sighting", () => {
+    const seen = scan([task("T1")], start, probes(open({ checks: [] }), { now: 0 }), tracked, at(0)).cursor;
+    const pushed = scan([task("T1")], seen, probes(open({ checks: [], sha: "def" }), { now: later }), tracked, at(later));
+    expect(pushed).toMatchObject({ merge: [], reasons: [] });
+    expect(pushed.cursor.prs!["41"]!.seenAt).toBe(later);
+    const restarted = JSON.parse(JSON.stringify(pushed.cursor));
+    expect(scan([task("T1")], restarted, probes(open({ checks: [], sha: "def" }), { now: 2 * later }), tracked, at(2 * later)).reasons).toEqual(["no-checks T1 #41"]);
+  });
+
+  test("a PR with no checks merges once approved when allowNoChecks is on, after the wait for its checks", () => {
+    const seen = scan([task("T1")], start, probes(open({ checks: [] }), { now: 0, noChecks: true }), tracked, at(0));
+    expect(seen).toMatchObject({ merge: [], reasons: [] });
+    const r = scan([task("T1")], seen.cursor, probes(open({ checks: [] }), { now: later, noChecks: true }), tracked, at(later));
     expect(r).toMatchObject({ merge: [{ id: "T1", number: 41, sha: "abc" }], reasons: [] });
   });
 
