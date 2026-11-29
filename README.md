@@ -169,7 +169,7 @@ foreman up
 
 This starts the orchestrator in your current pane, with the status pane beside it. Tell it your backlog and deadline. It asks about anything that changes the work, writes a plan and starts once you approve it.
 
-`foreman up --new` starts a new conversation instead of carrying on the last one.
+`foreman up --new` starts a new conversation instead of carrying on the last one. `foreman up --no-status-pane` skips the status pane for that run.
 
 ### Check on a run
 
@@ -347,6 +347,7 @@ Every setting is optional. The values below are defaults, or examples where no d
 | `maxWorkers` | How many workers run at once. See [Workers](#workers) |
 | `budget` | Spend limits in dollars: `perTask` for every task, `plan` for the whole plan and `tasks` for one task. `foreman budget` sets these for you |
 | `orchestratorModel` | Orchestrator model alias or full model ID. `foreman up --model <name>` overrides it for one run. `foreman up` uses Claude Code's default when neither is set |
+| `statusPane` | Set to `false` to stop `foreman up` opening the status pane. `foreman up --no-status-pane` does the same for one run, and `foreman pane` still opens it |
 | `workerModel` | Model for tasks with no model in the plan. Accepts an alias like `"sonnet"` or a full model ID. Falls back to Claude Code's default |
 | `reviewerModel` | Reviewer model. Falls back to Claude Code's default |
 | `stackTasks` | `false` makes a task wait for its dependency to merge, instead of starting on top of its approved PR |
