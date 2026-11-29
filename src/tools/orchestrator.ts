@@ -109,9 +109,9 @@ function planTool(repo: Repo, args: Args): string {
   const p = parsePlan(md!);
   const errors = validatePlan(p);
   if (errors.length) throw new Error(lines(errors.map((e) => `problem: ${e}`)));
-  // A change keeps the run's worker limit, automerge and budget count, which a whole new plan starts without.
+  // A change keeps the run's worker limit and budget count, which a whole new plan starts without.
   const before = changed ? loadPlan(repo) : undefined;
-  const kept = (["maxWorkers", "automerge", "startedAt", "budgetResetAt"] as const).filter((k) => before?.[k] !== undefined).map((k) => [k, before![k]]);
+  const kept = (["maxWorkers", "startedAt", "budgetResetAt"] as const).filter((k) => before?.[k] !== undefined).map((k) => [k, before![k]]);
   savePlan(repo, { ...p, ...Object.fromEntries(kept) });
   return `${describePlan(p, loadConfig(repo).workerModel)}\nSaved as a draft in .foreman/plan.md. Show the user, and once they approve call plan with approve`;
 }

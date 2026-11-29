@@ -37,11 +37,11 @@ test("updates from several processes at once all land", async () => {
   expect(jsonStore<{ n: number }>(path, () => ({ n: 0 })).read()).toEqual({ n: 8 });
 });
 
-test("plan.json takes a lock, so the worker limit, automerge and a budget reset never overwrite each other", async () => {
+test("plan.json takes a lock, so the worker limit, the start and a budget reset never overwrite each other", async () => {
   const repo = tempRepo();
   savePlan(repo, { title: "Tags", tasks: [] });
   const plan = join(import.meta.dir, "..", "src", "plan.ts");
-  const fields = ["maxWorkers", "automerge", "budgetResetAt", "deadline", "approvedAt", "startedAt"];
+  const fields = ["maxWorkers", "budgetResetAt", "deadline", "approvedAt", "startedAt"];
   await Promise.all(fields.map((field) => Bun.spawn(["bun", "-e", `
     const { updatePlan } = await import(${JSON.stringify(plan)});
     updatePlan(${JSON.stringify(repo)}, (p) => ({ ...p, ${field}: "set" }));

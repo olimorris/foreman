@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { allowNoChecks, automergeOn, checksOf, maxRisk, mergeMethod, protectedHits, type Check, type Risk } from "../src/automerge.ts";
+import { allowNoChecks, checksOf, mergeLimit, mergeMethod, mergingLevel, protectedHits, type Check, type Risk } from "../src/automerge.ts";
 import { protectedLines } from "../src/brief.ts";
-import { saveConfig } from "../src/config.ts";
+import { saveConfig, type Level } from "../src/config.ts";
 import { loadPlan, parsePlan, savePlan, updatePlan } from "../src/plan.ts";
 import type { Repo } from "../src/paths.ts";
 import { withTasks, type Task } from "../src/state.ts";
@@ -19,13 +19,13 @@ const open = (extra: Partial<PrState> = {}): PrState => ({ state: "OPEN", commen
 const tracked: TrackedPr[] = [{ key: "T1", number: 41, base: "main" }];
 const start: Cursor = { events: {}, main: "aaa" };
 
-type Opts = { on?: boolean; approved?: boolean; noChecks?: boolean; risk?: Risk | null; max?: Risk; protect?: string[]; changed?: string[] | null | (() => string[]) };
+type Opts = { merging?: Level; approved?: boolean; noChecks?: boolean; risk?: Risk | null; protect?: string[]; changed?: string[] | null | (() => string[]) };
 
 // risk null stands for an old verdict written before the reviewer gave one.
 function probes(pr: PrState, opts: Opts = {}): Probes {
   const verdict = { verdict: opts.approved === false ? ("changes" as const) : ("approve" as const), ...(opts.risk === null ? {} : { risk: opts.risk ?? "low" }) };
   const changed = () => (typeof opts.changed === "function" ? opts.changed() : opts.changed === null ? undefined : opts.changed ?? []);
-  const rules = { automerge: opts.on ?? true, verdict, allowNoChecks: opts.noChecks ?? false, maxRisk: opts.max ?? "low", protect: opts.protect ?? [], changed };
+  const rules = { merging: opts.merging ?? 2, verdict, allowNoChecks: opts.noChecks ?? false, protect: opts.protect ?? [], changed };
   return { events: () => [], mainSha: () => "aaa", alive: () => true, pr: () => pr, outlook: (task, view) => decide(task, view, rules) };
 }
 
@@ -87,32 +87,31 @@ describe("merging approved PRs", () => {
     }
   });
 
-  test("with automerge off nothing merges and failing checks stay quiet", () => {
-    expect(scan([task("T1")], start, probes(open(), { on: false }), tracked).merge).toEqual([]);
-    expect(scan([task("T1")], start, probes(open({ checks: [{ name: "test", state: "fail" }] }), { on: false }), tracked).reasons).toEqual([]);
+  test("at merging 3 nothing merges, whatever its risk, and failing checks stay quiet", () => {
+    for (const risk of ["low", "medium", "high"] as const) expect(scan([task("T1")], start, probes(open(), { merging: 3, risk }), tracked)).toMatchObject({ merge: [], reasons: [] });
+    expect(scan([task("T1")], start, probes(open({ checks: [{ name: "test", state: "fail" }] }), { merging: 3 }), tracked).reasons).toEqual([]);
   });
 
-  test("a PR at or below maxRisk merges, and one above it waits", () => {
+  test("at merging 2 a low-risk PR merges, and a medium one waits with a too-risky line", () => {
+    expect(scan([task("T1")], start, probes(open(), { merging: 2, risk: "low" }), tracked).merge).toEqual([{ id: "T1", number: 41, sha: "abc" }]);
+    expect(scan([task("T1")], start, probes(open(), { merging: 2, risk: "medium" }), tracked)).toMatchObject({ merge: [], reasons: ["too-risky T1 #41: risk medium is above merging 2, where Foreman merges low-risk PRs"] });
+    expect(scan([task("T1")], start, probes(open(), { merging: 2, risk: null }), tracked)).toMatchObject({ merge: [], reasons: ["too-risky T1 #41: risk medium is above merging 2, where Foreman merges low-risk PRs"] });
+  });
+
+  test("merging 1 merges up to medium risk and 0 up to high risk", () => {
     const merged = [{ id: "T1", number: 41, sha: "abc" }];
-    expect(scan([task("T1")], start, probes(open(), { risk: "medium", max: "medium" }), tracked).merge).toEqual(merged);
-    expect(scan([task("T1")], start, probes(open(), { risk: "low", max: "medium" }), tracked).merge).toEqual(merged);
-    expect(scan([task("T1")], start, probes(open(), { risk: "high", max: "medium" }), tracked)).toMatchObject({ merge: [], reasons: ["too-risky T1 #41: high, above maxRisk medium"] });
-    expect(scan([task("T1")], start, probes(open(), { risk: "high", max: "high" }), tracked).merge).toEqual(merged);
+    expect(scan([task("T1")], start, probes(open(), { merging: 1, risk: "medium" }), tracked).merge).toEqual(merged);
+    expect(scan([task("T1")], start, probes(open(), { merging: 1, risk: "high" }), tracked)).toMatchObject({ merge: [], reasons: ["too-risky T1 #41: risk high is above merging 1, where Foreman merges PRs up to medium risk"] });
+    expect(scan([task("T1")], start, probes(open(), { merging: 0, risk: "high" }), tracked).merge).toEqual(merged);
   });
 
-  test("with no maxRisk only a low risk PR merges, and a verdict without a risk counts as medium", () => {
-    expect(scan([task("T1")], start, probes(open(), { risk: "low" }), tracked).merge).toHaveLength(1);
-    expect(scan([task("T1")], start, probes(open(), { risk: "medium" }), tracked)).toMatchObject({ merge: [], reasons: ["too-risky T1 #41: medium, above maxRisk low"] });
-    expect(scan([task("T1")], start, probes(open(), { risk: null }), tracked)).toMatchObject({ merge: [], reasons: ["too-risky T1 #41: medium, above maxRisk low"] });
-  });
-
-  test("a PR above maxRisk is reported once, and merges if a later round lowers its risk", () => {
+  test("a PR above the merging level is reported once, and merges if a later round lowers its risk", () => {
     const first = scan([task("T1")], start, probes(open(), { risk: "medium" }), tracked);
     expect(scan([task("T1")], first.cursor, probes(open({ sha: "def" }), { risk: "medium" }), tracked)).toMatchObject({ merge: [], reasons: [] });
     expect(scan([task("T1")], first.cursor, probes(open(), { risk: "low" }), tracked).merge).toHaveLength(1);
   });
 
-  test("a PR above maxRisk with a failing check goes back to its worker first", () => {
+  test("a PR above the merging level with a failing check goes back to its worker first", () => {
     const failing = open({ checks: [{ name: "test", state: "fail" }] });
     expect(scan([task("T1")], start, probes(failing, { risk: "high" }), tracked).reasons).toEqual(["check-failed T1 #41: test"]);
     expect(scan([task("T1")], start, probes(open({ checks: [{ name: "test", state: "pending" }] }), { risk: "high" }), tracked).reasons).toEqual([]);
@@ -185,43 +184,18 @@ Notes have tags.
 Add tags to Note.
 `;
 
-describe("the plan's automerge state", () => {
-  const turnOn = (repo: Repo) => updatePlan(repo, (plan) => ({ ...plan!, automerge: true }));
-
-  test("a new plan starts with it off", () => {
+describe("the merging level", () => {
+  test("is 3 unless the config says otherwise, and a bad value counts as 3", () => {
     const repo = tempRepo();
-    savePlan(repo, parsePlan(PLAN));
-    expect(automergeOn(repo)).toBe(false);
-    turnOn(repo);
-    savePlan(repo, { ...loadPlan(repo)!, approvedAt: "now" });
-    expect(automergeOn(repo)).toBe(true);
-    withTasks(repo, (tasks) => void tasks.push(...loadPlan(repo)!.tasks.map((t) => task(t.id, { status: "merged" }))));
-    savePlan(repo, parsePlan(PLAN.replaceAll("T1", "T2")));
-    expect(automergeOn(repo)).toBe(false);
+    expect(mergingLevel(repo)).toBe(3);
+    saveConfig(repo, { checkIns: { merging: 1 } });
+    expect(mergingLevel(repo)).toBe(1);
+    saveConfig(repo, { checkIns: { merging: "2" as unknown as Level } });
+    expect(mergingLevel(repo)).toBe(3);
   });
 
-  test("changing and re-approving the plan mid-run keeps it on", () => {
-    const repo = tempRepo();
-    const T2 = PLAN.replaceAll("T1", "T2");
-    savePlan(repo, parsePlan(PLAN + T2));
-    turnOn(repo);
-    savePlan(repo, { ...loadPlan(repo)!, approvedAt: "now" });
-    withTasks(repo, (tasks) => void tasks.push(task("T1", { status: "merged" })));
-    savePlan(repo, parsePlan(PLAN + T2.replace("feat: notes carry tags", "feat: notes carry colours")));
-    expect(automergeOn(repo)).toBe(true);
-    savePlan(repo, parsePlan(PLAN + T2 + PLAN.replaceAll("T1", "T3")));
-    expect(automergeOn(repo)).toBe(true);
-    savePlan(repo, { ...loadPlan(repo)!, approvedAt: "later" });
-    expect(automergeOn(repo)).toBe(true);
-  });
-
-  test("maxRisk is low unless the config says otherwise, and an unknown value counts as low", () => {
-    const repo = tempRepo();
-    expect(maxRisk(repo)).toBe("low");
-    saveConfig(repo, { automerge: { maxRisk: "medium" } });
-    expect(maxRisk(repo)).toBe("medium");
-    saveConfig(repo, { automerge: { maxRisk: "Medium" as Risk } });
-    expect(maxRisk(repo)).toBe("low");
+  test("sets the riskiest PR Foreman merges", () => {
+    expect([3, 2, 1, 0].map((l) => mergeLimit(l as Level))).toEqual([undefined, "low", "medium", "high"]);
   });
 
   test("allowNoChecks is off unless the config turns it on", () => {

@@ -32,6 +32,15 @@ test("overBudget names every task to stop on every pass, and every task once the
   expect(overBudget(costs, 7, { perTask: 5, plan: 6 }, {}).stop).toEqual(["T1", "T2"]);
 });
 
+test("overBudget stops a task at its limit plus the overage, a bad overage counts as none, and a changed overage alerts again", () => {
+  const costs = [{ id: "T1", worker: 6, review: 0, total: 6, unpriced: [] }];
+  expect(overBudget(costs, 6, { perTask: 5, overage: "$1" }, {}).stop).toEqual([]);
+  expect(overBudget(costs, 6, { perTask: 5, overage: "10%" }, {}).reasons).toEqual(["over-budget T1: $6.00 of its $5.00 limit plus $0.50 overage"]);
+  expect(overBudget(costs, 6, { perTask: 5, overage: "lots" }, {}).reasons).toEqual(["over-budget T1: $6.00 of $5.00"]);
+  const first = overBudget(costs, 6, { perTask: 5, overage: "$0.50" }, {});
+  expect(overBudget(costs, 6, { perTask: 5, overage: "$0.75" }, first.alerted).reasons).toEqual(["over-budget T1: $6.00 of its $5.00 limit plus $0.75 overage"]);
+});
+
 // Every reply is a million input tokens on Opus, so each costs $4.00.
 function reply(dir: string, session: string, at: string): void {
   mkdirSync(dir, { recursive: true });
@@ -65,6 +74,16 @@ test("a plan approved after older tasks merged counts only its own tasks and the
   expect(budgetOverview(repo)).toStartWith("$12.00 of $40.00 spent");
   expect(budgetOverview(repo)).not.toContain("T1");
   expect(budgetLeft(repo, loadTasks(repo)).usd).toBeCloseTo(28, 6);
+});
+
+test("budgetLeft gives a task room up to its limit plus the overage, so a review past the limit can still run", () => {
+  const repo = laterPlan();
+  const tasks = loadTasks(repo);
+  expect(budgetLeft(repo, tasks, "T2").usd).toBeCloseTo(1, 6);
+  saveConfig(repo, { budget: { perTask: 4, plan: 40, overage: "50%" } });
+  expect(budgetLeft(repo, tasks, "T2")).toEqual({ usd: 2 });
+  saveConfig(repo, { budget: { perTask: 2, plan: 40, overage: "$1" } });
+  expect(budgetLeft(repo, tasks, "T2").reason).toBe("T2 has spent $4.00 of its $2.00 limit plus $1.00 overage. Ask the user whether to raise it with foreman budget T2 <usd>");
 });
 
 test("with no plan stored, every task and all of the orchestrator's spend count", () => {

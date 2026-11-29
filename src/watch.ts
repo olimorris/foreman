@@ -7,7 +7,7 @@ import type { Repo } from "./paths.ts";
 import type { Terminal } from "./terminal.ts";
 import { sendToTask } from "./send.ts";
 import { baseRef } from "./base.ts";
-import { budgetOf, overBudget, planSpend, taskCost, taskLimit, usd, type Budget, type TaskCost } from "./cost.ts";
+import { budgetOf, overBudget, planSpend, stopText, taskCost, taskStop, usd, type Budget, type TaskCost } from "./cost.ts";
 import { history } from "./sessions.ts";
 import { loadConfig } from "./config.ts";
 import { loadPlan, readyTasks, maxWorkers, stackable } from "./plan.ts";
@@ -17,7 +17,7 @@ import { taskDir } from "./paths.ts";
 import { inFlight, loadTasks, type Task } from "./state.ts";
 import { next, tabOpen, transition, type Event } from "./lifecycle.ts";
 import { checksOf, mergePr, repoMergeMethod, type Check, type Merge, type MergeMethod } from "./automerge.ts";
-import { outlook, type Outlook } from "./outlook.ts";
+import { outlook, tooRiskyText, type Outlook } from "./outlook.ts";
 import { blockLine, syncBlocks, type PermissionBlock } from "./permissions.ts";
 import { busy, commandName, isWorker, pidAlive, processesIn, sample, tidy, unstoppableLine, type CpuSample, type Proc } from "./procs.ts";
 import { andList, clip } from "./text.ts";
@@ -119,7 +119,7 @@ export function scan(tasks: Task[], cursor: Cursor, probes: Probes, prs: Tracked
       if (!next.protected!.includes(number)) reasons.push(`protected ${key} #${number}: ${files}`), next.protected!.push(number);
     } else if (o.state === "user" && "tooRisky" in o.hold) {
       // Once per PR, like no-checks, so a push or a new round at the same risk doesn't repeat it.
-      if (!next.tooRisky!.includes(number)) reasons.push(`too-risky ${key} #${number}: ${o.hold.tooRisky}, above maxRisk ${o.hold.max}`), next.tooRisky!.push(number);
+      if (!next.tooRisky!.includes(number)) reasons.push(`too-risky ${key} #${number}: ${tooRiskyText(o.hold)}`), next.tooRisky!.push(number);
     } else if (o.state === "user") {
       // Not remembered by head, so a push to a repo with no CI doesn't tell the user again, and checks that show up later still merge.
       if (!next.noChecks!.includes(number)) reasons.push(`no-checks ${key} #${number}`), next.noChecks!.push(number);
@@ -159,8 +159,8 @@ function checkBudget(spend: Spend | undefined, cursor: Cursor, reasons: string[]
   cursor.budget = over.alerted;
   return over.stop.map((id) => {
     const spent = spend.costs.find((c) => c.id === id)!.total;
-    const limit = taskLimit(spend.budget, id);
-    return { id, note: limit !== undefined && spent > limit ? `over budget, ${usd(spent)} of ${usd(limit)}` : "the plan is over budget" };
+    const edge = taskStop(spend.budget, id);
+    return { id, note: edge && spent > edge.at ? `over budget, ${usd(spent)} of ${edge.overage ? stopText(edge) : usd(edge.limit)}` : "the plan is over budget" };
   });
 }
 

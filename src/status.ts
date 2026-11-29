@@ -59,7 +59,6 @@ export function statusView(repo: Repo, style: Style, armed: boolean, now = Date.
     [
       armed ? style.green("Watcher on") : style.red("Watcher off, so nothing will wake the orchestrator"),
       budget.plan !== undefined ? `${usd(spent)} of ${usd(budget.plan)} spent` : `${usd(spent)} spent`,
-      ...(plan?.automerge ? [style.yellow("Automerge on")] : []),
     ].join(style.dim("  ·  ")),
     ...(limit ? [style.yellow(`Waiting for the usage limit to reset at ${resetPhrase(limit, now)}. Workers are paused, and no task or review starts until then.`)] : []),
     ...settingLines(repo).map((s) => (s.bad ? style.red(s.line) : style.dim(s.line))),
@@ -67,6 +66,8 @@ export function statusView(repo: Repo, style: Style, armed: boolean, now = Date.
   const body = sectionLines(sections, style, (r) => [r.cells.length - 1]);
   return [...head, ...(tasks.length || waiting.length || own.length ? body : ["", "No tasks yet."])].join("\n");
 }
+
+const MAX_RISK_GONE = "automerge.maxRisk in .foreman/config.json does nothing now. Set checkIns.merging instead: 2 merges low-risk PRs, 1 up to medium and 0 up to high";
 
 // A bad value comes back as a problem line, so status and the pane still show the run while the user fixes the setting.
 export function settingLines(repo: Repo): { line: string; bad?: true }[] {
@@ -78,7 +79,8 @@ export function settingLines(repo: Repo): { line: string; bad?: true }[] {
       return [{ line: (err as Error).message, bad: true as const }];
     }
   };
-  return [...shown(() => checkInLines(checkIns(config))), ...shown(() => [overageLine(budgetOf(repo))])];
+  const retired = (config.automerge as Record<string, unknown> | undefined)?.maxRisk !== undefined ? [{ line: MAX_RISK_GONE, bad: true as const }] : [];
+  return [...shown(() => checkInLines(checkIns(config))), ...retired, ...shown(() => [overageLine(budgetOf(repo))])];
 }
 
 export function statusText(repo: Repo, style: Style): string {

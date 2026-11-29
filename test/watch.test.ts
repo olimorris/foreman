@@ -342,6 +342,28 @@ describe("a whole pass", () => {
     expect(third.reasons).toEqual([]);
   });
 
+  test("with a 25% overage on a $20 limit, a task runs to $25 and stops there, naming the limit and the overage", () => {
+    const tasks = [task("T1")];
+    const at = (usd: number): Probes => ({ ...probes({}), spend: () => ({ costs: [cost("T1", usd)], plan: usd, budget: { perTask: 20, plan: 100, overage: "25%" } }) });
+    expect(scan(tasks, start, at(24.99)).stop).toEqual([]);
+    expect(scan(tasks, start, at(25)).stop).toEqual([]);
+    const { calls, effects } = recording();
+    const r = scan(tasks, start, at(25.01));
+    applyPass(r, tasks, effects, 0);
+    expect(r.reasons).toEqual(["over-budget T1: $25.01 of its $20.00 limit plus $5.00 overage", "stopped T1"]);
+    expect(calls).toEqual(["stop T1: over budget, $25.01 of its $20.00 limit plus $5.00 overage"]);
+  });
+
+  test("the plan's limit stops every task at once, whatever the overage", () => {
+    const tasks = [task("T1")];
+    const p: Probes = { ...probes({}), spend: () => ({ costs: [cost("T1", 2)], plan: 41, budget: { perTask: 5, plan: 40, overage: "$10" } }) };
+    const { calls, effects } = recording();
+    const r = scan(tasks, start, p);
+    applyPass(r, tasks, effects, 0);
+    expect(r.reasons).toEqual(["over-budget plan: $41.00 of $40.00", "stopped T1"]);
+    expect(calls).toEqual(["stop T1: the plan is over budget"]);
+  });
+
   test("a plan over its limit stops every task, naming why", () => {
     const tasks = [task("T1")];
     const p: Probes = { ...probes({}), spend: () => ({ costs: [cost("T1", 2)], plan: 41, budget: { perTask: 5, plan: 40 } }) };

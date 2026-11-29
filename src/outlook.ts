@@ -1,11 +1,10 @@
-import { aboveRisk, allowNoChecks, changedFiles, latestVerdict, maxRisk, protectedHits, type LatestVerdict, type PrView, type Risk } from "./automerge.ts";
-import { loadConfig, protectedGlobs } from "./config.ts";
+import { aboveRisk, allowNoChecks, changedFiles, latestVerdict, mergeLimit, mergingLevel, protectedHits, type LatestVerdict, type PrView, type Risk } from "./automerge.ts";
+import { levelMeaning, loadConfig, protectedGlobs, type Level } from "./config.ts";
 import type { Repo } from "./paths.ts";
-import { loadPlan } from "./plan.ts";
 import type { Task } from "./state.ts";
 
 // An empty protected list means the changed files couldn't be listed.
-export type Hold = { tooRisky: Risk; max: Risk } | { protected: string[] } | { noChecks: true };
+export type Hold = { tooRisky: Risk; merging: Level } | { protected: string[] } | { noChecks: true };
 
 // A hold on a PR still waiting for its checks says it goes to the user once they pass.
 export type Outlook =
@@ -16,19 +15,19 @@ export type Outlook =
   | { state: "ineligible" };
 
 export type Rules = {
-  automerge: boolean;
+  merging: Level;
   verdict?: LatestVerdict;
   allowNoChecks: boolean;
-  maxRisk: Risk;
   protect: string[];
   changed(base: string, head: string): string[] | undefined;
 };
 
 export function outlook(repo: Repo, task: Task, pr?: PrView): Outlook {
-  // The pane asks every two seconds, so a plan without automerge stops before reading the verdict or listing files.
-  if (loadPlan(repo)?.automerge !== true) return { state: "ineligible" };
+  // The pane asks every two seconds, so at merging 3 it stops before reading the verdict or listing files.
+  const merging = mergingLevel(repo);
+  if (merging === 3) return { state: "ineligible" };
   const rules: Rules = {
-    automerge: true, verdict: latestVerdict(repo, task), allowNoChecks: allowNoChecks(repo), maxRisk: maxRisk(repo),
+    merging, verdict: latestVerdict(repo, task), allowNoChecks: allowNoChecks(repo),
     protect: protectedGlobs(loadConfig(repo)), changed: (base, head) => changedFiles(repo, base, head),
   };
   return decide(task, pr, rules);
@@ -36,7 +35,7 @@ export function outlook(repo: Repo, task: Task, pr?: PrView): Outlook {
 
 // Without a PR view, as in foreman status before the watcher has polled GitHub, the checks count as not run yet.
 export function decide(task: Task, pr: PrView | undefined, rules: Rules): Outlook {
-  if (!rules.automerge || rules.verdict?.verdict !== "approve" || task.status !== "pr-open") return { state: "ineligible" };
+  if (rules.merging === 3 || rules.verdict?.verdict !== "approve" || task.status !== "pr-open") return { state: "ineligible" };
   if (pr && !foremansPr(task, pr)) return { state: "ineligible" };
   const hold = holdOf(task, pr, rules);
   const held = hold ? { hold } : {};
@@ -62,7 +61,7 @@ function foremansPr(task: Task, pr: PrView): boolean {
 
 function holdOf(task: Task, pr: PrView | undefined, rules: Rules): Hold | undefined {
   const verdict = rules.verdict!;
-  if (aboveRisk(verdict.risk, rules.maxRisk)) return { tooRisky: verdict.risk ?? "medium", max: rules.maxRisk };
+  if (aboveRisk(verdict.risk, mergeLimit(rules.merging)!)) return { tooRisky: verdict.risk ?? "medium", merging: rules.merging };
   if (!rules.protect.length) return undefined;
   const hits = protectedHits(rules.protect, pr ? rules.changed(pr.base!, pr.sha!) : rules.changed(task.base, task.branch));
   return hits ? { protected: hits } : undefined;
@@ -70,9 +69,12 @@ function holdOf(task: Task, pr: PrView | undefined, rules: Rules): Hold | undefi
 
 export const holdOn = (o: Outlook): Hold | undefined => ("hold" in o ? o.hold : undefined);
 
+// The watcher's too-risky line ends with it too.
+export const tooRiskyText = (hold: { tooRisky: Risk; merging: Level }): string => `risk ${hold.tooRisky} is above merging ${hold.merging}, where ${levelMeaning("merging", hold.merging)}`;
+
 // What foreman status and the pane say under a PR that automerge leaves for the user.
 export function holdLine(hold: Hold): string {
-  if ("tooRisky" in hold) return `waits for you: risk ${hold.tooRisky} is above maxRisk ${hold.max}`;
+  if ("tooRisky" in hold) return `waits for you: ${tooRiskyText(hold)}`;
   if ("noChecks" in hold) return "waits for you: no checks ran on it, and automerge.allowNoChecks is off";
   if (!hold.protected.length) return "waits for you: it may touch a protected path, as its changed files couldn't be listed";
   return `waits for you: touches protected paths ${hold.protected.join(", ")}`;
