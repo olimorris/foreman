@@ -36,14 +36,18 @@ test("the summary says why each PR is where it is, how to test it and what to ch
   expect(md).toContain("- **feat: dark mode** (T6): blocked");
   expect(md).toContain("## Calls Foreman made for you\n\n- Search runs on Enter.");
   expect(md).toContain("## Calls Foreman made during the run\n\n- T1: Foreman accepted D-3, Exports keep the original audio. To undo it, comment on T1's PR or tell Foreman to overrule D-3.\n- T3: Should tags be case sensitive? Foreman's call: Lowercase them.");
-  expect(md).toContain("- Q-4 (T6): Which icon goes on the tag chip? Waiting for your answer.\n- D-2: Tag names are lowercase. Proposed by T3 and not decided yet.\n- Cut: JSON download, to make the deadline.");
+  expect(md).toContain("- Q-4 (T6): Which icon goes on the tag chip? Waiting for your answer.\n- D-2: Tag names are lowercase. Proposed by T3 and not decided yet.\n- Out of scope: JSON download, to make the deadline.");
 });
 
-test("the plan's head carries the calls and cuts", () => {
-  const p = parsePlan("# Plan: Notes\nDeadline: Friday\nCalls:\n- Search runs on Enter.\n- Footer counts all notes.\nCut:\n- JSON download\n\n## T1: feat: a\n- Owns: x\n\n### Intent\ni\n\n### Spec\ns\n");
+test("the plan's head carries the calls and what's out of scope", () => {
+  const p = parsePlan("# Plan: Notes\nDeadline: Friday\nCalls:\n- Search runs on Enter.\n- Footer counts all notes.\nOut of scope:\n- JSON download\n\n## T1: feat: a\n- Owns: x\n\n### Intent\ni\n\n### Spec\ns\n");
   expect(p.calls).toEqual(["Search runs on Enter.", "Footer counts all notes."]);
   expect(p.cut).toEqual(["JSON download"]);
   expect(p.deadline).toBe("Friday");
+});
+
+test("a plan written before the rename still reads its Cut list", () => {
+  expect(parsePlan("# Plan: Notes\nCut:\n- JSON download\n\n## T1: feat: a\n- Owns: x\n").cut).toEqual(["JSON download"]);
 });
 
 test("the terminal copy shows headings, bold and code as colour instead of Markdown marks", () => {

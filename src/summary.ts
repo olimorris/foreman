@@ -74,7 +74,7 @@ export function renderSummary(s: SummaryInput): string {
         "## Still open", "",
         ...s.asking.map((q) => `- ${q.id}${q.task ? ` (${q.task})` : ""}: ${q.question} Waiting for your answer.`),
         ...s.open.map((d) => `- ${d.id}: ${d.title}. Proposed by ${d.by} and not decided yet.`),
-        ...s.cut.map((c) => `- Cut: ${c}`), "",
+        ...s.cut.map((c) => `- Out of scope: ${c}`), "",
       ]
       : []),
   ].join("\n");

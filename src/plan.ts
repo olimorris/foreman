@@ -24,7 +24,7 @@ export function parsePlan(md: string): Plan {
   const deadline = head.match(/^Deadline:\s*(.+)$/im)?.[1]?.trim();
   const listAfter = (label: string) => head.match(new RegExp(`^${label}:\\s*\\n((?:\\s*-\\s+.+\\n?)+)`, "im"))?.[1]?.split("\n").map((l) => l.replace(/^\s*-\s+/, "").trim()).filter(Boolean) ?? [];
   const calls = listAfter("Calls");
-  const cut = listAfter("Cut");
+  const cut = listAfter("(?:Out of scope|Cut)");
   const tasks = sections.map((section) => {
     const [first = "", ...rest] = section.split("\n");
     const m = first.match(/^([A-Za-z0-9][A-Za-z0-9-]*):\s*(.+)$/);

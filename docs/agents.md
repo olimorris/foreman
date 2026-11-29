@@ -33,12 +33,12 @@ Uninstall: `brew uninstall foreman` removes the command and the plugin, but not 
 
 1. The user opens their terminal in their repo and runs `foreman up`. The orchestrator starts in that pane, with the status pane beside it, or in its own tab in Orca. Worker tabs open in the same terminal session. Outside a terminal Foreman supports, it opens a new session named `foreman-<repo>` instead. If the user has run it in this repo before, the orchestrator carries on its last conversation.
 2. The user gives the orchestrator a backlog and a deadline in plain words, or points it at a file.
-3. The orchestrator asks about anything unclear, then writes one plan: the tasks, what runs first, which model each task runs on and what it would cut. If each backlog item became one task, nothing is cut and no decision is open, it starts straight away and shows the plan. Otherwise it waits for the user to approve it.
+3. The orchestrator asks about anything unclear, then writes one plan: the tasks, what runs first, which model each task runs on and what it would leave out of scope. If each backlog item became one task, nothing is out of scope and no decision is open, it starts straight away and shows the plan. Otherwise it waits for the user to approve it.
 4. Workers start, up to `workers.max` at once. A task waits for the tasks it depends on, and for any running task that owns the same files.
 5. When a worker finishes, the reviewer checks it and sends feedback until it's right. Then Foreman pushes the branch and opens the PR.
 6. A task that depends on one other task starts on top of that task's branch once its PR is approved and open, even when they share files, unless `workers.stack` is `false`. That task may itself be built on another one, so PRs can form a chain. Each PR says which PR to merge first, and when one merges, Foreman moves the PR above it to the next branch down.
 7. When a PR merges, Foreman removes that task's worktree and tab, asks the other workers to rebase and starts the tasks that were waiting on it.
-8. At the end, Foreman writes `.foreman/summary.md`: the PRs in review order, how to test each, the assumptions to check and the calls Foreman made on its own.
+8. At the end, Foreman writes `.foreman/summary.md`: the PRs in review order, how to test each, the assumptions to check, the calls Foreman made on its own and what the plan left out of scope.
 
 The user talks to the orchestrator in its tab for anything about the plan or a task. Changing settings, checking on the run and fixing setup are things you can help with from outside.
 
@@ -73,7 +73,7 @@ A decision is a rule that affects more than one task, like the shape of an API. 
 
 ## Steering and stopping
 
-- For anything about the plan, such as adding, changing or cutting a task, or stopping the run, the user tells the orchestrator in its tab. There's no single command that stops everything.
+- For anything about the plan, such as adding, changing or removing a task, or stopping the run, the user tells the orchestrator in its tab. There's no single command that stops everything.
 - To steer one worker, the user can open its tab, named like `W1 · T1: add tags to notes`, and type to it.
 - To stop one worker, the user asks the orchestrator to pause it, which closes its tab. Its commits stay on its branch and uncommitted work stays in its worktree. `foreman resume <task>` reopens its session where it left off.
 - If the user closes a worker's tab, the orchestrator notices and asks whether to resume the task or tear it down. It never discards unmerged work without the user's yes.
