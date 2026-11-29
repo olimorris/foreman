@@ -209,8 +209,33 @@ describe("merging approved PRs", () => {
     expect(scan([task("T1")], start, probes(failing, { protect: ["migrations/**"], changed: ["migrations/1.sql"] }), tracked).reasons).toEqual(["check-failed T1 #41: test"]);
   });
 
-  test("a head the merge was refused for isn't tried again", () => {
-    expect(scan([task("T1")], { ...start, unmergeable: { "41": "abc" } }, probes(open()), tracked).merge).toEqual([]);
+  test("a failing check that's rerun and passes on the same commit merges", () => {
+    const failed = scan([task("T1")], start, probes(open({ checks: [{ name: "test", state: "fail" }] })), tracked);
+    expect(failed.reasons).toEqual(["check-failed T1 #41: test"]);
+    const rerun = scan([task("T1")], failed.cursor, probes(open({ checks: [{ name: "test", state: "pending" }] })), tracked);
+    expect(rerun).toMatchObject({ merge: [], reasons: [] });
+    expect(scan([task("T1")], rerun.cursor, probes(open()), tracked).merge).toEqual([{ id: "T1", number: 41, sha: "abc" }]);
+  });
+
+  test("the same failure on an unchanged PR is reported once, and a different failure is reported too", () => {
+    const failing = (...names: string[]) => probes(open({ checks: names.map((name) => ({ name, state: "fail" as const })) }));
+    const first = scan([task("T1")], start, failing("test"), tracked);
+    const again = scan([task("T1")], first.cursor, failing("test"), tracked);
+    expect(again.reasons).toEqual([]);
+    expect(scan([task("T1")], again.cursor, failing("test", "lint"), tracked).reasons).toEqual(["check-failed T1 #41: test, lint"]);
+  });
+
+  test("a check that fails again after passing is reported again", () => {
+    const failing = probes(open({ checks: [{ name: "test", state: "fail" }] }));
+    const first = scan([task("T1")], start, failing, tracked);
+    const passed = scan([task("T1")], first.cursor, probes(open()), tracked);
+    expect(scan([task("T1")], passed.cursor, failing, tracked).reasons).toEqual(["check-failed T1 #41: test"]);
+  });
+
+  test("a cursor from an older watcher, which keyed refused merges to a commit, still loads and the PR is tried again", () => {
+    const r = scan([task("T1")], { ...start, unmergeable: { "41": "abc" } }, probes(open()), tracked);
+    expect(r.merge).toEqual([{ id: "T1", number: 41, sha: "abc" }]);
+    expect(r.cursor.unmergeable).toBeUndefined();
   });
 });
 
