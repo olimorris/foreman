@@ -23,7 +23,7 @@ export type Rules = {
   now: number;
 };
 
-// GitHub registers a new PR's checks some seconds after it opens, and the watcher can poll before then.
+// Only when GitHub's check suites couldn't be read, since a suite can appear a moment after the push.
 export const CHECKS_GRACE_MS = 5 * 60_000;
 
 export function outlook(repo: Repo, task: Task, pr?: PrView): Outlook {
@@ -55,8 +55,19 @@ export function decide(task: Task, pr: PrView | undefined, rules: Rules): Outloo
   return { state: "merge" };
 }
 
-// An empty list looks the same in a repo whose CI hasn't registered its checks yet and in one with no CI, so only time tells them apart.
-const checksMayStart = (pr: PrView, now: number): boolean => pr.seenAt !== undefined && now - pr.seenAt < CHECKS_GRACE_MS;
+// An empty list looks the same in a repo whose CI hasn't registered its checks yet and in one with no CI, so the head's check suites tell them apart.
+function checksMayStart(pr: PrView, now: number): boolean {
+  if (pr.checksComing !== undefined) return pr.checksComing;
+  return pr.seenAt !== undefined && now - pr.seenAt < CHECKS_GRACE_MS;
+}
+
+export type Suite = { app: string; status: string; runs: number };
+
+// Apps like claude and mintlify register a suite that stays queued forever without a run, so only Actions or a suite that started a run counts.
+export function checksComing(suites: Suite[] | undefined): boolean | undefined {
+  if (!suites?.length) return undefined;
+  return suites.some((s) => s.status !== "completed" && (s.app === "github-actions" || s.runs > 0));
+}
 
 function foremansPr(task: Task, pr: PrView): boolean {
   if (pr.state !== "OPEN" || pr.draft || !pr.sha) return false;

@@ -17,14 +17,14 @@ import { taskDir } from "./paths.ts";
 import { inFlight, loadTasks, type Task } from "./state.ts";
 import { next, tabOpen, transition, type Event } from "./lifecycle.ts";
 import { checksOf, mergePr, repoMergeMethod, type Check, type Merge, type MergeMethod } from "./automerge.ts";
-import { outlook, tooRiskyText, type Outlook } from "./outlook.ts";
+import { checksComing, outlook, tooRiskyText, type Outlook, type Suite } from "./outlook.ts";
 import { blockLine, syncBlocks, type PermissionBlock } from "./permissions.ts";
 import { busy, commandName, isWorker, pidAlive, processesIn, sample, tidy, unstoppableLine, type CpuSample, type Proc } from "./procs.ts";
 import { andList, clip } from "./text.ts";
 import { needsOrchestrator, sync } from "./sync.ts";
 import { holder, take } from "./lock.ts";
 
-export type PrState = { state: string; comments: number; base?: string; head?: string; sha?: string; draft?: boolean; checks?: Check[]; seenAt?: number };
+export type PrState = { state: string; comments: number; base?: string; head?: string; sha?: string; draft?: boolean; checks?: Check[]; seenAt?: number; checksComing?: boolean };
 export type TrackedPr = { key: string; number: number; base?: string };
 export type Stall = { since: number; nudged: boolean; escalated: boolean; cpu?: CpuSample; measuredAt?: number; busyAt?: number };
 export type Cursor = { events: Record<string, number>; main?: string; prs?: Record<string, PrState>; budget?: Record<string, number>; stalls?: Record<string, Stall>; restarts?: Record<string, number>; unstoppable?: number[]; limit?: UsageLimit; limitEnded?: number; held?: string[]; unmergeable?: Record<string, string>; noChecks?: number[]; tooRisky?: number[]; protected?: number[]; breaking?: number[]; blocks?: string[] };
@@ -35,6 +35,7 @@ export type Probes = {
   mainSha(): string | undefined;
   alive(task: Task): boolean;
   pr?(number: number): PrState | undefined;
+  suites?(sha: string): Suite[] | undefined;
   lastActivity?(task: Task): number | undefined;
   processes?(task: Task): Proc[];
   limit?(task: Task): LimitHit | undefined;
@@ -103,12 +104,14 @@ export function scan(tasks: Task[], cursor: Cursor, probes: Probes, prs: Tracked
     const seen = next.prs![`${number}`];
     // Kept in the cursor so a restarted watcher doesn't give a PR that has no checks a fresh wait for them.
     const seenAt = seen?.sha === polled.sha && seen?.seenAt !== undefined ? seen.seenAt : (clock?.now ?? Date.now());
-    const now: PrState = { ...polled, seenAt };
+    const task = tasks.find((t) => t.id === key);
+    // Only a task PR with no checks asks, so PRs with checks cost no extra gh call.
+    const coming = task && !polled.checks?.length && polled.sha ? checksComing(probes.suites?.(polled.sha)) : undefined;
+    const now: PrState = { ...polled, seenAt, ...(coming === undefined ? {} : { checksComing: coming }) };
     if (seen && now.comments > seen.comments) reasons.push(`pr-comments ${key} #${number} (+${now.comments - seen.comments})`);
     if (now.state === "MERGED" && seen?.state !== "MERGED") reasons.push(base && now.base && now.base !== base ? `merged-early ${key} #${number} into ${now.base}` : `merged ${key} #${number}`);
     if (now.state === "CLOSED" && seen?.state !== "CLOSED") reasons.push(`closed ${key} #${number}${stackedOnto(tasks, key)}`);
     next.prs![`${number}`] = now;
-    const task = tasks.find((t) => t.id === key);
     // A head whose failing check or refused merge was already reported is skipped, or the orchestrator would hear about it every poll.
     if (!task || !probes.outlook || !now.sha || next.unmergeable![`${number}`] === now.sha) continue;
     const o = probes.outlook(task, now);
@@ -335,6 +338,17 @@ function ghPr(root: string, number: number): PrState | undefined {
   };
 }
 
+function ghSuites(root: string, sha: string): Suite[] | undefined {
+  const r = run(["gh", "api", `repos/{owner}/{repo}/commits/${sha}/check-suites?per_page=100`], { cwd: root });
+  if (r.code !== 0) return undefined;
+  try {
+    const body = JSON.parse(r.stdout) as { check_suites?: { app?: { slug?: string }; status: string; latest_check_runs_count?: number }[] };
+    return (body.check_suites ?? []).map((s) => ({ app: s.app?.slug ?? "", status: s.status, runs: s.latest_check_runs_count ?? 0 }));
+  } catch {
+    return undefined;
+  }
+}
+
 // A closed or early-merged PR stays "pr-open" in the task's status, and foreman next must not start new work on its branch.
 function recordPrs(repo: Repo, tasks: Task[], prs: TrackedPr[], seen: Record<string, PrState>): void {
   for (const { key, number } of prs) {
@@ -418,7 +432,7 @@ export async function watchFor(repo: Repo, base: string, term: Terminal, { signa
         blocks = syncBlocks(repo, tasks);
       } catch {}
       const prs = trackedPrs(tasks, loadDecisions(repo)).filter((p) => !["MERGED", "CLOSED"].includes(cursor.prs?.[`${p.number}`]?.state ?? ""));
-      const result = scan(tasks, cursor, { ...probes, pr: ghDue ? (n) => ghPr(repo.root, n) : undefined, processes: (t) => procs.get(t.id) ?? [], blocks: () => blocks }, prs, { now: Date.now(), stallMs, waiting });
+      const result = scan(tasks, cursor, { ...probes, pr: ghDue ? (n) => ghPr(repo.root, n) : undefined, suites: (sha) => ghSuites(repo.root, sha), processes: (t) => procs.get(t.id) ?? [], blocks: () => blocks }, prs, { now: Date.now(), stallMs, waiting });
       cursor = result.cursor;
       recordPrs(repo, tasks, prs, cursor.prs ?? {});
       result.reasons.unshift(...untidy);

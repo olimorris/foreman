@@ -5,7 +5,7 @@ import { saveConfig, type Level } from "../src/config.ts";
 import { loadPlan, parsePlan, savePlan, updatePlan } from "../src/plan.ts";
 import type { Repo } from "../src/paths.ts";
 import { withTasks, type Task } from "../src/state.ts";
-import { decide } from "../src/outlook.ts";
+import { decide, type Suite } from "../src/outlook.ts";
 import { scan, type Clock, type Cursor, type PrState, type Probes, type TrackedPr } from "../src/watch.ts";
 import { tempRepo } from "./helpers.ts";
 
@@ -19,14 +19,14 @@ const open = (extra: Partial<PrState> = {}): PrState => ({ state: "OPEN", commen
 const tracked: TrackedPr[] = [{ key: "T1", number: 41, base: "main" }];
 const start: Cursor = { events: {}, main: "aaa" };
 
-type Opts = { now?: number; merging?: Level; approved?: boolean; noChecks?: boolean; risk?: Risk | null; breaking?: string; protect?: string[]; changed?: string[] | null | (() => string[]) };
+type Opts = { suites?: Suite[]; now?: number; merging?: Level; approved?: boolean; noChecks?: boolean; risk?: Risk | null; breaking?: string; protect?: string[]; changed?: string[] | null | (() => string[]) };
 
 // risk null stands for an old verdict written before the reviewer gave one.
 function probes(pr: PrState, opts: Opts = {}): Probes {
   const verdict = { verdict: opts.approved === false ? ("changes" as const) : ("approve" as const), ...(opts.risk === null ? {} : { risk: opts.risk ?? "low" }), ...(opts.breaking ? { breaking: true, breaking_note: opts.breaking } : {}) };
   const changed = () => (typeof opts.changed === "function" ? opts.changed() : opts.changed === null ? undefined : opts.changed ?? []);
   const rules = { merging: opts.merging ?? 2, verdict, allowNoChecks: opts.noChecks ?? false, protect: opts.protect ?? [], changed, now: opts.now ?? Date.now() };
-  return { events: () => [], mainSha: () => "aaa", alive: () => true, pr: () => pr, outlook: (task, view) => decide(task, view, rules) };
+  return { events: () => [], mainSha: () => "aaa", alive: () => true, pr: () => pr, suites: () => opts.suites, outlook: (task, view) => decide(task, view, rules) };
 }
 
 describe("merging approved PRs", () => {
@@ -43,7 +43,7 @@ describe("merging approved PRs", () => {
     expect(r.cursor.prs!["41"]!.seenAt).toBe(0);
   });
 
-  test("a PR still with no checks five minutes after its head was first seen waits, and the orchestrator hears about it once per PR", () => {
+  test("when its check suites can't be read, a PR still with no checks five minutes after its head was first seen waits, and the orchestrator hears about it once per PR", () => {
     const bare = open({ checks: [] });
     const seen = scan([task("T1")], start, probes(bare, { now: 0 }), tracked, at(0)).cursor;
     const first = scan([task("T1")], seen, probes(bare, { now: later }), tracked, at(later));
@@ -60,6 +60,27 @@ describe("merging approved PRs", () => {
     const passed = scan([task("T1")], pending.cursor, probes(open(), { now: 2 * later }), tracked, at(2 * later));
     expect([seen, pending, passed].flatMap((r) => r.reasons)).toEqual([]);
     expect(passed.merge).toEqual([{ id: "T1", number: 41, sha: "abc" }]);
+  });
+
+  test("a PR whose Actions suite is queued with no runs yet waits for its checks, however long it takes", () => {
+    const actions: Suite[] = [{ app: "github-actions", status: "queued", runs: 0 }, { app: "claude", status: "queued", runs: 0 }];
+    const seen = scan([task("T1")], start, probes(open({ checks: [] }), { now: 0, suites: actions }), tracked, at(0));
+    const r = scan([task("T1")], seen.cursor, probes(open({ checks: [] }), { now: 2 * later, suites: actions }), tracked, at(2 * later));
+    expect([seen, r].flatMap((x) => x.reasons)).toEqual([]);
+    expect(r.merge).toEqual([]);
+    expect(r.cursor.prs!["41"]!.checksComing).toBe(true);
+  });
+
+  test("a PR whose only unfinished suites are queued with no runs has no checks on the first poll", () => {
+    const idle: Suite[] = [{ app: "claude", status: "queued", runs: 0 }, { app: "mintlify", status: "queued", runs: 0 }, { app: "greptile-apps", status: "completed", runs: 1 }];
+    expect(scan([task("T1")], start, probes(open({ checks: [] }), { now: 0, suites: idle }), tracked, at(0)).reasons).toEqual(["no-checks T1 #41"]);
+  });
+
+  test("a PR with checks never asks GitHub for its check suites", () => {
+    let asked = 0;
+    const p = { ...probes(open()), suites: () => (asked++, []) };
+    scan([task("T1")], start, p, tracked);
+    expect(asked).toBe(0);
   });
 
   test("a push restarts the wait for checks, and a restarted watcher keeps the head's first sighting", () => {
