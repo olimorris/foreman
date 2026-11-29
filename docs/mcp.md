@@ -1,6 +1,6 @@
 # Foreman's MCP server
 
-The `foreman` CLI is for people. The MCP server, started by `foreman mcp`, is for the orchestrator and workers. D-16 records the split. D-17 and D-21 cover the MCP tasks. All three reach `docs/decisions/` in the next decisions PR. `docs/findings.md` has what was checked against Claude Code.
+The `foreman` CLI is for people. The MCP server, started by `foreman mcp`, is for the orchestrator and workers. D-16 records the split. D-17 and D-21 cover the MCP tasks. All three reach `docs/decisions/` in the next decisions PR. `src/agents/claude/README.md` has what was checked against Claude Code.
 
 ## Why
 
@@ -45,7 +45,7 @@ An earlier version of this note argued against a server, because every command w
 ## Still on the CLI
 
 - Everything people run, like `up`, `doctor`, `pane` and `status`.
-- `foreman hook`, which runs Claude Code's hooks.
+- `foreman hook`, which answers the coding agent's events, such as Claude Code's hooks.
 - The agent commands, until T32 removes them.
 
 ## Trade-offs

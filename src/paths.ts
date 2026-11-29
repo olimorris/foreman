@@ -5,10 +5,16 @@ import { run } from "./exec.ts";
 
 export type Repo = { root: string; foreman: string };
 
+const repos = new Map<string, Repo>();
+
+// Choosing the coding agent reads the repo's config, so a command that finds its repo too would otherwise run git twice.
 export function findRepo(cwd = process.cwd()): Repo {
+  const known = repos.get(cwd);
+  if (known) return { ...known };
   const r = run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd });
   if (r.code !== 0) throw new Error(`not inside a git repository: ${cwd}`);
   const root = dirname(realpathSync(r.stdout.trim()));
+  repos.set(cwd, { root, foreman: join(root, ".foreman") });
   return { root, foreman: join(root, ".foreman") };
 }
 
@@ -63,6 +69,5 @@ export function stableRoot(root: string, exists: (path: string) => boolean = exi
 
 export const pluginRoot = stableRoot(resolve(import.meta.dir, ".."));
 
-export function pluginArgs(): string[] {
-  return pluginRoot.includes("/.claude/plugins/") ? [] : ["--plugin-dir", pluginRoot];
-}
+// Each agent adds its own lines to these.
+export const sharedPrompt = (role: "orchestrator" | "worker" | "reviewer", root = pluginRoot) => readFileSync(join(root, "prompts", `${role}.md`), "utf8");

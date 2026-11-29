@@ -73,8 +73,8 @@ test("while the account waits for its usage limit, the pane says when work resum
 
 test("open permission blocks move their task to Needs you, the orchestrator with what was blocked and a worker as one [Blocked] line", () => {
   const blocks: PermissionBlock[] = [
-    { role: "worker", task: "T2", worker: "W1", id: "x1", at: at(2), kind: "prompt", tool: "Bash", target: "gh pr merge 41", rule: "Bash(gh pr merge *)" },
-    { role: "orchestrator", id: "o1", at: at(1), kind: "auto-mode", tool: "Bash", target: "gh run list", rule: "Bash(gh run list *)" },
+    { role: "worker", task: "T2", worker: "W1", id: "x1", at: at(2), kind: "prompt", tool: "Bash", action: "run", target: "gh pr merge 41", rule: "Bash(gh pr merge *)" },
+    { role: "orchestrator", id: "o1", at: at(1), kind: "judged", tool: "Bash", action: "run", target: "gh run list", rule: "Bash(gh run list *)" },
   ];
   const lines = render({ ...sample, blocks }, 90);
   const find = (s: string) => lines.findIndex((l) => l.includes(s));

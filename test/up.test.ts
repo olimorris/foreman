@@ -2,29 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { saveConfig, telegramPlugins, telegramSetup } from "../src/config.ts";
-import { telegramChecks } from "../src/doctor.ts";
-import { handoffCommand, lastOrchestratorSession, orchestratorCommand, opensStatusPane, orchestratorModel, orchestratorRunning, orchestratorSessionName, orchestratorTelegram, socketAnswers, whereToStart } from "../src/up.ts";
-import { recordSession, sessionsFile, transcriptDir } from "../src/transcripts.ts";
+import { saveConfig } from "../src/config.ts";
+import { handoffCommand, lastOrchestratorSession, opensStatusPane, orchestratorLaunch, orchestratorModel, orchestratorRunning, orchestratorSessionName, socketAnswers, whereToStart } from "../src/up.ts";
+import { recordSession, sessionsFile } from "../src/sessions.ts";
+import { transcriptDir } from "../src/agents/claude/history.ts";
 import { socketPath, stableRoot } from "../src/paths.ts";
 import { fakeTerminal, tempRepo } from "./helpers.ts";
-
-test("the orchestrator's command has no --model without one", () => {
-  expect(orchestratorCommand(["--plugin-dir", "/p"], "/s.sock", undefined, false)).not.toContain("--model");
-});
-
-test("the orchestrator's command passes the model to claude", () => {
-  const cmd = orchestratorCommand(["--plugin-dir", "/p"], "/s.sock", "opus", false);
-  expect(cmd.slice(cmd.indexOf("--model"), cmd.indexOf("--model") + 2)).toEqual(["--model", "opus"]);
-});
-
-test("the orchestrator can't run the foreman CLI, and no foreman command is allowed", () => {
-  const cmd = orchestratorCommand([], "/s.sock", undefined, false);
-  expect(cmd[cmd.indexOf("--disallowedTools") + 1]).toBe("Bash(foreman *)");
-  const allowed = cmd.slice(cmd.indexOf("--allowedTools") + 1, cmd.indexOf("--disallowedTools"));
-  expect(allowed.length).toBeGreaterThan(0);
-  expect(allowed.every((a) => a.startsWith("mcp__foreman__"))).toBe(true);
-});
 
 test("orchestratorModel comes from the config, and --model wins", () => {
   const repo = tempRepo();
@@ -61,16 +44,13 @@ describe("the orchestrator's last conversation", () => {
     recordSession(sessionsFile(repo), "second");
     const last = lastOrchestratorSession(repo, always);
     expect(last).toBe("second");
-    const cmd = orchestratorCommand([], "/s.sock", undefined, false, last);
-    expect(cmd.slice(cmd.indexOf("--resume"), cmd.indexOf("--resume") + 2)).toEqual(["--resume", "second"]);
-    expect(cmd).toContain("--agent");
-    expect(cmd).not.toContain("--continue");
+    expect(orchestratorLaunch(repo, "/s.sock", undefined, last).resume).toBe("second");
   });
 
   test("a repo with no recorded conversation starts a new one", () => {
     const repo = tempRepo();
     expect(lastOrchestratorSession(repo, always)).toBeUndefined();
-    expect(orchestratorCommand([], "/s.sock", undefined, false, undefined)).not.toContain("--resume");
+    expect(orchestratorLaunch(repo, "/s.sock").resume).toBeUndefined();
   });
 
   test("a recorded conversation Claude Code has no transcript for is skipped, since claude --resume would exit at once", () => {
@@ -98,86 +78,15 @@ describe("the orchestrator's last conversation", () => {
   });
 });
 
-const flag = (cmd: string[], name: string) => (cmd.includes(name) ? cmd[cmd.indexOf(name) + 1] : undefined);
-
-describe("start-up context", () => {
-  test("the orchestrator gets only the built-in tools it uses and only Foreman's MCP server", () => {
-    const cmd = orchestratorCommand([], "/s.sock", undefined, false);
-    expect(flag(cmd, "--tools")).toBe("Bash");
-    expect(cmd).toContain("--strict-mcp-config");
-  });
-
-  test("with Telegram on, the orchestrator keeps the user's MCP servers so the plugin's server still starts", () => {
-    const cmd = orchestratorCommand([], "/s.sock", undefined, ["telegram@claude-plugins-official"]);
-    expect(cmd).toContain("--tools");
-    expect(cmd).not.toContain("--strict-mcp-config");
-  });
+test("the orchestrator's session gets pings only when the repo turns Telegram on, even with an empty setting", () => {
+  const repo = tempRepo();
+  expect(orchestratorLaunch(repo, "/s.sock").pings).toBe(false);
+  saveConfig(repo, { telegram: {} });
+  expect(orchestratorLaunch(repo, "/s.sock").pings).toBe(true);
 });
 
-describe("Telegram", () => {
-  test("without the setting, the orchestrator starts as before", () => {
-    const repo = tempRepo();
-    expect(orchestratorTelegram(repo)).toBe(false);
-    const cmd = orchestratorCommand([], "/s.sock", undefined, false);
-    expect(cmd).not.toContain("--channels");
-    expect(cmd).not.toContain("--settings");
-  });
-
-  test("with the setting, the orchestrator loads the installed plugin as a channel", () => {
-    const cmd = orchestratorCommand([], "/s.sock", undefined, ["telegram@anthropic-plugin-directory"]);
-    expect(flag(cmd, "--channels")).toBe("plugin:telegram@anthropic-plugin-directory");
-    expect(JSON.parse(flag(cmd, "--settings")!)).toEqual({ enabledPlugins: { "telegram@anthropic-plugin-directory": true } });
-    expect(cmd.slice(-2)).toEqual(["-n", "foreman"]);
-  });
-
-  test("with two copies installed, the orchestrator loads the official one and turns the other off", () => {
-    const cmd = orchestratorCommand([], "/s.sock", undefined, ["telegram@anthropic-plugin-directory", "telegram@claude-plugins-official"]);
-    expect(flag(cmd, "--channels")).toBe("plugin:telegram@claude-plugins-official");
-    expect(JSON.parse(flag(cmd, "--settings")!).enabledPlugins).toEqual({ "telegram@anthropic-plugin-directory": false, "telegram@claude-plugins-official": true });
-  });
-
-  test("with the setting but no plugin installed, the orchestrator still asks for the official one", () => {
-    const cmd = orchestratorCommand([], "/s.sock", undefined, []);
-    expect(flag(cmd, "--channels")).toBe("plugin:telegram@claude-plugins-official");
-  });
-
-  test("the installed plugins come from Claude Code's plugin list", () => {
-    const dir = mkdtempSync(join(tmpdir(), "foreman-claude-"));
-    expect(telegramPlugins(dir)).toEqual([]);
-    mkdirSync(join(dir, "plugins"));
-    writeFileSync(join(dir, "plugins", "installed_plugins.json"), JSON.stringify({ version: 2, plugins: { "telegram@anthropic-plugin-directory": [], "slack@claude-plugins-official": [] } }));
-    expect(telegramPlugins(dir)).toEqual(["telegram@anthropic-plugin-directory"]);
-  });
-
-  test("the setup reads the plugin's token and allowlist", () => {
-    const dir = mkdtempSync(join(tmpdir(), "foreman-telegram-"));
-    const saved = process.env.TELEGRAM_BOT_TOKEN;
-    delete process.env.TELEGRAM_BOT_TOKEN;
-    try {
-      expect(telegramSetup(dir)).toEqual({ token: false, chats: [], access: join(dir, "access.json") });
-      writeFileSync(join(dir, ".env"), "TELEGRAM_BOT_TOKEN=123:abc\n");
-      writeFileSync(join(dir, "access.json"), JSON.stringify({ dmPolicy: "allowlist", allowFrom: ["412587349"] }));
-      expect(telegramSetup(dir)).toEqual({ token: true, chats: ["412587349"], access: join(dir, "access.json") });
-    } finally {
-      if (saved !== undefined) process.env.TELEGRAM_BOT_TOKEN = saved;
-    }
-  });
-
-  test("foreman doctor checks the plugin only when the setting is on", () => {
-    const paired = () => ({ token: true, chats: ["1"], access: "" });
-    const on = { telegram: { when: "the run is finished" } };
-    expect(telegramChecks({}, [], paired)).toEqual([]);
-    expect(telegramChecks(on, [], paired)[0]).toMatchObject({ ok: false, detail: expect.stringContaining("/plugin install telegram@claude-plugins-official") });
-    expect(telegramChecks(on, ["telegram@x"], () => ({ token: false, chats: [], access: "" }))[0]).toMatchObject({ ok: false, detail: expect.stringContaining("/telegram:configure") });
-    expect(telegramChecks(on, ["telegram@x"], () => ({ token: true, chats: [], access: "" }))[0]).toMatchObject({ ok: false, detail: expect.stringContaining("/telegram:access pair") });
-    expect(telegramChecks(on, ["telegram@x"], paired)[0]).toMatchObject({ ok: true });
-  });
-
-  test("an empty setting is on, with a default for when to ping", () => {
-    const repo = tempRepo();
-    saveConfig(repo, { telegram: {} });
-    expect(orchestratorTelegram(repo)).toBeArray();
-  });
+test("the orchestrator can't run the foreman CLI", () => {
+  expect(orchestratorLaunch(tempRepo(), "/s.sock").grants.denyShell).toEqual(["foreman"]);
 });
 
 describe("Homebrew", () => {

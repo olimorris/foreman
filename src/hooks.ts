@@ -1,31 +1,27 @@
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
-import { alwaysRules, loadConfig, neverRules, telegramSetup, telegramWhen, type TelegramSetup } from "./config.ts";
+import type { AgentEvent, Call, EventReply } from "./agent.ts";
+import { agent } from "./agents/index.ts";
+import { alwaysRules, loadConfig, neverRules, telegramWhen } from "./config.ts";
 import { isInside, type Repo } from "./paths.ts";
+import { recordSession, sessionsFile } from "./sessions.ts";
 import type { Terminal } from "./terminal.ts";
 import { inFlight, loadTasks, type Task } from "./state.ts";
-import { hookBlock, recordBlocks, type HookFields, type PermissionBlock, type Who } from "./permissions.ts";
+import { eventBlock, recordBlocks, type PermissionBlock, type Who } from "./permissions.ts";
 import { watcherArmed } from "./watch.ts";
-
-export type HookInput = HookFields & {
-  hook_event_name?: string;
-  cwd: string;
-};
 
 export type LockContext =
   | { role: "orchestrator"; repo: Repo }
   | { role: "worker"; repo: Repo; task?: Task };
 
-const EDIT_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
-
-export function areaLock(input: HookInput, ctx: LockContext, scratch = scratchDirs()): string | undefined {
-  const tool = input.tool_name ?? "";
-  const isBash = tool === "Bash";
-  if (!isBash && !EDIT_TOOLS.includes(tool)) return undefined;
-  const merges = mergeOrPush(input);
+// cwd is the session's real path, which paths in the call are relative to.
+export function areaLock(call: Call, cwd: string, ctx: LockContext, scratch = scratchDirs()): string | undefined {
+  if (call.kind === "other") return undefined;
+  const isBash = call.kind === "shell";
+  const merges = mergeOrPush(call);
   if (merges) return merges;
-  const targets = writeTargets(input);
+  const targets = call.kind === "shell" ? bashWriteTargets(call.command, cwd) : call.paths.map((p) => resolve(cwd, p));
   const { repo } = ctx;
   const worktrees = join(repo.foreman, "worktrees");
 
@@ -37,7 +33,7 @@ export function areaLock(input: HookInput, ctx: LockContext, scratch = scratchDi
 
   const task = ctx.task;
   if (!task) return "This worker's FOREMAN_TASK isn't a known task. Stop and tell the user.";
-  if (!isInside(input.cwd, task.worktree)) {
+  if (!isInside(cwd, task.worktree)) {
     return `This worker is running outside its worktree (${task.worktree}). Workers never work in the main checkout. Stop and tell the user.`;
   }
   for (const p of targets) {
@@ -61,17 +57,10 @@ export function owned(rel: string, globs: string[]): boolean {
   return globs.some((g) => new Bun.Glob(g.endsWith("/") ? `${g}**` : g).match(rel));
 }
 
-// Claude Code's session scratchpad lives under /tmp, which macOS links to /private/tmp, while TMPDIR points elsewhere.
+// A coding agent's session scratchpad, like Claude Code's, lives under /tmp, which macOS links to /private/tmp, while TMPDIR points elsewhere.
 export function scratchDirs(): string[] {
   const tmp = tmpdir();
   return [...new Set(["/tmp", "/private/tmp", tmp, realpathSync(tmp)])];
-}
-
-function writeTargets(input: HookInput): string[] {
-  const ti = input.tool_input ?? {};
-  if (input.tool_name === "Bash") return bashWriteTargets(String(ti.command ?? ""), input.cwd);
-  const path = ti.file_path ?? ti.notebook_path;
-  return typeof path === "string" ? [resolve(input.cwd, path)] : [];
 }
 
 // stripText leaves quoted text only as double-quoted pieces with no quotes inside, so a word is a run of those and plain characters.
@@ -111,7 +100,7 @@ export function bashWriteTargets(command: string, cwd: string): string[] {
   return targets;
 }
 
-// Expands a leading ~ or $VAR from the hook's environment, which Claude Code shares with its Bash tool. undefined when any other expansion is left.
+// Expands a leading ~ or $VAR from the hook's environment, which the coding agent shares with its shell tool. undefined when any other expansion is left.
 function expandWord(word: string): string | undefined {
   const w = word
     .replaceAll('"', "")
@@ -286,9 +275,9 @@ const QUOTE = "\uE000";
 
 const NO_MERGE_OR_PUSH = "Only Foreman's automerge merges PRs, and Foreman pushes a task's branch with its deliver tool. Don't run it another way. If the user wants it done by hand, they run it themselves.";
 
-export function mergeOrPush(input: HookInput): string | undefined {
-  if (input.tool_name !== "Bash") return undefined;
-  const found = mergeOrPushIn(String(input.tool_input?.command ?? ""));
+export function mergeOrPush(call: Call): string | undefined {
+  if (call.kind !== "shell") return undefined;
+  const found = mergeOrPushIn(call.command);
   return found && `Foreman blocks \`${found}\` in its sessions. ${NO_MERGE_OR_PUSH}`;
 }
 
@@ -400,7 +389,7 @@ export function stopDecision(s: { inflight: number; armed: boolean; blocks: numb
   };
 }
 
-export function stopHook(repo: Repo): object {
+export function stopHook(repo: Repo): EventReply {
   const inflight = inFlight(loadTasks(repo)).length;
   // The watch tool writes its pid before it replies, so a watch called this turn is already counted.
   const armed = watcherArmed(repo);
@@ -408,15 +397,15 @@ export function stopHook(repo: Repo): object {
   const blocks = existsSync(counter) ? Number(readFileSync(counter, "utf8")) || 0 : 0;
   const d = stopDecision({ inflight, armed, blocks });
   if (existsSync(repo.foreman)) writeFileSync(counter, String(d.blocks));
-  if (d.block) return { decision: "block", reason: d.reason };
-  return d.warn ? { systemMessage: d.warn } : {};
+  if (d.block) return { keepGoing: d.reason };
+  return d.warn ? { warn: d.warn } : {};
 }
 
-export function sessionStartContext(input: HookInput, ctx: LockContext, term: Terminal, telegram: () => TelegramSetup = telegramSetup): string {
+export function sessionStartContext(cwd: string, ctx: LockContext, term: Terminal): string {
   if (ctx.role === "worker") {
     const task = ctx.task;
     if (!task) return "FOREMAN_TASK doesn't match a Foreman task. Do nothing and tell the user.";
-    if (!isInside(realpathSync(input.cwd), task.worktree)) {
+    if (!isInside(realpathSync(cwd), task.worktree)) {
       return `STOP: this Foreman worker started outside its worktree (${task.worktree}). Do no work. Tell the user.`;
     }
     return `You are the Foreman worker for task ${task.id}. Your brief: ${join(ctx.repo.foreman, "tasks", task.id, "brief.md")}`;
@@ -437,18 +426,12 @@ export function sessionStartContext(input: HookInput, ctx: LockContext, term: Te
     "Don't rename the terminal session, tab or window you run in, even if another hook tells you to name your session. Foreman names your tab itself, and the session is the user's.",
     ...neverSection(neverRules(config)),
     ...alwaysSection(alwaysRules(config)),
-    ...telegramSection(telegramWhen(config), telegram),
+    ...pingSection(telegramWhen(config)),
   ].join("\n");
 }
 
-function telegramSection(when: string | undefined, setup: () => TelegramSetup): string[] {
-  if (!when) return [];
-  const { chats, access } = setup();
-  const chat = chats[0];
-  if (!chat) {
-    return ["", `Telegram pings are on, but the Telegram plugin isn't paired with the user yet. Once they pair in this tab with /telegram:access pair, the chat_id is the first entry in allowFrom in ${access}, and your words for when to ping are: ${when}`];
-  }
-  return ["", `Telegram pings are on. Ping the user with the Telegram plugin's reply tool, chat_id ${chat}, when this holds, in their words: ${when}`];
+function pingSection(when: string | undefined): string[] {
+  return when ? (agent().pingContext?.(when) ?? []) : [];
 }
 
 function neverSection(rules: string[]): string[] {
@@ -470,8 +453,29 @@ export function hookWho(role: string | undefined, taskId: string | undefined, cw
   return { role, task: task.id, ...(role === "worker" && task.worker ? { worker: task.worker } : {}) };
 }
 
-export function recordHookBlock(repo: Repo, event: string, input: HookInput, who: Who | undefined, at = new Date().toISOString()): PermissionBlock | undefined {
-  const block = who && hookBlock(event, input, who, at);
+export function recordEventBlock(repo: Repo, event: AgentEvent, who: Who | undefined, at = new Date().toISOString()): PermissionBlock | undefined {
+  const block = who && eventBlock(event, who, at);
   if (block) recordBlocks(repo, [block]);
   return block;
+}
+
+// Foreman's answer to one event from a session it started, or undefined when it has nothing to say.
+export function handleEvent(repo: Repo, event: AgentEvent, session: { role: "orchestrator" | "worker" | "reviewer"; task?: string }, term: () => Terminal): EventReply | undefined {
+  const { role } = session;
+  if (event.kind === "permission-asked" || event.kind === "permission-refused") {
+    recordEventBlock(repo, event, hookWho(role, session.task, realpathSync(event.cwd), loadTasks(repo)));
+    return undefined;
+  }
+  if (role === "reviewer") return event.kind === "before-call" ? { refuse: mergeOrPush(event.call) } : undefined;
+  const ctx: LockContext = role === "orchestrator" ? { role, repo } : { role, repo, task: loadTasks(repo).find((t) => t.id === session.task) };
+  const cwd = realpathSync(event.cwd);
+  switch (event.kind) {
+    case "before-call":
+      return { refuse: areaLock(event.call, cwd, ctx) };
+    case "turn-end":
+      return role === "orchestrator" ? stopHook(repo) : undefined;
+    case "session-start":
+      if (event.session) recordSession(sessionsFile(repo, role === "worker" ? session.task : undefined), event.session);
+      return { context: sessionStartContext(cwd, ctx, term()) };
+  }
 }

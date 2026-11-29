@@ -8,7 +8,7 @@ import type { Terminal } from "./terminal.ts";
 import { sendToTask } from "./send.ts";
 import { baseRef } from "./base.ts";
 import { budgetOf, overBudget, planSpend, taskCost, taskLimit, usd, type Budget, type TaskCost } from "./cost.ts";
-import { transcripts } from "./transcripts.ts";
+import { history } from "./sessions.ts";
 import { loadConfig } from "./config.ts";
 import { loadPlan, readyTasks, maxWorkers, stackable } from "./plan.ts";
 import { pauseForLimit, restartWorker, resume, stopWorker } from "./stop.ts";
@@ -359,8 +359,8 @@ export async function watchFor(repo: Repo, base: string, term: Terminal, { signa
     events: (id) => readEvents(repo, id),
     mainSha: () => run(["git", "-C", repo.root, "rev-parse", baseRef(repo, base)]).stdout.trim() || undefined,
     alive: (task) => (task.tab ? term.alive(task.tab) : true),
-    lastActivity: (task) => transcripts(repo, task).lastReply(),
-    limit: (task) => transcripts(repo, task).limit(),
+    lastActivity: (task) => history(repo, task).lastReply(),
+    limit: (task) => history(repo, task).limit(),
     outlook: (task, pr) => outlook(repo, task, pr),
     spend: (tasks) => ({ costs: tasks.map((t) => taskCost(repo, t)), plan: planSpend(repo, loadTasks(repo)), budget: budgetOf(repo) }),
   };

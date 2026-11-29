@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { budgetLeft } from "./cost.ts";
-import { loadSessions, sessionsFile } from "./transcripts.ts";
+import { loadSessions, sessionsFile } from "./sessions.ts";
 import type { Repo } from "./paths.ts";
 import type { Terminal } from "./terminal.ts";
 import { checkModel } from "./brief.ts";
@@ -12,7 +12,7 @@ import { activeLimit, limitLine } from "./limits.ts";
 import { transition, type PauseWhy } from "./lifecycle.ts";
 import { missedNotes } from "./notes.ts";
 
-// Closing the tab kills the worker's Claude process, so it stops spending even if it would ignore a message.
+// Closing the tab kills the worker's coding agent, so it stops spending even if it would ignore a message.
 export function stopWorker(repo: Repo, task: Task, term: Terminal, why: Exclude<PauseWhy, "limit"> = "user", note?: string): boolean {
   if (!task.tab || !term.alive(task.tab)) return false;
   closeWorker(task, term);

@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { agent } from "./agents/index.ts";
 import { taskDir, type Repo } from "./paths.ts";
 import type { Task } from "./state.ts";
 
@@ -46,11 +47,11 @@ function round(repo: Repo, id: string, n: number): Round {
   const dir = roundDir(repo, id, n);
   const files = roundFiles(dir);
   const output = read(files.reviewer);
-  const reviewer = parse<{ total_cost_usd?: number; modelUsage?: Record<string, unknown> }>(output);
+  const reviewer = output === undefined ? undefined : agent().readReview(output, "", Date.now());
   return {
-    n, dir, verdict: parse<Verdict>(read(files.verdict)), costUsd: reviewer?.total_cost_usd ?? 0,
+    n, dir, verdict: parse<Verdict>(read(files.verdict)), costUsd: reviewer?.usd ?? 0,
     ...(output !== undefined ? { finishedAt: statSync(files.reviewer).mtimeMs, output } : {}),
-    models: Object.keys(reviewer?.modelUsage ?? {}), shots: shotsIn(files),
+    models: reviewer?.models ?? [], shots: shotsIn(files),
   };
 }
 

@@ -1,41 +1,22 @@
+import type { Price, Reply } from "./agent.ts";
 import { loadConfig, saveConfig } from "./config.ts";
 import type { Repo } from "./paths.ts";
 import { loadPlan, updatePlan, type Plan } from "./plan.ts";
 import { rounds } from "./rounds.ts";
-import { transcripts, type Reply, type Usage } from "./transcripts.ts";
+import { history } from "./sessions.ts";
 import { loadTasks, type Task } from "./state.ts";
 
-// Dollars per million tokens at list price; other models go in config.json's "prices". Cache writes cost 1.25x input for 5 minutes and 2x for an hour.
-export type Price = { input: number; output: number; cacheRead: number };
-export const PRICES: Record<string, Price> = {
-  "claude-fable-5-2": { input: 8, output: 40, cacheRead: 0.2 },
-  "claude-opus-5-5": { input: 4, output: 20, cacheRead: 0.2 },
-  "claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.1 },
-  "claude-haiku-5-5": { input: 0.1, output: 0.5, cacheRead: 0.01 },
-};
-
-export function priceFor(model: string, overrides: Record<string, Price> = {}): Price | undefined {
-  const key = Object.keys({ ...PRICES, ...overrides }).sort((a, b) => b.length - a.length).find((k) => model.startsWith(k));
-  return key ? (overrides[key] ?? PRICES[key]) : undefined;
-}
-
-export function usageCost(u: Usage, p: Price): number {
-  const hour = u.cache_creation?.ephemeral_1h_input_tokens ?? 0;
-  const fiveMin = u.cache_creation?.ephemeral_5m_input_tokens ?? Math.max(0, (u.cache_creation_input_tokens ?? 0) - hour);
-  const tokens = (u.input_tokens ?? 0) * p.input + (u.output_tokens ?? 0) * p.output + (u.cache_read_input_tokens ?? 0) * p.cacheRead
-    + fiveMin * p.input * 1.25 + hour * p.input * 2;
-  return tokens / 1_000_000;
-}
+// Dollars per million tokens, as users write them under "prices" in config.json for models the coding agent has no price for.
+export type { Price };
 
 export type Spend = { usd: number; unpriced: string[] };
 
-// Unpriced models are named rather than counted as free, and Claude Code's own synthetic replies, like "<synthetic>", cost nothing.
-export function spendOf(replies: Reply[], overrides: Record<string, Price> = {}): Spend {
+// Unpriced models are named rather than counted as free.
+export function spendOf(replies: Reply[]): Spend {
   const spend: Spend = { usd: 0, unpriced: [] };
-  for (const { model, usage } of replies) {
-    const p = priceFor(model, overrides);
-    if (p) spend.usd += usageCost(usage, p);
-    else if (!model.startsWith("<") && !spend.unpriced.includes(model)) spend.unpriced.push(model);
+  for (const { model, usd } of replies) {
+    if (usd !== undefined) spend.usd += usd;
+    else if (!spend.unpriced.includes(model)) spend.unpriced.push(model);
   }
   return spend;
 }
@@ -47,13 +28,13 @@ export function reviewSpend(repo: Repo, task: Task, since?: number): number {
 export type TaskCost = { id: string; worker: number; review: number; total: number; unpriced: string[] };
 
 export function taskCost(repo: Repo, task: Task, since?: number): TaskCost {
-  const worker = spendOf(transcripts(repo, task).replies(since), loadConfig(repo).prices);
+  const worker = spendOf(history(repo, task).replies(since));
   const review = reviewSpend(repo, task, since);
   return { id: task.id, worker: worker.usd, review, total: worker.usd + review, unpriced: worker.unpriced };
 }
 
 export function orchestratorCost(repo: Repo, since?: number): Spend {
-  return spendOf(transcripts(repo).replies(since), loadConfig(repo).prices);
+  return spendOf(history(repo).replies(since));
 }
 
 export const usd = (n: number) => `$${n.toFixed(2)}`;

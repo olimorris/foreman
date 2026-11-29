@@ -1,7 +1,7 @@
 #!/bin/sh
 # Resolve symlinks first, so a link in ~/.local/bin still finds the source next to the real script.
 root="$(cd "$(dirname "$(realpath "$0")")/.." && pwd -P)"
-# foreman up hands its process to claude, so the user's shell waits on claude itself and quitting it gives the pane back, the same as typing claude.
+# foreman up hands its process to the coding agent, so the user's shell waits on the agent itself and quitting it gives the pane back, the same as starting the agent by hand.
 if [ "$1" = up ]; then
   handoff="$(mktemp "${TMPDIR:-/tmp}/foreman-up.XXXXXX")" || exit 1
   FOREMAN_EXEC="$handoff" bun "$root/src/cli.ts" "$@"

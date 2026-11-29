@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { deliver, modelName, renderPacket, section } from "../src/deliver.ts";
+import { deliver, renderPacket, section } from "../src/deliver.ts";
 import { appendEvent, readEvents } from "../src/events.ts";
 import { saveConfig } from "../src/config.ts";
 import { accept } from "../src/decisions.ts";
@@ -183,11 +183,6 @@ test("sync trusts a merged PR even when the branch was squashed", () => {
   expect(readEvents(repo, "T1")).toEqual([]);
 });
 
-test("modelName turns model ids into the names people use", () => {
-  expect(modelName("claude-opus-5-5")).toBe("Opus 5.5");
-  expect(modelName("claude-sonnet-4-5-20250929")).toBe("Sonnet 4.5");
-  expect(modelName("gpt-x")).toBe("gpt-x");
-});
 
 describe("a pull-request skill's draft", () => {
   const draft = { title: "feat: greet people in T1", description: "## Summary\n\nT1 says hi.\n\n## Why\n\nIt was rude." };

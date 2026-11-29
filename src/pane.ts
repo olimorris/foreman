@@ -3,7 +3,8 @@ import { basename, join } from "node:path";
 import { loadConfig } from "./config.ts";
 import { budgetOf, orchestratorCost, planSpend, taskCost, usd } from "./cost.ts";
 import { activeLimit, resetPhrase, type UsageLimit } from "./limits.ts";
-import { transcripts, type Activity } from "./transcripts.ts";
+import type { Activity } from "./agent.ts";
+import { history } from "./sessions.ts";
 import { readEvents } from "./events.ts";
 import { loadDecisions } from "./ledger.ts";
 import { statusLabel } from "./overview.ts";
@@ -156,7 +157,7 @@ export function gatherPane(repo: Repo, now = Date.now(), costs: Map<string, numb
       spent: costs.get(task.id) ?? 0,
       risk: latest(repo, task)?.verdict?.risk,
       note: [...events].reverse().find((e) => e.type === task.status)?.note,
-      activity: task.status === "running" ? transcripts(repo, task).activity() : undefined,
+      activity: task.status === "running" ? history(repo, task).activity() : undefined,
     };
   });
   const budget = budgetOf(repo);
@@ -178,7 +179,7 @@ export function gatherPane(repo: Repo, now = Date.now(), costs: Map<string, numb
   };
 }
 
-// Spend comes from reading whole transcripts, so it's refreshed less often than what the workers are doing.
+// Spend comes from reading whole session records, so it's refreshed less often than what the workers are doing.
 export function spendByTask(repo: Repo): Map<string, number> {
   const tasks = loadTasks(repo);
   const costs = new Map(tasks.map((t) => [t.id, taskCost(repo, t).total]));

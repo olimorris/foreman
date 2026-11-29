@@ -5,14 +5,14 @@ import { join } from "node:path";
 import { appendEvent, readEvents, readRunLog } from "../src/events.ts";
 import { must, run } from "../src/exec.ts";
 import { checkBrief } from "../src/brief.ts";
-import { spawn, tabLabel, workerCommand } from "../src/spawn.ts";
+import { spawn, tabLabel, workerCommand, workerLaunch } from "../src/spawn.ts";
 import { saveConfig } from "../src/config.ts";
 import { findTask, loadTasks, type Task } from "../src/state.ts";
 import { canHear, isFinished, isMerged, needsUser, next, nextWorker, tabOpen, transition, type Event } from "../src/lifecycle.ts";
 import { teardown } from "../src/teardown.ts";
 import { restartWorker, resume, stopWorker } from "../src/stop.ts";
 import { pidAlive, processesIn } from "../src/procs.ts";
-import { recordSession, sessionsFile } from "../src/transcripts.ts";
+import { recordSession, sessionsFile } from "../src/sessions.ts";
 import { fakeTerminal, tempRepo, updateTask } from "./helpers.ts";
 
 process.env.CLAUDE_CONFIG_DIR = mkdtempSync(join(tmpdir(), "foreman-claude-"));
@@ -152,22 +152,13 @@ describe("models", () => {
   });
 });
 
-test("a worker starts Foreman's MCP server as a worker on its own task", () => {
+test("a worker gets Foreman's worker tools on its own task, and may commit and rebase on its branch", () => {
   const { task } = spawned();
-  const cmd = workerCommand(task, fakeTerminal(), "go");
-  const config = JSON.parse(cmd[cmd.indexOf("--mcp-config") + 1]!);
-  expect(config.mcpServers.foreman.env).toEqual({ FOREMAN_ROLE: "worker", FOREMAN_TASK: task.id });
-});
-
-test("a worker starts with every installed Telegram plugin turned off, so it can't take the bot from the orchestrator", () => {
-  const { task } = spawned();
-  const settings = (telegram: string[]) => {
-    const cmd = workerCommand(task, fakeTerminal(), "go", undefined, telegram);
-    return JSON.parse(cmd[cmd.indexOf("--settings") + 1]!);
-  };
-  expect(settings(["telegram@anthropic-plugin-directory", "telegram@claude-plugins-official"]).enabledPlugins).toEqual({ "telegram@anthropic-plugin-directory": false, "telegram@claude-plugins-official": false });
-  expect(settings([])).not.toHaveProperty("enabledPlugins");
-  expect(workerCommand(task, fakeTerminal(), "go", undefined, ["telegram@x"])).not.toContain("--channels");
+  const launch = workerLaunch(task, fakeTerminal(), "go");
+  expect(launch.server.env).toMatchObject({ FOREMAN_ROLE: "worker", FOREMAN_TASK: task.id });
+  expect(launch.server.tools).toContain("report");
+  expect(launch.grants).toEqual({ allowShell: ["git add", "git commit", "git rebase"], denyShell: ["foreman"], readDirs: [] });
+  expect(launch.unsetEnv).toEqual(["FAKE_SESSION"]);
 });
 
 test("events append and read back in order", () => {

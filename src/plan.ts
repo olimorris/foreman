@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { agent } from "./agents/index.ts";
 import { loadConfig } from "./config.ts";
 import { overlaps } from "./decisions.ts";
 import type { Repo } from "./paths.ts";
@@ -144,7 +145,6 @@ export function workerLimit(repo: Repo, flag?: string): WorkerLimit {
     [flag, "--max"],
     [loadPlan(repo)?.maxWorkers, "this plan, set with foreman workers"],
     [loadConfig(repo).maxWorkers, "maxWorkers in .foreman/config.json"],
-    [process.env.CLAUDE_PLUGIN_OPTION_MAXWORKERS, "the plugin's maxWorkers option"],
   ];
   const [value, from] = sources.find(([v]) => v !== undefined) ?? [DEFAULT_WORKERS, "Foreman's default"];
   const n = Number(value);
@@ -228,6 +228,6 @@ export function describePlan(plan: Plan, workerModel?: string): string {
       return `${id}${notes.length ? ` (${notes.join(", ")})` : ""}`;
     }).join(", ")}`),
     ...sharedPaths(plan),
-    ...(plan.tasks.some((t) => !t.model) ? [`tasks with no Model line run on ${workerModel ? `${workerModel}, from workerModel in .foreman/config.json` : "Claude Code's default model"}`] : []),
+    ...(plan.tasks.some((t) => !t.model) ? [`tasks with no Model line run on ${workerModel ? `${workerModel}, from workerModel in .foreman/config.json` : agent().defaultModel}`] : []),
   ].join("\n");
 }

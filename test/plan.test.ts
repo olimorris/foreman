@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { saveConfig } from "../src/config.ts";
 import { UsageError } from "../src/help.ts";
 import { checkModel } from "../src/brief.ts";
@@ -173,10 +173,6 @@ describe("changing a finished plan", () => {
 });
 
 describe("foreman workers", () => {
-  const option = process.env.CLAUDE_PLUGIN_OPTION_MAXWORKERS;
-  beforeEach(() => void delete process.env.CLAUDE_PLUGIN_OPTION_MAXWORKERS);
-  afterEach(() => void (option === undefined ? delete process.env.CLAUDE_PLUGIN_OPTION_MAXWORKERS : (process.env.CLAUDE_PLUGIN_OPTION_MAXWORKERS = option)));
-
   test("the plan's limit wins over the config, and --max wins over the plan for one call", () => {
     const repo = tempRepo();
     savePlan(repo, parsePlan(PLAN));
@@ -199,8 +195,6 @@ describe("foreman workers", () => {
   test("with no number it names where the limit comes from", () => {
     const repo = tempRepo();
     expect(workers(repo, [])).toEqual(["3 workers at once, from Foreman's default"]);
-    process.env.CLAUDE_PLUGIN_OPTION_MAXWORKERS = "4";
-    expect(workers(repo, [])).toEqual(["4 workers at once, from the plugin's maxWorkers option"]);
     saveConfig(repo, { maxWorkers: 2 });
     expect(workers(repo, [])).toEqual(["2 workers at once, from maxWorkers in .foreman/config.json"]);
     savePlan(repo, parsePlan(PLAN));

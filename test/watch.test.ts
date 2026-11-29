@@ -183,7 +183,7 @@ describe("stalls", () => {
   });
 
   test("never nudges or restarts a worker waiting at a permission prompt, and counts its silence afresh once it's answered", () => {
-    const prompt: PermissionBlock = { role: "worker", task: "T1", id: "p1", at: "", kind: "prompt", tool: "Bash", target: "gh pr merge 41", rule: "Bash(gh pr merge *)" };
+    const prompt: PermissionBlock = { role: "worker", task: "T1", id: "p1", at: "", kind: "prompt", tool: "Bash", action: "run", target: "gh pr merge 41", rule: "Bash(gh pr merge *)" };
     const waiting = (last: number): Probes => ({ ...quiet(last), blocks: () => [prompt] });
     let cursor = scan([task("T1")], start, waiting(0), [], check(20 * min)).cursor;
     for (const now of [40, 90, 200]) {
@@ -284,7 +284,7 @@ describe("usage limit", () => {
 
 describe("permission blocks", () => {
   const b = (id: string, extra: Partial<PermissionBlock> = {}): PermissionBlock =>
-    ({ role: "worker", task: "T5", worker: "W2", id, at: "", kind: "auto-mode", tool: "Bash", target: "gh pr merge 41", rule: "Bash(gh pr merge *)", ...extra });
+    ({ role: "worker", task: "T5", worker: "W2", id, at: "", kind: "judged", tool: "Bash", action: "run", target: "gh pr merge 41", rule: "Bash(gh pr merge *)", ...extra });
   const start = { ...empty, main: "aaa" };
   const blocked = (blocks: PermissionBlock[]): Probes => ({ ...probes({}), blocks: () => blocks });
 

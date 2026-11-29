@@ -57,9 +57,9 @@ Code the watcher calls takes its outside world as probes, like `scan` in `src/wa
 
 ## Record what you learn
 
-When you find out how Claude Code, Rex, git or `gh` behave, write it in [docs/findings.md](docs/findings.md). One short bullet per finding is enough.
+When you find out how Rex, git or `gh` behave, write it in [docs/findings.md](docs/findings.md). What you learn about Claude Code goes in [src/agents/claude/README.md](src/agents/claude/README.md), and each terminal's own findings in its folder under `src/terminals/`. One short bullet per finding is enough.
 
-A change to what the orchestrator, a worker or the reviewer should do updates `agents/`, `skills/` or `prompts/` in the same PR. The [README](README.md) covers anything a user sees.
+A change to what the orchestrator, a worker or the reviewer should do updates `prompts/`, `skills/` or a coding agent's own prompts in `src/agents/<name>/prompts/` in the same PR. The [README](README.md) covers anything a user sees.
 
 Every new line in a task's `events.jsonl` wakes the orchestrator. Log Foreman's own steps with `logRun` instead.
 

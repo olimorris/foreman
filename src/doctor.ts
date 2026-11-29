@@ -1,11 +1,11 @@
 import { join } from "node:path";
 import { run } from "./exec.ts";
-import { channelPlugin, loadConfig, telegramPlugins, telegramSetup, type Config, type TelegramSetup } from "./config.ts";
+import type { Agent } from "./agent.ts";
+import { agent, availableAgents } from "./agents/index.ts";
+import { loadConfig, type Config } from "./config.ts";
 import { findRepo, pluginRoot } from "./paths.ts";
 import { availableTerminals, terminal } from "./terminals/index.ts";
 import type { Check, Terminal } from "./terminal.ts";
-
-const MIN_CLAUDE = [2, 1, 331];
 
 export function doctor(): Check[] {
   const has = (bin: string) => run(["sh", "-c", `command -v ${bin}`]).code === 0;
@@ -19,7 +19,14 @@ export function doctor(): Check[] {
   } catch (error) {
     checks.push({ name: "terminal", ok: false, detail: (error as Error).message });
   }
-  checks.push(...["bun", "git", ...terminalBins, "fswatch", "jq", "nc", "gh"].map((bin) => ({
+  let coder: Agent | undefined;
+  try {
+    coder = agent();
+    console.log(`Coding agent: ${coder.name}. Available: ${availableAgents().join(", ")}. Set FOREMAN_AGENT or "agent" in .foreman/config.json to pick another.`);
+  } catch (error) {
+    checks.push({ name: "agent", ok: false, detail: (error as Error).message });
+  }
+  checks.push(...["bun", "git", ...terminalBins, ...(coder?.requires ?? []), "fswatch", "jq", "nc", "gh"].map((bin) => ({
     name: bin,
     ok: has(bin),
     detail: has(bin) ? "found" : `missing - install ${bin}`,
@@ -29,14 +36,8 @@ export function doctor(): Check[] {
     const ok = run(["gh", "auth", "status"]).code === 0;
     checks.push({ name: "gh auth", ok, detail: ok ? "logged in" : "run: gh auth login" });
   }
-  const version = run(["claude", "--version"]).stdout.match(/(\d+)\.(\d+)\.(\d+)/);
-  const parts = version ? version.slice(1).map(Number) : [];
-  const ok = parts.length === 3 && compare(parts, MIN_CLAUDE) >= 0;
-  checks.push({
-    name: "claude",
-    ok,
-    detail: ok ? parts.join(".") : `need ${MIN_CLAUDE.join(".")}+ for the messaging socket${version ? `, found ${parts.join(".")}` : ""}`,
-  });
+  const config = repoConfig();
+  checks.push(...(coder?.checks?.(config) ?? []));
   const capture = run(["swift", join(pluginRoot, "scripts", "windows.swift"), "check"]).stdout.trim();
   checks.push({
     name: "screen",
@@ -48,7 +49,6 @@ export function doctor(): Check[] {
   const browsers = join(process.env.HOME ?? "", "Library", "Caches", "ms-playwright");
   const playwright = run(["bunx", "playwright", "--version"]).code === 0 && run(["sh", "-c", `ls -d "${browsers}"/chromium* >/dev/null 2>&1`]).code === 0;
   checks.push({ name: "playwright", ok: playwright, detail: playwright ? "found (web screenshots)" : "run: bunx playwright install chromium (only needed for web screenshots)" });
-  checks.push(...telegramChecks(repoConfig(), telegramPlugins(), telegramSetup));
   return checks;
 }
 
@@ -58,20 +58,4 @@ function repoConfig(): Config {
   } catch {
     return {};
   }
-}
-
-export function telegramChecks(config: Config, plugins: string[], setup: () => TelegramSetup): Check[] {
-  if (!config.telegram) return [];
-  if (!plugins.length) {
-    return [{ name: "telegram", ok: false, detail: `the Telegram plugin isn't installed. In Claude Code, run /plugin install ${channelPlugin(plugins)}` }];
-  }
-  const { token, chats } = setup();
-  if (!token) return [{ name: "telegram", ok: false, detail: "the plugin has no bot token. In Claude Code, run /telegram:configure <token from @BotFather>" }];
-  if (!chats.length) return [{ name: "telegram", ok: false, detail: "not paired. Run foreman up, DM your bot on Telegram, then run /telegram:access pair <code> in the orchestrator's tab" }];
-  return [{ name: "telegram", ok: true, detail: `${channelPlugin(plugins)} installed and paired` }];
-}
-
-function compare(a: number[], b: number[]): number {
-  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i]! - b[i]!;
-  return 0;
 }
