@@ -106,7 +106,7 @@ Each PR is reviewed on its own, so two can conflict, or pass alone and break tog
 - `together: tests fail on main too: …`: the base branch's own tests fail, so it says nothing about the PRs. Tell the user in one line.
 - `together: #78 conflicts with main in …`: call `sync`, which asks #78's worker to rebase.
 - `together: #78 doesn't merge`: message #78's worker with `send` to find out why its branch won't merge.
-- `together: tests ran past 15 minutes …`: if the suite is known to be that slow, raise `testMinutes` in `.foreman/config.json` and call `together` again. Otherwise tell the user the tests hang with those PRs merged.
+- `together: tests ran past 15 minutes …`: if the suite is known to be that slow, ask the user to raise `testMinutes` in `.foreman/config.json`, then call `together` again once they have. Otherwise tell the user the tests hang with those PRs merged.
 - `together: 2 PRs merge cleanly and the tests pass`: nothing to do.
 
 `summary` carries the latest result for the user, so don't repeat it there.

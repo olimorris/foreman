@@ -24,18 +24,13 @@ Keep the screenshots out of your own context. The verdict line is all you need.
 
 ## Set up the test command once per repo
 
-`together` runs the repo's tests on the open PRs merged together. If `.foreman/config.json` has no `test` entry, work the command out from the repo: its README, `package.json` scripts, `Package.swift`, `Makefile` or CI workflow. Add `test` and `testMinutes` entries to the existing file, keeping everything else in it:
+`together` runs the repo's tests on the open PRs merged together. If `.foreman/config.json` has no `test` entry, work the command out from the repo: its README, `package.json` scripts, `Package.swift`, `Makefile` or CI workflow. Save it by calling `baseline` with `test` set to that command. You can't edit `.foreman/config.json` yourself, because Foreman refuses every session's edit to it.
 
-```json
-"test": "bun install && bun test",
-"testMinutes": 15
-```
-
-It runs in a fresh checkout with nothing installed or built, so include the setup the tests need. Foreman stops it after `testMinutes` (default 15), so raise that for a slow suite.
+It runs in a fresh checkout with nothing installed or built, so include the setup the tests need. Foreman stops it after `testMinutes` (default 15). For a slow suite, ask the user to add a `testMinutes` entry to `.foreman/config.json`, giving them the line to paste, such as `"testMinutes": 30`.
 
 ## Set up screenshots once per repo
 
-Add a `screenshots` entry to `.foreman/config.json`, then check it by calling `shots` for a running task.
+Work out the `screenshots` entry below, then ask the user to add it to `.foreman/config.json`, giving them the exact JSON to paste. You can't edit that file yourself, because Foreman refuses every session's edit to it. Once they say it's in, check it by calling `shots` for a running task.
 
 Web:
 
