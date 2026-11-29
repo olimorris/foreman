@@ -27,7 +27,7 @@ foreman doctor
 
 Uninstall: `brew uninstall foreman` removes the command and the plugin, but not what Foreman made in each repo it ran in. Before uninstalling, run `foreman remove` in each of those repos. It closes any worker tabs still open, then removes every task's worktree, the `.foreman/` folder, the local `foreman/*` branches and the `.foreman/` line in `.git/info/exclude`. It refuses while the orchestrator is running for the repo. It also refuses while a task has unmerged commits or uncommitted files, and names those tasks. `foreman remove --discard` removes them anyway and loses that work. Branches Foreman pushed and its PRs stay on GitHub, so close or delete those there.
 
-`foreman doctor` checks every requirement and names what's missing. Run it first whenever something doesn't start.
+`foreman doctor` checks every requirement and names what's missing. It also checks `.foreman/config.json`, when the repo has one. Run it first whenever something doesn't start.
 
 ## How a run goes
 
@@ -109,7 +109,7 @@ Sessions that are already running keep working after an upgrade. Their hooks run
 
 `foreman help` lists these, plus `foreman hook` and `foreman mcp`, which Claude Code runs. The orchestrator and workers call Foreman's MCP tools for everything else.
 
-- `foreman doctor`: check every requirement and name what's missing.
+- `foreman doctor`: check every requirement and name what's missing, and check `.foreman/config.json`.
 - `foreman --version`: print the installed version.
 - `foreman up`: start the orchestrator and status pane in the current repo. The orchestrator carries on its last conversation in that repo, or starts a new one if it has none. Takes `--model <name>` to pick the orchestrator's model for that run, `--new` to start a new conversation, and `--no-status-pane` to skip the status pane for that run.
 - `foreman status`: what each task is doing, what's waiting to start and the questions waiting on the user.
@@ -150,6 +150,8 @@ Settings live in `.foreman/config.json` in the user's repo. The file is plain JS
 - `telegram` (object): turns on pings through Claude Code's Telegram plugin, like `{ "when": "only when a question has waited 10 minutes, or the run is finished" }`. `when` is free text in the user's own words, and the orchestrator gets it in its session-start context. Without `when`, the orchestrator pings when a question needs the user's answer or the run is finished. Without `telegram`, nothing changes. See "Telegram" below for setting up the plugin.
 
 Foreman reads settings only from these places. When the file still has a top-level key from an older Foreman, such as `maxWorkers`, `test` or `"adr": false`, `foreman doctor`, `foreman up`, `foreman status` and the status pane print one line naming it and where it moved. Foreman never rewrites the file itself, so the user moves it.
+
+`foreman doctor` also checks the whole file. It prints one failing `config` line for each problem: JSON that doesn't parse, with the line and column where it breaks, a key Foreman doesn't read, with the closest known key when one is close, and a value of the wrong type or out of range, with what's allowed. For example, `checkIns.merging is 5, but it must be 0, 1, 2 or 3`. A repo with no `.foreman/config.json` gets no `config` line.
 
 ### Screenshots
 
