@@ -15,7 +15,7 @@ import { terminal } from "./integrations/index.ts";
 import { requireSession, tryNameTab, type Terminal } from "./terminal.ts";
 import { budgetOverview } from "./overview.ts";
 import { findTask, loadTasks } from "./state.ts";
-import { handoffCommand, lastOrchestratorSession, orchestratorCommand, orchestratorModel, orchestratorPlugins, whereToStart } from "./up.ts";
+import { handoffCommand, lastOrchestratorSession, orchestratorCommand, opensStatusPane, orchestratorModel, orchestratorPlugins, whereToStart } from "./up.ts";
 import { setTrust } from "./trust.ts";
 import { workers } from "./plan.ts";
 import { forTerminal, page, summaryText, writeSummary } from "./summary.ts";
@@ -44,7 +44,7 @@ function flags(args: string[]): { positional: string[]; opts: Record<string, str
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
     if (!a.startsWith("--")) positional.push(a);
-    else if (["--json", "--once", "--live", "--discard", "--new"].includes(a)) opts[a.slice(2)] = ["true"];
+    else if (["--json", "--once", "--live", "--discard", "--new", "--no-status-pane"].includes(a)) opts[a.slice(2)] = ["true"];
     else (opts[a.slice(2)] ??= []).push(args[++i] ?? "");
   }
   return { positional, opts };
@@ -85,6 +85,7 @@ async function main(argv: string[]): Promise<number> {
       const repo = findRepo();
       ensureForeman(repo);
       const model = orchestratorModel(repo, opts.model?.[0]);
+      const openPane = opensStatusPane(repo, Boolean(opts["no-status-pane"]));
       const start = whereToStart(repo, term);
       if ("refused" in start) return console.log(start.refused), 1;
       // Claude Code's trust prompt would otherwise swallow the user's first message and exit.
@@ -94,14 +95,14 @@ async function main(argv: string[]): Promise<number> {
       const conversation = last ? "carrying on its last conversation" : "in a new conversation";
       if ("here" in start) {
         tryNameTab(term);
-        tryOpenPane(repo, term, start.here, start.pane);
+        if (openPane) tryOpenPane(repo, term, start.here, start.pane);
         console.log(`Starting the orchestrator here${onModel({ model })}, ${conversation}`);
         if (handoff) return writeFileSync(handoff, handoffCommand(cmd, repo.root)), 0;
         return runHere(cmd, repo.root);
       }
       const session = term.newSession(start.newSession, repo.root, cmd);
       console.log(`Started the orchestrator in ${term.name} session ${start.newSession} (${session})${onModel({ model })}, ${conversation}`);
-      tryOpenPane(repo, term, session);
+      if (openPane) tryOpenPane(repo, term, session);
       return 0;
     }
     // The review tool opens a tab that runs this, so it stays off the help page.

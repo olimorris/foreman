@@ -111,7 +111,7 @@ Sessions that are already running keep working after an upgrade. Their hooks run
 
 - `foreman doctor`: check every requirement and name what's missing.
 - `foreman --version`: print the installed version.
-- `foreman up`: start the orchestrator and status pane in the current repo. The orchestrator carries on its last conversation in that repo, or starts a new one if it has none. Takes `--model <name>` to pick the orchestrator's model for that run, and `--new` to start a new conversation.
+- `foreman up`: start the orchestrator and status pane in the current repo. The orchestrator carries on its last conversation in that repo, or starts a new one if it has none. Takes `--model <name>` to pick the orchestrator's model for that run, `--new` to start a new conversation, and `--no-status-pane` to skip the status pane for that run.
 - `foreman status`: what each task is doing, what's waiting to start and the questions waiting on the user.
 - `foreman pane`: reopen the status pane beside the current tab, or in its own tab in Orca.
 - `foreman budget`: what each task has spent against its limit. `foreman cost` splits it into workers and reviews.
@@ -134,6 +134,7 @@ Settings live in `.foreman/config.json` in the user's repo. The file is plain JS
 
 - `maxWorkers` (number, default 3): how many workers run at once. The plugin option of the same name sets it for every repo, and this key overrides it. `foreman workers <n>` overrides both until the current plan finishes.
 - `budget` (object, default `{ "perTask": 5, "plan": 40 }`): spend limits in US dollars. `perTask` covers each task's worker and its reviews. `plan` covers the current plan's tasks, any task spawned while it runs, and the orchestrator since the plan was first approved. Tasks from earlier plans don't count. With no plan stored, it covers every task. `tasks` maps a task to its own limit, like `{ "T3": 15 }`. Keys you leave out keep their defaults. `foreman budget` writes this key for you.
+- `statusPane` (boolean): set to `false` to stop `foreman up` opening the status pane. `foreman up --no-status-pane` does the same for one run. `foreman pane` still opens it. Without it, the pane opens.
 - `workerModel` (string): the model a task runs on when the plan doesn't name one. Takes an alias like `"sonnet"` or a full model id like `"claude-sonnet-5-5"`. Without it, workers use Claude Code's default model.
 - `orchestratorModel` (string): the model `foreman up` starts the orchestrator on. `foreman up --model <name>` overrides it for one run. Without it, Claude Code's default.
 - `reviewerModel` (string): the model the reviewer runs on. Without it, Claude Code's default.

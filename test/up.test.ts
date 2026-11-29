@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { saveConfig, telegramPlugins, telegramSetup } from "../src/config.ts";
 import { telegramChecks } from "../src/doctor.ts";
-import { handoffCommand, lastOrchestratorSession, orchestratorCommand, orchestratorModel, orchestratorRunning, orchestratorSessionName, orchestratorTelegram, socketAnswers, whereToStart } from "../src/up.ts";
+import { handoffCommand, lastOrchestratorSession, orchestratorCommand, opensStatusPane, orchestratorModel, orchestratorRunning, orchestratorSessionName, orchestratorTelegram, socketAnswers, whereToStart } from "../src/up.ts";
 import { recordSession, sessionsFile, transcriptDir } from "../src/transcripts.ts";
 import { socketPath, stableRoot } from "../src/paths.ts";
 import { fakeTerminal, tempRepo } from "./helpers.ts";
@@ -32,6 +32,17 @@ test("orchestratorModel comes from the config, and --model wins", () => {
   saveConfig(repo, { orchestratorModel: "opus" });
   expect(orchestratorModel(repo)).toBe("opus");
   expect(orchestratorModel(repo, "haiku")).toBe("haiku");
+});
+
+test("the status pane opens unless the config or --no-status-pane turns it off", () => {
+  const repo = tempRepo();
+  expect(opensStatusPane(repo)).toBe(true);
+  expect(opensStatusPane(repo, true)).toBe(false);
+  saveConfig(repo, { statusPane: false });
+  expect(opensStatusPane(repo)).toBe(false);
+  saveConfig(repo, { statusPane: true });
+  expect(opensStatusPane(repo)).toBe(true);
+  expect(opensStatusPane(repo, true)).toBe(false);
 });
 
 test("a bad model name fails and says where it came from", () => {

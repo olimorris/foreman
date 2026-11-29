@@ -11,6 +11,10 @@ import { SERVER_NAME } from "./mcp.ts";
 import { TOOLS } from "./tools/index.ts";
 import { toolsFor, type Tool } from "./tools/tool.ts";
 
+export function opensStatusPane(repo: Repo, noStatusPaneFlag = false): boolean {
+  return !noStatusPaneFlag && loadConfig(repo).statusPane !== false;
+}
+
 // A bad name would otherwise only fail inside the new session, after its tab has already opened.
 export function orchestratorModel(repo: Repo, flag?: string): string | undefined {
   if (flag !== undefined) {
