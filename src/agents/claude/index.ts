@@ -4,7 +4,7 @@ import { run } from "../../exec.ts";
 import type { Check } from "../../terminal.ts";
 import { readEvent, writeReply } from "./events.ts";
 import { history, limitHit } from "./history.ts";
-import { command, reviewCommand } from "./launch.ts";
+import { command, interviewCommand, reviewCommand } from "./launch.ts";
 import { send } from "./messages.ts";
 import { checkModel, modelName } from "./models.ts";
 import { permissionWords, reviewerBlocks, settledInTranscript } from "./permissions.ts";
@@ -23,6 +23,7 @@ export const claude: Agent = {
   defaultModel: "Claude Code's default model",
   command: (launch) => command(launch),
   reviewCommand: (review) => reviewCommand(review),
+  interview: (launch) => interviewCommand(launch),
   readReview,
   send,
   history: (cwd, sessions, prices) => history(cwd, sessions, prices),

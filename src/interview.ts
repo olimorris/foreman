@@ -1,0 +1,190 @@
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join, relative } from "node:path";
+import { defaultConvention, detectAdr, type AdrConvention } from "./adr.ts";
+import type { InterviewLaunch } from "./agent.ts";
+import { agent, agentName } from "./agents/index.ts";
+import { baseRef } from "./base.ts";
+import { checkIns, levelMeaning, loadConfig, saveConfig, type Config, type Level } from "./config.ts";
+import { budgetOf, overageLine, parseOverage } from "./cost.ts";
+import { toolServer } from "./mcp.ts";
+import { defaultBase, pluginRoot, type Repo } from "./paths.ts";
+import { adrLayout, adrSkill, loadSkills, type Skill } from "./skills.ts";
+import { snapshot } from "./snapshot.ts";
+
+/** How the repo records accepted decisions: in the ADR folder it has, in a new one, or only in Foreman's ledger. */
+export type Recording = { kind: "existing"; dir: string } | { kind: "new"; dir: string } | { kind: "ledger" };
+
+/** What the interview session proposes. The CLI writes it only once the user confirms. An overage of "" means none. */
+export type Proposal = { merging: Level; decisions: Level; overage: string; recording: Recording };
+
+export const NEW_ADR_DIR = "docs/decisions";
+
+const proposalFile = (repo: Repo) => join(repo.foreman, "interview.json");
+
+function level(value: unknown, area: "merging" | "decisions"): Level {
+  if (value === 0 || value === 1 || value === 2 || value === 3) return value;
+  throw new Error(`${area} must be 0, 1, 2 or 3, not ${JSON.stringify(value)}`);
+}
+
+// The tool checks everything the CLI will write, so a mistake reaches the session, which can fix it with the user.
+export function parseProposal(args: Record<string, unknown>, existing: string | undefined): Proposal {
+  const overage = String(args.overage ?? "").trim();
+  const none = !overage || /^(none|0%?|\$0)$/i.test(overage);
+  if (!none) parseOverage(overage);
+  const kind = String(args.record ?? "").trim();
+  const dir = String(args.dir ?? "").trim().replace(/\/$/, "");
+  let recording: Recording;
+  if (kind === "existing") {
+    if (!existing) throw new Error("this repo has no ADR folder on its base branch. Offer a new folder or Foreman's ledger instead");
+    recording = { kind, dir: existing };
+  } else if (kind === "new") {
+    if (dir.startsWith("/") || dir.split("/").includes("..")) throw new Error("dir must be a folder inside the repo, such as docs/decisions");
+    recording = { kind, dir: dir || NEW_ADR_DIR };
+  } else if (kind === "ledger") recording = { kind };
+  else throw new Error(`record must be existing, new or ledger, not ${JSON.stringify(kind)}`);
+  return { merging: level(args.merging, "merging"), decisions: level(args.decisions, "decisions"), overage: none ? "" : overage, recording };
+}
+
+export function saveProposal(repo: Repo, proposal: Proposal): void {
+  writeFileSync(proposalFile(repo), JSON.stringify(proposal, null, 2) + "\n");
+}
+
+// Read once and removed, so a proposal from an interview the user quit never comes back in the next one.
+export function takeProposal(repo: Repo): Proposal | undefined {
+  const file = proposalFile(repo);
+  if (!existsSync(file)) return undefined;
+  try {
+    return JSON.parse(readFileSync(file, "utf8")) as Proposal;
+  } catch {
+    return undefined;
+  } finally {
+    rmSync(file, { force: true });
+  }
+}
+
+export const clearProposal = (repo: Repo) => rmSync(proposalFile(repo), { force: true });
+
+/** The ADR convention on the base branch, which is what adr detect saves, not the user's checkout. */
+export function existingAdr(repo: Repo): AdrConvention | undefined {
+  const snap = snapshot(repo, baseRef(repo, defaultBase(repo)), ["docs", "doc", "adr", "decisions", ".adr-dir"]);
+  try {
+    return detectAdr(snap);
+  } finally {
+    rmSync(snap, { recursive: true, force: true });
+  }
+}
+
+export function recordingWords(recording: Recording): string {
+  if (recording.kind === "existing") return `as ADRs in ${recording.dir}, the folder this repo already has, through a decisions PR`;
+  if (recording.kind === "new") return `as ADRs in a new ${recording.dir} folder, which arrives with the first decisions PR`;
+  return "only in Foreman's ledger under .foreman/decisions, with no ADR files and no decisions PR";
+}
+
+function currentRecording(config: Config): string {
+  if (config.adr === false) return recordingWords({ kind: "ledger" });
+  if (config.adr) return `as ADRs in ${config.adr.dir}`;
+  return "not chosen yet";
+}
+
+/** The proposal in words, each line with what it changes, for the user to confirm. */
+export function proposalLines(repo: Repo, proposal: Proposal): string[] {
+  const config = loadConfig(repo);
+  const now = safeLevels(config);
+  const budget = budgetOf(repo);
+  const was = (changed: boolean, before: string) => (changed ? ` (was ${before})` : "");
+  return [
+    `Merging ${proposal.merging}: ${levelMeaning("merging", proposal.merging)}${was(now?.merging !== proposal.merging, now ? String(now.merging) : "unreadable")}`,
+    `Decisions ${proposal.decisions}: ${levelMeaning("decisions", proposal.decisions)}${was(now?.decisions !== proposal.decisions, now ? String(now.decisions) : "unreadable")}`,
+    `${proposal.overage ? overageLine({ perTask: budget.perTask, overage: proposal.overage }) : "No overage: a task stops at its limit"}${was((budget.overage ?? "") !== proposal.overage, budget.overage || "none")}`,
+    `Decisions are recorded ${recordingWords(proposal.recording)}`,
+  ];
+}
+
+function safeLevels(config: Config) {
+  try {
+    return checkIns(config);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Writes the proposal into .foreman/config.json, keeping every other setting. */
+export function applyProposal(repo: Repo, proposal: Proposal, existing: () => AdrConvention | undefined = () => existingAdr(repo)): Config {
+  const config = loadConfig(repo);
+  const { overage: _, ...budget } = config.budget ?? {};
+  const adr = adrFor(repo, proposal.recording, config, existing);
+  return saveConfig(repo, {
+    checkIns: { ...config.checkIns, merging: proposal.merging, decisions: proposal.decisions },
+    budget: proposal.overage ? { ...budget, overage: proposal.overage } : budget,
+    adr,
+  });
+}
+
+function adrFor(repo: Repo, recording: Recording, config: Config, existing: () => AdrConvention | undefined): AdrConvention | false {
+  if (recording.kind === "ledger") return false;
+  // An answer that keeps the folder already saved keeps its convention, which adr detect may have tuned.
+  if (config.adr && config.adr.dir === recording.dir) return config.adr;
+  if (recording.kind === "existing") {
+    const found = existing();
+    if (!found) throw new Error(`there's no ADR folder at ${recording.dir} on the base branch anymore, so nothing was written`);
+    return found;
+  }
+  return defaultConvention(recording.dir, adrLayout(loadSkills(repo)));
+}
+
+/** What the interview session is told about the repo before its first question. */
+export function interviewMessage(repo: Repo, existing: AdrConvention | undefined, skills: Skill[]): string {
+  const config = loadConfig(repo);
+  const levels = safeLevels(config);
+  const budget = budgetOf(repo);
+  const skill = adrSkill(skills);
+  const lines = [
+    "Load the foreman:interview skill and run the interview it describes.",
+    "",
+    "What this repo has now:",
+    levels ? `- Merging ${levels.merging}: ${levelMeaning("merging", levels.merging)}` : "- The check-in levels in .foreman/config.json can't be read, so treat them as not set",
+    levels ? `- Decisions ${levels.decisions}: ${levelMeaning("decisions", levels.decisions)}` : "",
+    `- Budget: ${budget.perTask !== undefined ? `$${budget.perTask} per task` : "no per-task limit"}, ${budget.plan !== undefined ? `$${budget.plan} for the plan` : "no plan limit"}, ${safeOverage(budget.overage)}`,
+    `- Decisions are recorded ${currentRecording(config)}`,
+    existing ? `- The base branch has an ADR folder at ${existing.dir}, with titles like "${existing.title}"` : "- The base branch has no ADR folder",
+    skill ? `- The user has an adr skill at ${displayPath(repo, skill.path)}, which sets the format of every record` : "- The user has no adr skill of their own",
+  ];
+  return lines.filter(Boolean).join("\n");
+}
+
+function safeOverage(overage: string | undefined): string {
+  try {
+    return overage && parseOverage(overage) ? `overage ${overage}` : "no overage";
+  } catch {
+    return `an overage that can't be read (${JSON.stringify(overage)}), which counts as none`;
+  }
+}
+
+const displayPath = (repo: Repo, path: string) => (path.startsWith(repo.root) ? relative(repo.root, path) : path.replace(process.env.HOME ?? "\0", "~"));
+
+export function interviewLaunch(repo: Repo, existing: AdrConvention | undefined, model?: string): InterviewLaunch {
+  const skills = loadSkills(repo);
+  return {
+    prompt: readFileSync(join(pluginRoot, "prompts", "interview.md"), "utf8"),
+    message: interviewMessage(repo, existing, skills),
+    ...(model ? { model } : {}),
+    server: toolServer("interview"),
+    skills,
+    foreman: repo.foreman,
+    env: { FOREMAN_ROLE: "interview", FOREMAN_AGENT: agentName() },
+  };
+}
+
+export function interviewCommand(launch: InterviewLaunch): string[] {
+  const coder = agent();
+  if (!coder.interview) throw new Error(`${coder.name} can't run foreman interview yet. Set checkIns, budget.overage and adr in .foreman/config.json by hand`);
+  return coder.interview(launch);
+}
+
+/** Shows the user the proposal and writes it only on their yes. Returns the line to print after. */
+export function settle(repo: Repo, proposal: Proposal | undefined, confirm: (shown: string[]) => boolean, existing?: () => AdrConvention | undefined): string {
+  if (!proposal) return "The interview ended without a proposal, so .foreman/config.json is unchanged.";
+  if (!confirm(["The interview proposes:", ...proposalLines(repo, proposal).map((l) => `  ${l}`)])) return "Nothing written. .foreman/config.json is unchanged. Run foreman interview again to start over.";
+  applyProposal(repo, proposal, existing);
+  return "Saved to .foreman/config.json. Only you change these, with foreman interview or by editing the file.";
+}

@@ -11,6 +11,7 @@ export const GROUPS: Group[] = [
     title: "Start here",
     commands: [
       { usage: "doctor", about: "Check Foreman has everything it needs" },
+      { usage: "interview", about: "Choose what Foreman merges and decides without you, its budget overage and where decisions are recorded" },
       { usage: "version", about: "Print the installed version (also --version)", full: "version | --version" },
       { usage: "up", about: "Start the orchestrator, carrying on its last conversation", full: "up [--model <name>] [--no-status-pane]" },
       { usage: "up --new", about: "Start the orchestrator in a new conversation" },

@@ -84,27 +84,37 @@ export const indexPath = (repo: Repo) => join(decisionsDir(repo), "index.md");
 
 export function writeIndex(repo: Repo, base = defaultBase(repo)): string {
   const config = loadConfig(repo);
-  const dir = config.adr?.dir;
-  const snap = snapshot(repo, baseRef(repo, base), dir ? [dir] : ADR_DIRS);
-  const adrDir = dir ?? ADR_DIRS.find((d) => existsSync(join(snap, d)));
-  const adrs = adrDir ? listAdrs(snap, adrDir) : [];
-  const inRepo = new Set(adrs.map((a) => a.file));
-  const pending = loadDecisions(repo).filter((d) => d.status === "accepted" && !(d.adr && inRepo.has(d.adr.file)));
-  const lines = [
+  const head = [
     "# Decisions",
     "",
     "One line each. Open a full record only when your work touches it. Propose a new one with Foreman's `propose` tool.",
     ...(config.context ? ["", `Domain terms: ${config.context}`] : []),
     "",
-    `## In the repo${adrDir ? ` (${adrDir})` : ""}`,
-    "",
-    ...(adrs.length ? adrs.map((a) => `- ADR ${a.number}: ${a.title} - ${a.file}`) : ["- none yet"]),
-    "",
-    "## Accepted, not in the repo yet",
-    "",
-    ...(pending.length ? pending.map((d) => `- ${d.id}: ${d.title} - ${recordPath(repo, d.id)}`) : ["- none"]),
-    "",
   ];
+  const line = (d: Decision) => `- ${d.id}: ${d.title} - ${recordPath(repo, d.id)}`;
+  let lines: string[];
+  if (config.adr === false) {
+    const accepted = loadDecisions(repo).filter((d) => d.status === "accepted");
+    lines = [...head, "## Accepted", "", ...(accepted.length ? accepted.map(line) : ["- none yet"]), ""];
+  } else {
+    const dir = config.adr?.dir;
+    const snap = snapshot(repo, baseRef(repo, base), dir ? [dir] : ADR_DIRS);
+    const adrDir = dir ?? ADR_DIRS.find((d) => existsSync(join(snap, d)));
+    const adrs = adrDir ? listAdrs(snap, adrDir) : [];
+    const inRepo = new Set(adrs.map((a) => a.file));
+    const pending = loadDecisions(repo).filter((d) => d.status === "accepted" && !(d.adr && inRepo.has(d.adr.file)));
+    lines = [
+      ...head,
+      `## In the repo${adrDir ? ` (${adrDir})` : ""}`,
+      "",
+      ...(adrs.length ? adrs.map((a) => `- ADR ${a.number}: ${a.title} - ${a.file}`) : ["- none yet"]),
+      "",
+      "## Accepted, not in the repo yet",
+      "",
+      ...(pending.length ? pending.map(line) : ["- none"]),
+      "",
+    ];
+  }
   mkdirSync(decisionsDir(repo), { recursive: true });
   writeFileSync(indexPath(repo), lines.join("\n"));
   return indexPath(repo);

@@ -9,7 +9,8 @@ import { asRole } from "./tools/tool.ts";
 import { styleFor } from "./style.ts";
 import { runReview } from "./review.ts";
 import { join } from "node:path";
-import { handleEvent } from "./hooks.ts";
+import { configEdit, handleEvent, mergeOrPush } from "./hooks.ts";
+import { clearProposal, existingAdr, interviewCommand, interviewLaunch, settle, takeProposal } from "./interview.ts";
 import { agent } from "./agents/index.ts";
 import { ensureForeman, findRepo, pluginRoot, socketPath, type Repo } from "./paths.ts";
 import { terminal } from "./terminals/index.ts";
@@ -101,6 +102,18 @@ async function main(argv: string[]): Promise<number> {
       const session = term.newSession(start.newSession, repo.root, cmd);
       console.log(`Started the orchestrator in ${term.name} session ${start.newSession} (${session})${onModel({ model })}, ${conversation}`);
       if (openPane) tryOpenPane(repo, term, session);
+      return 0;
+    }
+    case "interview": {
+      const repo = findRepo();
+      ensureForeman(repo);
+      const existing = existingAdr(repo);
+      const cmd = interviewCommand(interviewLaunch(repo, existing));
+      clearProposal(repo);
+      agent().trust?.(repo.root, true);
+      console.log("Starting the interview here. When it's done, quit the session to see what it proposes before anything is saved.");
+      await runHere(cmd, repo.root);
+      console.log(settle(repo, takeProposal(repo), confirmWith, () => existing));
       return 0;
     }
     // The review tool opens a tab that runs this, so it stays off the help page.
@@ -209,10 +222,15 @@ async function runHere(cmd: string[], cwd: string): Promise<number> {
   }
 }
 
+function confirmWith(shown: string[]): boolean {
+  console.log(["", ...shown, ""].join("\n"));
+  return confirm("Write these to .foreman/config.json?");
+}
+
 // The coding agent runs this for each event its hooks report, with the event on stdin and Foreman's reply read from stdout.
 async function hook(name: string | undefined): Promise<number> {
   const role = process.env.FOREMAN_ROLE;
-  if (role !== "worker" && role !== "orchestrator" && role !== "reviewer") return 0;
+  if (role !== "worker" && role !== "orchestrator" && role !== "reviewer" && role !== "interview") return 0;
   const coder = agent();
   const event = coder.readEvent(name ?? "", await Bun.stdin.text());
   if (!event) return 0;
@@ -222,7 +240,10 @@ async function hook(name: string | undefined): Promise<number> {
   } catch {
     return 0;
   }
-  const reply = handleEvent(repo, event, { role, task: process.env.FOREMAN_TASK }, () => terminal());
+  // The interview has no edit or shell tool, but if one ever reaches it, the settings it proposes must still go through the user.
+  const reply = role === "interview"
+    ? event.kind === "before-call" ? { refuse: mergeOrPush(event.call) ?? configEdit(event.call, realpathSync(event.cwd), repo) } : undefined
+    : handleEvent(repo, event, { role, task: process.env.FOREMAN_TASK }, () => terminal());
   const out = reply && coder.writeReply(event, reply);
   if (out) console.log(out);
   return 0;

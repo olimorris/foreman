@@ -15,6 +15,7 @@ Foreman picks the agent from `FOREMAN_AGENT=<folder name>`, then `"agent"` in `.
 ## What the integration does
 
 - Starts an orchestrator or worker session in a terminal tab from a `Launch`, and a reviewer round from a `ReviewLaunch`. Each carries the role's shared prompt, the model, a session to resume, Foreman's MCP server and the session's grants. The agent turns them into its own flags.
+- Optionally starts the `foreman interview` session from an `InterviewLaunch`, in the user's own tab. It may only read files, ask the user and call Foreman's interview tool, so it has no way to edit `.foreman/config.json`. An agent without `interview` can't run the interview, and the CLI says so.
 - Maps each role onto its own permission system:
 
   | Role | Built-in tools | A call no rule allows |
