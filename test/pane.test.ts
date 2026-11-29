@@ -35,7 +35,8 @@ test("the pane puts what needs the user first, then the crew, PRs and what's wai
   const lines = render(sample, 60);
   const find = (s: string) => lines.findIndex((l) => l.includes(s));
   expect(lines[0]).toMatch(/^FOREMAN  notes +\d\d:\d\d$/);
-  expect(lines).toContain("$12.40 of $40.00 spent · 4 of 4 slots · watcher on");
+  expect(lines[1]).toMatch(/^Tags and search +\(Friday\)$/);
+  expect(lines[2]).toBe("$12.40 of $40.00 · 4/4 workers");
   const order = ["NEEDS YOU", "T4", "Should exports include archived notes?", "D2", "WORKING", "filter notes by tag", "$ bun test", "search notes as you type", "idle", "READY TO MERGE", "#7 risk medium", "UP NEXT", "waits for T2 to merge", "Merged: T1 #4", "RECENT"];
   const at = order.map(find);
   expect(at.every((n) => n >= 0)).toBe(true);
@@ -131,8 +132,8 @@ test("a short pane keeps the Up next rows that fit and counts the rest", () => {
   const many = { ...crew, waiting: Array.from({ length: 8 }, (_, i) => ({ id: `T${i + 3}`, reason: "all 4 worker slots are busy", title: `task ${i + 3}` })) };
   const lines = render(many, 60, false, 14);
   expect(lines.length).toBeLessThanOrEqual(14);
-  expect(lines.at(-1)).toBe(" +5 more");
-  expect(lines.filter((l) => l.includes("all 4 worker slots are busy"))).toHaveLength(3);
+  expect(lines.at(-1)).toBe(" +4 more");
+  expect(lines.filter((l) => l.includes("all 4 worker slots are busy"))).toHaveLength(4);
   expect(render(many, 60).filter((l) => l.includes("all 4 worker slots are busy"))).toHaveLength(8);
 });
 
@@ -152,11 +153,26 @@ test("an open PR that touches a protected path says so under Ready to merge", ()
   expect(lines[at + 1]).toMatch(/^ +waits for you: touches protected paths migrations\/1\.sql$/);
 });
 
-test("the pane shows the check-in levels under the run's facts, and a bad setting in red", () => {
-  const settings = [{ line: "Merging 3: you merge every PR" }, { line: "checkIns.decisions in .foreman/config.json must be 0, 1, 2 or 3, not 9", bad: true as const }];
+test("the pane's top reads the plan with its deadline at the right, then the spend with the overage and the workers", () => {
+  const lines = render({ ...sample, plan: "doctor checks the config", deadline: "5 AM", spent: 19.52, limit: 100, overage: "25%", maxWorkers: 3, tasks: sample.tasks.slice(0, 2) }, 62);
+  expect(lines[1]).toBe(`doctor checks the config${" ".repeat(32)}(5 AM)`);
+  expect(lines[2]).toBe("$19.52 of $100.00 (25% overage) · 1/3 workers");
+  expect(render({ ...sample, overage: "$5" }, 60)[2]).toBe("$12.40 of $40.00 ($5 overage) · 4/4 workers");
+  expect(render({ ...sample, limit: undefined, overage: "25%" }, 60)[2]).toBe("$12.40 spent · 4/4 workers");
+});
+
+test("a plan with no deadline shows nothing for it", () => {
+  for (const deadline of [undefined, "none given", "None", "n/a"]) expect(render({ ...sample, deadline }, 60)[1]).toBe("Tags and search");
+});
+
+test("the pane says nothing about a running watcher, and ends the spend line with watcher off in red while it's off", () => {
+  expect(render(sample, 60).join("\n")).not.toContain("watcher");
+  expect(render({ ...sample, armed: false }, 60, true)[2]).toBe("\x1b[2m$12.40 of $40.00 · 4/4 workers\x1b[0m\x1b[31m · watcher off\x1b[0m");
+});
+
+test("a setting the user has to fix shows in red under the spend line", () => {
+  const settings = [{ line: "checkIns.decisions in .foreman/config.json must be 0, 1, 2 or 3, not 9" }];
   const lines = render({ ...sample, settings }, 60, true);
-  const facts = lines.findIndex((l) => l.includes("slots"));
-  expect(lines[facts + 1]).toBe("\x1b[2mMerging 3: you merge every PR\x1b[0m");
-  expect(lines[facts + 2]).toStartWith("\x1b[31mcheckIns.decisions");
+  expect(lines[3]).toStartWith("\x1b[31mcheckIns.decisions");
   for (const l of render({ ...sample, settings }, 40)) expect(l.length).toBeLessThanOrEqual(40);
 });
