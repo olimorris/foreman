@@ -101,7 +101,17 @@ export function renderPacket(p: PacketInput & { models: Models; cost?: number })
     "",
     `**${p.verdict.risk}**${p.verdict.risk_note ? `: ${p.verdict.risk_note}` : ""}`,
     "",
+    breakingText(p.verdict),
+    "",
   ].join("\n");
+}
+
+// A verdict from before the reviewer judged breaking changes says so, rather than claiming the change is safe.
+export function breakingText(v: Pick<Verdict, "breaking" | "breaking_note">): string {
+  if (v.breaking === undefined) return "**Breaking change:** not judged, as the reviewer's verdict predates the question.";
+  if (!v.breaking) return "**Breaking change:** no.";
+  const why = v.breaking_note?.trim().replace(/\.$/, "");
+  return `**Breaking change:** yes.${why ? ` ${why[0]!.toUpperCase()}${why.slice(1)}.` : ""} Foreman won't merge it, so it waits for you.`;
 }
 
 function approvedRound(repo: Repo, task: Task): { verdict: Verdict; round: number; dir: string; shots: Shot[] } {

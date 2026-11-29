@@ -172,13 +172,11 @@ This starts the orchestrator in your current pane, with the status pane beside i
 
 `foreman up --new` starts a new conversation instead of carrying on the last one. `foreman up --no-status-pane` skips the status pane for that run.
 
-To choose how much Foreman does without you in this repo, run:
+Run the interview once per repo to set its config. It aligns Foreman's autonomy with your risk appetite:
 
 ```sh
 foreman interview
 ```
-
-This opens a short interview in your current pane. It asks a few questions about what Foreman may merge, which calls the orchestrator should ask you about, how far a task may run past its budget and where decisions are written down. When it's done, quit the session with `/exit`. Foreman shows what the interview proposes and writes it to `.foreman/config.json` only if you say yes. The interview session itself can't edit that file.
 
 ### Check on a run
 
@@ -301,10 +299,11 @@ You need to merge these PRs yourself. The orchestrator flags each one once. Each
 - A PR with no checks, unless `automerge.allowNoChecks` is on
 - A PR the reviewer rated riskier than your merging level allows
 - A PR that changes a file matching `protect`. Workers can still edit those files
+- A PR the reviewer marked as a breaking change. See [Breaking changes](#breaking-changes)
 
 Foreman only merges its own task PRs, from `foreman/<task>` branches. Release PRs, the decisions PR and your own PRs stay with you.
 
-The reviewer is instructed to reject a PR covered by a `never` rule about merging, such as "Merge a PR that changes a migration". Protected paths and the never list hold at every level.
+The reviewer is instructed to reject a PR covered by a `never` rule about merging, such as "Merge a PR that changes a migration". Protected paths, breaking changes and the never list hold at every level.
 
 A PR built on another task's branch waits until that task merges. Foreman uses squash merges when the repo allows them.
 
@@ -313,11 +312,23 @@ A PR built on another task's branch waits until that task merges. Foreman uses s
 | Level | When the orchestrator asks you |
 | --- | --- |
 | 0 | Never. It lists its calls in the PR |
-| 1 | Only when a call would reverse an accepted decision or touch a protected path. The default |
-| 2 | Also about anything that changes what a person sees or uses, such as CLI output, config, UI or an API |
+| 1 | Only when a call would make a breaking change or touch a protected path. The default |
+| 2 | Also about reversing an accepted decision and anything that changes what a person sees or uses, such as CLI output, config, UI or an API |
 | 3 | About every call |
 
 When the orchestrator asks you something, the task carries on with whatever the question doesn't block. Spending more money, losing work, merging or closing a PR, and anything that would break one of your never rules wait for you at every level, 0 included. The orchestrator's session-start context and each worker's brief state the level in words.
+
+#### Breaking changes
+
+Every project draws the line differently, so `foreman interview` asks what a breaking change means in yours and what its public surface is, such as CLI commands and flags, config keys, MCP tool names or an HTTP API. It saves your answer under `breaking` in `.foreman/config.json`, and `foreman status` shows it:
+
+```json
+{ "breaking": { "means": "Any change to an API that isn't backwards compatible", "surface": ["CLI commands and flags", "config keys", "MCP tool names"] } }
+```
+
+Without one, a change is breaking when your existing setup stops working or needs changing.
+
+A change that keeps the old way working isn't breaking, such as one that still reads an old setting and prints a line pointing at the new one. The orchestrator takes that route whenever one exists and lists it in the PR. It asks you only when there's none. The reviewer says whether each PR is breaking against your definition, the PR says so on its own line under Risk, and Foreman never merges a breaking PR itself, at any merging level.
 
 ## :gear: Configuration
 
@@ -343,6 +354,7 @@ Every setting is optional. The values below are defaults, or examples where no d
   "prScreenshots": "local",
   "never": ["Merge a release PR. I cut every release."],
   "always": ["Fix a broken test, but get another worker to do it."],
+  "breaking": { "means": "Any change to an API that isn't backwards compatible", "surface": ["CLI commands and flags", "config keys"] },
   "automerge": { "allowNoChecks": false },
   "protect": ["migrations/**", ".github/**"],
   "telegram": { "when": "only when a question needs my answer, or the run is finished" }
@@ -369,6 +381,7 @@ Every setting is optional. The values below are defaults, or examples where no d
 | `prScreenshots` | `"local"` lists screenshot paths in the PR. `"branch"` pushes them to a `foreman-screenshots` branch so they show on GitHub |
 | `never` | Things Foreman must never do in this repo. See [Rules](#rules) |
 | `always` | Things Foreman always does in this repo. See [Rules](#rules) |
+| `breaking` | What a breaking change means in this repo, in your words, and its public surface. Foreman never merges a PR the reviewer marks breaking. See [Breaking changes](#breaking-changes) |
 | `automerge.allowNoChecks` | `true` lets Foreman merge PRs that have no checks. Defaults to `false`. `automerge.maxRisk` is gone, and `foreman status` says to set `checkIns.merging` if your config still has it. See [Merging](#merging) |
 | `protect` | File globs, such as `migrations/**`, whose PRs Foreman always leaves to you to merge. No default |
 | `telegram` | Enables pings through Claude Code's Telegram plugin after you install and pair it. `when` tells the orchestrator when to ping you. Without `when`, it pings for questions and a finished run. See [setup instructions](docs/agents.md) |
@@ -402,7 +415,7 @@ New workers pick up skills added during a run. Each review reads your skills aga
 
 ### Rules
 
-List what Foreman must never do in a repo under `never` in its `.foreman/config.json`, and what it should always do under `always`. Write one plain sentence each:
+List what Foreman must never do in a repo under `never` in its `.foreman/config.json`, and what it should always do under `always`. Write one plain sentence each, starting with a verb. The last question of `foreman interview` is "What are a list of things Foreman should NEVER do?", and it shows your never list so you can add, reword or remove rules:
 
 ```json
 {

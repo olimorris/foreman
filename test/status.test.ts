@@ -161,7 +161,7 @@ test("a done task whose worker closed stays in progress, with the note", () => {
 
 test("status and the pane show the check-in levels in words, and the overage in dollars once it's set", () => {
   const repo = tempRepo();
-  const levels = ["Merging 3: you merge every PR", "Decisions 1: the orchestrator asks only when a call would reverse an accepted decision or touch a protected path"];
+  const levels = ["Merging 3: you merge every PR", "Decisions 1: the orchestrator asks only when a call would make a breaking change or touch a protected path"];
   expect(statusView(repo, PLAIN, false).split("\n").slice(1, 3)).toEqual(levels);
   expect(statusView(repo, PLAIN, false)).not.toContain("Overage");
   expect(gatherPane(repo).settings).toEqual(levels.map((line) => ({ line })));
@@ -172,6 +172,13 @@ test("status and the pane show the check-in levels in words, and the overage in 
     "Decisions 0: the orchestrator never asks, and lists its calls in the PR",
     "Overage 25%: a task may run $5.00 past its $20.00 limit",
   ]);
+});
+
+test("status shows the breaking-change definition once it's set", () => {
+  const repo = tempRepo();
+  expect(statusView(repo, PLAIN, false)).not.toContain("Breaking change");
+  saveConfig(repo, { breaking: { means: "Any API change that isn't backwards compatible", surface: ["CLI commands and flags", "config keys"] } });
+  expect(statusView(repo, PLAIN, false).split("\n")).toContain("Breaking change: Any API change that isn't backwards compatible. Public surface: CLI commands and flags, config keys");
 });
 
 test("a config that still sets automerge.maxRisk gets a line saying to use the merging level", () => {

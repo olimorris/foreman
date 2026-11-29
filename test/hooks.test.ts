@@ -345,16 +345,24 @@ describe("the decisions level", () => {
 
   test("reaches the orchestrator in words, with the questions that wait at every level", () => {
     const context = orchestratorContext({});
-    expect(context).toContain("\nDecisions level 1: the orchestrator asks only when a call would reverse an accepted decision or touch a protected path.\nAsk the user before a call that would reverse an accepted decision or touch a protected path.");
-    expect(context).toContain("At every level, money, lost work, merging or closing a PR, and anything that would break a never rule wait for the user.");
+    expect(context).toContain("\nDecisions level 1: the orchestrator asks only when a call would make a breaking change or touch a protected path.\nAsk the user before a call that would make a breaking change or touch a protected path. Decide everything else yourself, including a call that reverses an accepted decision");
+    expect(context).toContain("At every level, money, lost work, merging or closing a PR, and anything that would break a never rule wait for the user. Foreman never merges a PR the reviewer marked breaking, at any merging level.");
+    expect(context).toContain("A breaking change in this repo means a user's existing setup stops working or needs changing.\nA change that keeps the old way working");
     expect(context).toContain("carry on with whatever the question doesn't block");
     expect(context).toContain("Never set it, not even a stricter one for a plan or a task.");
   });
 
   test("says what waits at each level", () => {
-    expect(orchestratorContext({ checkIns: { decisions: 0 } })).toContain("Decide every call yourself, even one that reverses an accepted decision");
+    expect(orchestratorContext({ checkIns: { decisions: 0 } })).toContain("Decide every call yourself, even one that makes a breaking change, reverses an accepted decision");
+    expect(orchestratorContext({ checkIns: { decisions: 2 } })).toContain("Ask the user before a call that would make a breaking change, reverse an accepted decision, touch a protected path");
     expect(orchestratorContext({ checkIns: { decisions: 2 } })).toContain("change what a person sees or uses, such as CLI output, config, UI or an API");
     expect(orchestratorContext({ checkIns: { decisions: 3 } })).toContain("Ask the user before every call");
+  });
+
+  test("carries the repo's breaking-change definition and surface, with the backwards-compatible route", () => {
+    const context = orchestratorContext({ breaking: { means: "Any API change that isn't backwards compatible", surface: ["CLI commands and flags", "config keys"] } });
+    expect(context).toContain(`A breaking change in this repo means what the user said: "Any API change that isn't backwards compatible". Its public surface is CLI commands and flags, config keys.`);
+    expect(context).toContain("Take that backwards-compatible route whenever one exists, and list it in the task's PR.");
   });
 
   test("follows level 3 and names the setting when it can't be read", () => {

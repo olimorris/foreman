@@ -55,6 +55,15 @@ test("arguments are checked against the tool's schema", async () => {
   expect(await call({ text: "a", loud: true })).toBe("unknown argument: loud");
 });
 
+test("an array argument must hold only strings", async () => {
+  const listed: Tool = { name: "listed", description: "Joins", inputSchema: { type: "object", properties: { rules: { type: "array", items: { type: "string" }, description: "Rules" } } }, roles: ["worker"], handler: (args) => (args.rules as string[]).join("|") };
+  const s: Server = { ...server("worker"), tools: [listed] };
+  const call = async (rules: unknown) => await ask(s, "tools/call", { name: "listed", arguments: { rules } });
+  expect((await call(["a", "b"])).result.content[0].text).toBe("a|b");
+  expect((await call("a")).error?.message).toBe("rules must be an array of strings");
+  expect((await call([3])).error?.message).toBe("rules must be an array of strings");
+});
+
 test("a tool that throws reports the error in its result", async () => {
   const r = await ask(server("orchestrator"), "tools/call", { name: "broken" });
   expect(r.result).toEqual({ content: [{ type: "text", text: "no tasks yet" }], isError: true });

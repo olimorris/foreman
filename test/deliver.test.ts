@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { deliver, renderPacket, section } from "../src/deliver.ts";
+import { breakingText, deliver, renderPacket, section } from "../src/deliver.ts";
 import { appendEvent, readEvents } from "../src/events.ts";
 import { saveConfig } from "../src/config.ts";
 import { accept } from "../src/decisions.ts";
@@ -204,6 +204,14 @@ describe("a pull-request skill's draft", () => {
     expect(md).not.toContain("## Description");
     expect(md).not.toContain("## How to test");
     for (const part of ["## Assumptions\n\n- Hi, not hello.", "## Decisions", "## AI Usage", "It approved in round 1: Matches the intent.", "## Screenshots", "## Risk\n\n**low**: Copy change only."]) expect(md).toContain(part);
+  });
+
+  test("says on its own line whether the change is breaking, and why when it is", () => {
+    expect(breakingText({ breaking: false })).toBe("**Breaking change:** no.");
+    expect(breakingText({ breaking: true, breaking_note: "Renames the --plan flag with no alias." })).toBe("**Breaking change:** yes. Renames the --plan flag with no alias. Foreman won't merge it, so it waits for you.");
+    expect(breakingText({})).toBe("**Breaking change:** not judged, as the reviewer's verdict predates the question.");
+    const md = readFileSync(deliver(approved({ ...approve, breaking: true, breaking_note: "drops a config key", pr: draft }), "T1", { dryRun: true }).packet, "utf8");
+    expect(md).toContain("## Risk\n\n**low**: Copy change only.\n\n**Breaking change:** yes. Drops a config key. Foreman won't merge it, so it waits for you.\n");
   });
 
   test("gives way to --title, and to the task's title when it isn't a conventional commit", () => {

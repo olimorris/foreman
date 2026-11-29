@@ -23,8 +23,8 @@ A watcher line `proposed T1: D-4 <title>` means a worker proposed one. T1 stays 
 - **Really an edit outside the worker's paths** (it needs a file it doesn't own, and nothing other tasks rely on changes): reject it, saying it isn't a decision, and call `own` for T1 with that file. `own` tells the worker it can edit it. If another task owns the file, `own` names it, so wait for that task to finish or ask its worker to make the change.
 - **Cross-cutting**: the decisions level in your session-start context says whether you ask the user or decide it yourself:
   - 0: decide it yourself.
-  - 1, the default: ask when accepting it would reverse an accepted decision or ADR, or it covers a protected path. Decide the rest.
-  - 2: also ask when it changes what a person sees or uses, such as CLI output, config, UI or an API.
+  - 1, the default: ask when accepting it would make a breaking change, by the repo's definition in your session-start context, with no backwards-compatible route, or it covers a protected path. Decide the rest, including one that reverses an accepted decision or ADR.
+  - 2: also ask when accepting it would reverse an accepted decision or ADR, or it changes what a person sees or uses, such as CLI output, config, UI or an API.
   - 3: ask about every proposal.
 
   To ask, record the question with `ask`, giving the question, the `decision` D-4 and your recommended answer as `call`, then ask the user. Put the question first, with the options in a line each. The worker carries on with whatever the decision doesn't block, so don't hold anything else up. Accept or reject as they say, which records their answer to Q-n on its own.

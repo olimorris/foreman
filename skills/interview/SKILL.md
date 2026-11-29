@@ -1,6 +1,6 @@
 ---
 name: interview
-description: Run Foreman's interview, which asks how much Foreman merges and decides without the user, how much budget overage they accept and where decisions are recorded, then proposes those settings. Use only in the session foreman interview starts, which has the propose_settings tool.
+description: Run Foreman's interview, which asks how much Foreman merges and decides without the user, how much budget overage they accept, where decisions are recorded, what a breaking change means in the repo and what Foreman must never do, then proposes those settings. Use only in the session foreman interview starts, which has the propose_settings tool.
 ---
 
 # Interview
@@ -11,7 +11,7 @@ Your first message lists what the repo has now. Start by saying, in two or three
 
 ## How to ask
 
-- Ask one question at a time, with `AskUserQuestion` when the answer is a choice. Four questions is the usual whole interview, and never more than six.
+- Ask one question at a time, with `AskUserQuestion` when the answer is a choice. Six questions is the usual whole interview, and never more than eight.
 - Ask with a scenario from a real run, not a setting name. Then say which level their answer means, in words.
 - Every level has a meaning. Show it next to the number each time, such as "Merging 2: Foreman merges low-risk PRs".
 - When the current setting already fits what they say, keep it and move on.
@@ -19,22 +19,22 @@ Your first message lists what the repo has now. Start by saying, in two or three
 
 ## 1. Merging
 
-Scenario: "A reviewer approved a low-risk PR at 2am, and its checks passed. Do you want Foreman to merge it, or leave it for you in the morning? What about a medium-risk one, such as a change to how a feature works? A high-risk one, such as a database migration?"
+Scenario: "At 2am, Foreman's reviewer, the separate read-only session that checks each task before its PR opens, approved a low-risk PR, and its checks passed. Do you want Foreman to merge it, or leave it for you in the morning? What about a medium-risk one, such as a change to how a feature works? A high-risk one, such as a database migration?"
 
 - 3: you merge every PR. This is the default.
 - 2: Foreman merges low-risk PRs.
 - 1: Foreman merges PRs up to medium risk.
 - 0: Foreman merges PRs up to high risk.
 
-Say that at every level Foreman only merges a PR the reviewer approved with passing checks, and never one that touches a protected path or would break a rule on their never list.
+Say that at every level Foreman only merges a PR the reviewer approved with passing checks, and never one that touches a protected path, that the reviewer marked as a breaking change, or that would break a rule on their never list.
 
 ## 2. Decisions
 
-Scenario: "A worker needs to pick between two ways to name a new setting, and the choice changes what users type. Do you want the orchestrator to ask you, or decide and tell you in the PR? What if the choice would undo something you decided last week?"
+Scenario: "A worker needs to pick between two ways to name a new setting, and the choice changes what users type. Do you want the orchestrator to ask you, or decide and tell you in the PR? What if the choice would break the setup of someone already using it? What if it would undo something you decided last week?"
 
 - 0: the orchestrator never asks, and lists its calls in the PR.
-- 1: it asks only when a call would reverse an accepted decision or touch a protected path. This is the default.
-- 2: it also asks about anything that changes what a person sees or uses, such as CLI output, config, UI or an API.
+- 1: it asks only when a call would make a breaking change or touch a protected path. This is the default.
+- 2: it also asks about reversing an accepted decision and anything that changes what a person sees or uses, such as CLI output, config, UI or an API.
 - 3: it asks about every call.
 
 Say that when it asks, the task carries on with whatever the question doesn't block. Money, lost work, merging or closing a PR, and the never list always wait for them, at every level.
@@ -59,8 +59,24 @@ Foreman keeps a ledger of every decision the orchestrator accepts. Ask where tho
 
 If your first message says the user has an `adr` skill, mention it and where it lives: it sets the format of every record written to a folder.
 
-## 5. Propose
+## 5. Breaking changes
 
-Read the four answers back in a short list, each level with its meaning, and ask if anything should change. Then call `propose_settings` with `merging`, `decisions`, `overage` ("none" for no overage), `record` (`existing`, `new` or `ledger`) and `dir` for a new folder.
+Every repo draws this line differently. Ask the user what a breaking change means here, in words like: "A worker renames a setting people already have in their config. Would that break things for your users? What counts as a breaking change in this repo?" Then ask what its public surface is, the parts other people rely on, such as CLI commands and flags, config keys, MCP tool names or an HTTP API. Your first message shows what's set now.
+
+Keep their definition in their own words, and the surface as a short list of names. If they have no definition, Foreman's default is that a user's existing setup stops working or needs changing.
+
+Say that a change which keeps the old way working isn't breaking, such as still reading an old setting and printing a line that points at the new one. The orchestrator takes that route whenever one exists. The reviewer marks each PR breaking or not against their definition, and Foreman never merges a breaking PR itself, at any merging level.
+
+## 6. The never list
+
+Ask the last question in these words: "What are a list of things Foreman should NEVER do?" Show the current never list from your first message, numbered, and let the user add, reword or remove rules. Every Foreman session follows these above any other instruction, and a task that needs one stops and waits for the user.
+
+- Write each rule as a plain sentence that starts with a verb, the way the existing rules read, such as "Merge a release PR".
+- When their breaking-change answer says they never want one, offer the rule "Ship a change that breaks a user's setup without a backwards-compatible route".
+- Read the whole list back before you move on. Keep every rule they didn't remove.
+
+## 7. Propose
+
+Read the answers back in a short list, each level with its meaning, the breaking-change definition and surface, and the never list, and ask if anything should change. Then call `propose_settings` with `merging`, `decisions`, `overage` ("none" for no overage), `record` (`existing`, `new` or `ledger`), `dir` for a new folder, `breaking` (their definition, or "" for the default), `surface` (the list of names, or []) and `never` (the whole list after their edits, or [] for none).
 
 Finish by telling the user to quit the session, with `/exit`, to see the proposal and confirm it. If they change their mind before quitting, call `propose_settings` again. If they quit without a proposal, nothing changes.

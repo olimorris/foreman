@@ -27,7 +27,7 @@ import { holder, take } from "./lock.ts";
 export type PrState = { state: string; comments: number; base?: string; head?: string; sha?: string; draft?: boolean; checks?: Check[] };
 export type TrackedPr = { key: string; number: number; base?: string };
 export type Stall = { since: number; nudged: boolean; escalated: boolean; cpu?: CpuSample; measuredAt?: number; busyAt?: number };
-export type Cursor = { events: Record<string, number>; main?: string; prs?: Record<string, PrState>; budget?: Record<string, number>; stalls?: Record<string, Stall>; restarts?: Record<string, number>; unstoppable?: number[]; limit?: UsageLimit; limitEnded?: number; held?: string[]; unmergeable?: Record<string, string>; noChecks?: number[]; tooRisky?: number[]; protected?: number[]; blocks?: string[] };
+export type Cursor = { events: Record<string, number>; main?: string; prs?: Record<string, PrState>; budget?: Record<string, number>; stalls?: Record<string, Stall>; restarts?: Record<string, number>; unstoppable?: number[]; limit?: UsageLimit; limitEnded?: number; held?: string[]; unmergeable?: Record<string, string>; noChecks?: number[]; tooRisky?: number[]; protected?: number[]; breaking?: number[]; blocks?: string[] };
 export type Nudge = { id: string; text: string };
 
 export type Probes = {
@@ -58,7 +58,7 @@ export const BUSY_STALLS = 4;
 const MIN_SAMPLE_MS = 10_000;
 
 export function scan(tasks: Task[], cursor: Cursor, probes: Probes, prs: TrackedPr[] = [], clock?: Clock): ScanResult {
-  const next: Cursor = { ...cursor, events: { ...cursor.events }, prs: { ...cursor.prs }, stalls: { ...cursor.stalls }, restarts: { ...cursor.restarts }, unmergeable: { ...cursor.unmergeable }, noChecks: [...(cursor.noChecks ?? [])], tooRisky: [...(cursor.tooRisky ?? [])], protected: [...(cursor.protected ?? [])], ...(cursor.limit ? { limit: { ...cursor.limit, paused: [...cursor.limit.paused] } } : {}) };
+  const next: Cursor = { ...cursor, events: { ...cursor.events }, prs: { ...cursor.prs }, stalls: { ...cursor.stalls }, restarts: { ...cursor.restarts }, unmergeable: { ...cursor.unmergeable }, noChecks: [...(cursor.noChecks ?? [])], tooRisky: [...(cursor.tooRisky ?? [])], protected: [...(cursor.protected ?? [])], breaking: [...(cursor.breaking ?? [])], ...(cursor.limit ? { limit: { ...cursor.limit, paused: [...cursor.limit.paused] } } : {}) };
   const reasons: string[] = [];
   const closed: string[] = [];
   const nudge: Nudge[] = [];
@@ -113,6 +113,9 @@ export function scan(tasks: Task[], cursor: Cursor, probes: Probes, prs: Tracked
     else if (o.state === "failing") {
       reasons.push(`check-failed ${key} #${number}: ${o.failing.join(", ")}`);
       next.unmergeable![`${number}`] = now.sha;
+    } else if (o.state === "user" && "breaking" in o.hold) {
+      // Once per PR, like protected, so a new round that still marks it breaking doesn't repeat it.
+      if (!next.breaking!.includes(number)) reasons.push(`breaking ${key} #${number}: ${o.hold.breaking}`), next.breaking!.push(number);
     } else if (o.state === "user" && "protected" in o.hold) {
       // Once per PR, so every poll doesn't repeat it, and a push that drops the protected files still merges.
       const files = o.hold.protected.length ? o.hold.protected.join(", ") : "couldn't list its changed files, so it waits";

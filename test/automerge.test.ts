@@ -19,11 +19,11 @@ const open = (extra: Partial<PrState> = {}): PrState => ({ state: "OPEN", commen
 const tracked: TrackedPr[] = [{ key: "T1", number: 41, base: "main" }];
 const start: Cursor = { events: {}, main: "aaa" };
 
-type Opts = { merging?: Level; approved?: boolean; noChecks?: boolean; risk?: Risk | null; protect?: string[]; changed?: string[] | null | (() => string[]) };
+type Opts = { merging?: Level; approved?: boolean; noChecks?: boolean; risk?: Risk | null; breaking?: string; protect?: string[]; changed?: string[] | null | (() => string[]) };
 
 // risk null stands for an old verdict written before the reviewer gave one.
 function probes(pr: PrState, opts: Opts = {}): Probes {
-  const verdict = { verdict: opts.approved === false ? ("changes" as const) : ("approve" as const), ...(opts.risk === null ? {} : { risk: opts.risk ?? "low" }) };
+  const verdict = { verdict: opts.approved === false ? ("changes" as const) : ("approve" as const), ...(opts.risk === null ? {} : { risk: opts.risk ?? "low" }), ...(opts.breaking ? { breaking: true, breaking_note: opts.breaking } : {}) };
   const changed = () => (typeof opts.changed === "function" ? opts.changed() : opts.changed === null ? undefined : opts.changed ?? []);
   const rules = { merging: opts.merging ?? 2, verdict, allowNoChecks: opts.noChecks ?? false, protect: opts.protect ?? [], changed };
   return { events: () => [], mainSha: () => "aaa", alive: () => true, pr: () => pr, outlook: (task, view) => decide(task, view, rules) };
@@ -115,6 +115,21 @@ describe("merging approved PRs", () => {
     const failing = open({ checks: [{ name: "test", state: "fail" }] });
     expect(scan([task("T1")], start, probes(failing, { risk: "high" }), tracked).reasons).toEqual(["check-failed T1 #41: test"]);
     expect(scan([task("T1")], start, probes(open({ checks: [{ name: "test", state: "pending" }] }), { risk: "high" }), tracked).reasons).toEqual([]);
+  });
+
+  test("a PR the reviewer marked breaking waits at every merging level, and the orchestrator hears why once per PR", () => {
+    const breaking = "renames the --plan flag with no alias";
+    for (const merging of [0, 1, 2] as const) {
+      const first = scan([task("T1")], start, probes(open(), { merging, risk: "low", breaking }), tracked);
+      expect(first).toMatchObject({ merge: [], reasons: [`breaking T1 #41: ${breaking}`] });
+      expect(scan([task("T1")], first.cursor, probes(open({ sha: "def" }), { merging, risk: "low", breaking }), tracked)).toMatchObject({ merge: [], reasons: [] });
+    }
+    expect(scan([task("T1")], start, probes(open(), { merging: 3, risk: "low", breaking }), tracked)).toMatchObject({ merge: [], reasons: [] });
+  });
+
+  test("a breaking PR merges once a later round finds a backwards-compatible route", () => {
+    const first = scan([task("T1")], start, probes(open(), { breaking: "drops a config key" }), tracked);
+    expect(scan([task("T1")], first.cursor, probes(open({ sha: "def" })), tracked).merge).toEqual([{ id: "T1", number: 41, sha: "def" }]);
   });
 
   test("a PR that touches a protected path waits, and the orchestrator hears the matched paths once per PR", () => {

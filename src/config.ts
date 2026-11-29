@@ -6,7 +6,10 @@ import type { ShotsConfig } from "./shots.ts";
 import type { Budget } from "./cost.ts";
 import { jsonStore } from "./store.ts";
 
-export type Config = { agent?: string; adr?: AdrConvention | false; context?: string; screenshots?: ShotsConfig; maxWorkers?: number; prScreenshots?: "branch" | "local"; budget?: Budget; prices?: Record<string, Price>; stallMinutes?: number; stackTasks?: boolean; test?: string; testMinutes?: number; workerModel?: string; reviewerModel?: string; orchestratorModel?: string; statusPane?: boolean; never?: string[]; always?: string[]; protect?: string[]; telegram?: { when?: string }; checkIns?: CheckIns; automerge?: { allowNoChecks?: boolean } };
+export type Config = { agent?: string; adr?: AdrConvention | false; context?: string; screenshots?: ShotsConfig; maxWorkers?: number; prScreenshots?: "branch" | "local"; budget?: Budget; prices?: Record<string, Price>; stallMinutes?: number; stackTasks?: boolean; test?: string; testMinutes?: number; workerModel?: string; reviewerModel?: string; orchestratorModel?: string; statusPane?: boolean; never?: string[]; always?: string[]; protect?: string[]; telegram?: { when?: string }; checkIns?: CheckIns; automerge?: { allowNoChecks?: boolean }; breaking?: Breaking };
+
+/** How the user defines a breaking change in this repo, in their words, and the parts of it other people rely on. */
+export type Breaking = { means?: string; surface?: string[] };
 
 // Blank entries would print as empty bullets under a heading that promises rules.
 const rules = (list: string[] | undefined): string[] => (list ?? []).map((r) => r.trim()).filter(Boolean);
@@ -14,6 +17,33 @@ const rules = (list: string[] | undefined): string[] => (list ?? []).map((r) => 
 export const neverRules = (config: Config): string[] => rules(config.never);
 
 export const alwaysRules = (config: Config): string[] => rules(config.always);
+
+export const DEFAULT_BREAKING = "a user's existing setup stops working or needs changing";
+
+export function breakingOf(config: Config): { means?: string; surface: string[] } {
+  const set = config.breaking ?? {};
+  const means = typeof set.means === "string" ? set.means.trim() : "";
+  return { ...(means ? { means } : {}), surface: rules(Array.isArray(set.surface) ? set.surface : []) };
+}
+
+// Undefined when the user hasn't set one, so foreman status stays quiet about the default.
+export function breakingLine(config: Config): string | undefined {
+  const { means, surface } = breakingOf(config);
+  if (!means && !surface.length) return undefined;
+  return [`Breaking change: ${means ?? DEFAULT_BREAKING}`, ...(surface.length ? [`Public surface: ${surface.join(", ")}`] : [])].join(". ");
+}
+
+const definition = (config: Config): string => {
+  const { means, surface } = breakingOf(config);
+  return `A breaking change in this repo means ${means ? `what the user said: "${means}"` : DEFAULT_BREAKING}.${surface.length ? ` Its public surface is ${surface.join(", ")}.` : ""}`;
+};
+
+export const COMPATIBLE_ROUTE = "A change that keeps the old way working, such as still reading an old setting and printing a line that points at the new one, isn't breaking. Take that backwards-compatible route whenever one exists, and list it in the task's PR. Only a change with no such route counts as breaking.";
+
+export const breakingRule = (config: Config): string[] => [definition(config), COMPATIBLE_ROUTE];
+
+export const breakingBriefLine = (config: Config): string =>
+  `- Breaking changes: ${definition(config)} Take a backwards-compatible route whenever one exists, such as still reading an old setting and printing a line that points at the new one, and list it in your done report's assumptions. When none exists, report needs-decision before you make the change. The reviewer marks a breaking PR, and Foreman never merges one itself`;
 
 export const protectedGlobs = (config: Config): string[] => (config.protect ?? []).map((g) => g.trim()).filter(Boolean);
 
@@ -45,8 +75,8 @@ const MEANINGS: Record<CheckInArea, Record<Level, string>> = {
   },
   decisions: {
     0: "the orchestrator never asks, and lists its calls in the PR",
-    1: "the orchestrator asks only when a call would reverse an accepted decision or touch a protected path",
-    2: "the orchestrator also asks about anything that changes what a person sees or uses",
+    1: "the orchestrator asks only when a call would make a breaking change or touch a protected path",
+    2: "the orchestrator also asks about reversing an accepted decision and anything that changes what a person sees or uses",
     3: "the orchestrator asks about every call",
   },
 };
@@ -82,9 +112,9 @@ export function decisionsInForce(config: Config): { level: Level; error?: string
 }
 
 const ASKS_ABOUT: Record<Level, string> = {
-  0: "Decide every call yourself, even one that reverses an accepted decision or touches a protected path, and list it in the task's PR.",
-  1: "Ask the user before a call that would reverse an accepted decision or touch a protected path. Decide everything else yourself and list it in the task's PR.",
-  2: "Ask the user before a call that would reverse an accepted decision, touch a protected path, or change what a person sees or uses, such as CLI output, config, UI or an API. Decide everything else yourself and list it in the task's PR.",
+  0: "Decide every call yourself, even one that makes a breaking change, reverses an accepted decision or touches a protected path, and list it in the task's PR.",
+  1: "Ask the user before a call that would make a breaking change or touch a protected path. Decide everything else yourself, including a call that reverses an accepted decision, and list it in the task's PR.",
+  2: "Ask the user before a call that would make a breaking change, reverse an accepted decision, touch a protected path, or change what a person sees or uses, such as CLI output, config, UI or an API. Decide everything else yourself and list it in the task's PR.",
   3: "Ask the user before every call, including accepting or rejecting a proposal and answering a worker's blocked or needs-decision question.",
 };
 
@@ -93,7 +123,8 @@ export function decisionsRule(config: Config): string[] {
   return [
     error ? `Decisions level: ${error}. Until the user fixes it, follow level 3: ${levelMeaning("decisions", 3)}.` : `Decisions level ${level}: ${levelMeaning("decisions", level)}.`,
     ASKS_ABOUT[level],
-    "At every level, money, lost work, merging or closing a PR, and anything that would break a never rule wait for the user.",
+    ...breakingRule(config),
+    "At every level, money, lost work, merging or closing a PR, and anything that would break a never rule wait for the user. Foreman never merges a PR the reviewer marked breaking, at any merging level.",
     "Record each question with ask, giving the task it holds up, and tell that task's worker to carry on with whatever the question doesn't block. It waits for the user's answer, with no timeout.",
     "Only the user changes this level, by editing checkIns.decisions in .foreman/config.json. Never set it, not even a stricter one for a plan or a task.",
   ];

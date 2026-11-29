@@ -30,7 +30,7 @@ export const mergeLimit = (level: Level): Risk | undefined => (level === 3 ? und
 // The reviewer fills a missing risk with medium, so an old verdict without one counts as medium here too.
 export const aboveRisk = (risk: Risk | undefined, max: Risk): boolean => RISKS.indexOf(risk ?? "medium") > RISKS.indexOf(max);
 
-export type LatestVerdict = Pick<Verdict, "verdict"> & { risk?: Risk };
+export type LatestVerdict = Pick<Verdict, "verdict" | "breaking" | "breaking_note"> & { risk?: Risk };
 
 export const latestVerdict = (repo: Repo, task: Task): LatestVerdict | undefined => latest(repo, task)?.verdict;
 
