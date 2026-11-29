@@ -42,7 +42,7 @@ test("the help lists the version command", () => {
 
 test("the help lists only the commands people use, plus the two the coding agent runs", () => {
   const commands = new Set(GROUPS.flatMap((g) => g.commands.map((c) => c.usage.split(" ")[0])));
-  expect([...commands].sort()).toEqual(["budget", "cost", "doctor", "hook", "interview", "mcp", "note", "notes", "pane", "remove", "restart", "resume", "status", "summary", "timeline", "up", "version", "workers"]);
+  expect([...commands].sort()).toEqual(["budget", "cost", "doctor", "down", "hook", "interview", "list", "mcp", "note", "notes", "pane", "remove", "restart", "resume", "status", "summary", "timeline", "up", "version", "workers"]);
 });
 
 test("foreman automerge says the merging level replaced it", () => {
