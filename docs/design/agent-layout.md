@@ -95,7 +95,7 @@ src/
 | `CLAUDE_PLUGIN_OPTION_MAXWORKERS` | `src/plan.ts` | `claude/index.ts` | `maxWorkers` in config |
 | Findings about Claude Code | `docs/findings.md` | `claude/README.md` | Findings about git and gh |
 
-Two neutral pieces lean on Claude Code without naming it, and need no move. `src/procs.ts` finds a worker's process by the socket path in its command line, which holds for any agent given one. Its comment that each command runs in a child shell is Claude Code behaviour, which another agent may not share.
+One neutral file leans on Claude Code without naming it, and stays where it is. `src/procs.ts` finds a worker's process by the socket path in its command line, which holds for any agent given a socket. It also names a hung worker's command by assuming each command runs in a shell of its own under the worker's process. That's how Claude Code runs commands, so another agent may need its own way to find them.
 
 ## The interface
 
@@ -124,7 +124,7 @@ Two limits aren't grants, because Foreman enforces them itself through the befor
 
 ## Prompts
 
-The three prompts become plain role prompts in `prompts/`, outside `src/` because they're text the sessions read, not code Foreman runs. Most of each prompt is shared: the role, the rules, the tools by their short names, the watch loop, reporting and decisions. The Claude Code lines move to `src/agents/claude/prompts/<role>.md`:
+The three prompts become plain role prompts in `prompts/`, outside `src/` because they're text the sessions read, not code Foreman runs. Most of each prompt is shared: the role, the rules, the tools by their short names, the watch loop, reporting and decisions. The Claude Code lines move to `src/agents/claude/prompts/<role>.md`. They're prompt text too, but they belong to one agent, so they sit with the rest of that agent's integration. That way adding or removing an agent touches one folder (D-43), and `prompts/` holds only the text every agent shares. The lines are:
 
 - Orchestrator: tools named like `mcp__foreman__status`, "Claude Code blocks you from running" the CLI, the Stop hook, adding a rule in `/permissions`, and auto mode in the permission block lines.
 - Worker: auto mode refusals, the Bash tool's `run_in_background`, and hooks that block edits and pushes.
