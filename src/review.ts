@@ -1,12 +1,14 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { alwaysRules, loadConfig, neverRules, telegramPlugins, withoutTelegram } from "./config.ts";
+import type { ReviewLaunch } from "./agent.ts";
+import { agent, agentName } from "./agents/index.ts";
+import { alwaysRules, loadConfig, neverRules } from "./config.ts";
 import { indexPath, writeIndex } from "./decisions.ts";
 import { lastDone } from "./events.ts";
 import { must, run, type Result, type RunOptions } from "./exec.ts";
-import { limitLine, loadLimit, reviewerLimit, saveLimit, waitForReset, type Sleep } from "./limits.ts";
+import { limitLine, loadLimit, saveLimit, waitForReset, type Sleep } from "./limits.ts";
 import { loadPlan } from "./plan.ts";
-import { pluginRoot, taskDir, worktreeDir, type Repo } from "./paths.ts";
+import { pluginRoot, sharedPrompt, taskDir, worktreeDir, type Repo } from "./paths.ts";
 import type { Terminal } from "./terminal.ts";
 import { sendToTask } from "./send.ts";
 import { capture, parseScreens, type Capture } from "./shots.ts";
@@ -96,14 +98,15 @@ export async function runReview(repo: Repo, id: string, deps: ReviewDeps = {}): 
     const prompt = reviewPrompt({ task, against: against(task), round, diff, stat, dirty, shots, index: writeIndex(repo, task.base), previous: previousVerdict(repo, task, round), done: lastDone(repo, id), brief: join(taskDir(repo, id), "brief.md"), never: neverRules(config), always: alwaysRules(config), automerge: loadPlan(repo)?.automerge === true, skills: loadSkills(repo) });
     writeFileSync(files.prompt, prompt);
 
-    let r = reviewer(reviewerCommand(repo, id, left.usd, model), { cwd: task.worktree, stdin: prompt, env: { FOREMAN_ROLE: "reviewer" } });
-    // claude -p gives up at the usage limit instead of waiting, so the round waits for the reset and runs again.
-    for (let hit = reviewerLimit(r.stdout, r.stderr, now()); hit; hit = reviewerLimit(r.stdout, r.stderr, now())) {
+    const env = { FOREMAN_ROLE: "reviewer", FOREMAN_AGENT: agentName() };
+    let r = reviewer(reviewerCommand(repo, id, left.usd, model), { cwd: task.worktree, stdin: prompt, env });
+    // A review gives up at the usage limit instead of waiting, so the round waits for the reset and runs again.
+    for (let hit = agent().readReview(r.stdout, r.stderr, now()).limit; hit; hit = agent().readReview(r.stdout, r.stderr, now()).limit) {
       if (!loadLimit(repo)) saveLimit(repo, { since: hit.at, resetsAt: hit.resetsAt, ...(hit.guessed ? { guessed: true } : {}), by: `${id}'s reviewer`, paused: [] });
       await waitForReset(repo, { ...hold, until: hit });
       const room = budgetLeft(repo, loadTasks(repo), id);
       if (room.reason) throw new Error(room.reason);
-      r = reviewer(reviewerCommand(repo, id, room.usd, model), { cwd: task.worktree, stdin: prompt, env: { FOREMAN_ROLE: "reviewer" } });
+      r = reviewer(reviewerCommand(repo, id, room.usd, model), { cwd: task.worktree, stdin: prompt, env });
     }
     writeFileSync(files.reviewer, r.stdout || r.stderr);
     const verdict = parseVerdict(r.stdout);
@@ -131,30 +134,20 @@ export function reviewerModel(repo: Repo): string | undefined {
   return model;
 }
 
-export function reviewerCommand(repo: Repo, id: string, budget?: number, model?: string, telegram = telegramPlugins()): string[] {
-  const skills = loadSkills(repo);
-  return [
-    // Not --agent: with it, --json-schema leaves structured_output empty.
-    "claude", "-p", "--output-format", "json", "--json-schema", JSON.stringify(verdictSchema(!!prSkill(skills))),
-    ...(model ? ["--model", model] : []),
-    ...(budget !== undefined ? ["--max-budget-usd", budget.toFixed(2)] : []),
-    "--append-system-prompt-file", join(pluginRoot, "prompts", "reviewer.md"),
-    "--tools", "Read,Grep,Glob", "--allowedTools", "Read,Grep,Glob", "--add-dir", taskDir(repo, id), join(repo.foreman, "decisions"),
-    ...skillFolders(repo),
-    ...(telegram.length ? ["--settings", JSON.stringify(withoutTelegram(telegram))] : []),
-  ];
+export function reviewLaunch(repo: Repo, id: string, budget?: number, model?: string): ReviewLaunch {
+  return {
+    prompt: sharedPrompt("reviewer"),
+    schema: verdictSchema(!!prSkill(loadSkills(repo))),
+    ...(model ? { model } : {}),
+    ...(budget !== undefined ? { budget } : {}),
+    grants: { allowShell: [], denyShell: [], readDirs: [taskDir(repo, id), join(repo.foreman, "decisions"), ...skillFolders(repo)] },
+  };
 }
 
-// A reply that ran out of turns can still carry its verdict as a JSON block in the text.
+export const reviewerCommand = (repo: Repo, id: string, budget?: number, model?: string): string[] => agent().reviewCommand(reviewLaunch(repo, id, budget, model));
+
 export function parseVerdict(stdout: string): Verdict | undefined {
-  let out: { structured_output?: unknown; result?: string };
-  try {
-    out = JSON.parse(stdout);
-  } catch {
-    return undefined;
-  }
-  const candidates = [out.structured_output, ...[...String(out.result ?? "").matchAll(/```json\s*\n([\s\S]*?)\n```/g)].reverse().map((m) => m[1])];
-  for (const c of candidates) {
+  for (const c of agent().readReview(stdout, "", Date.now()).answers) {
     try {
       const v = typeof c === "string" ? JSON.parse(c) : c;
       if (v && (v.verdict === "approve" || v.verdict === "changes") && typeof v.summary === "string" && Array.isArray(v.issues)) {

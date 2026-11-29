@@ -8,7 +8,7 @@ export function claudeConfigPath(): string {
 }
 
 // Claude Code asks to trust every new worktree, and a worker can't answer that dialog itself.
-export function setTrust(dir: string, trusted: boolean, configPath = claudeConfigPath()): void {
+export function trust(dir: string, trusted: boolean, configPath = claudeConfigPath()): void {
   if (!existsSync(configPath)) return;
   // Running sessions rewrite this file too, so read, change and replace it in one quick step.
   const config = JSON.parse(readFileSync(configPath, "utf8"));

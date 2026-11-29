@@ -12,7 +12,7 @@ class Foreman < Formula
   depends_on "oven-sh/bun/bun"
 
   def install
-    libexec.install ".claude-plugin", "agents", "bin", "hooks", "prompts", "scripts", "skills", "src"
+    libexec.install ".claude-plugin", "bin", "prompts", "scripts", "skills", "src"
     bin.install_symlink libexec/"bin/foreman"
   end
 

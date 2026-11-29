@@ -3,27 +3,26 @@ import { doctor } from "./doctor.ts";
 import { printBanner } from "./banner.ts";
 import { goneText, helpText, usageError, UsageError } from "./help.ts";
 import { statusText } from "./status.ts";
-import { mcpArgs, serve, SERVER_NAME } from "./mcp.ts";
+import { serve, SERVER_NAME } from "./mcp.ts";
 import { TOOLS } from "./tools/index.ts";
 import { asRole } from "./tools/tool.ts";
 import { styleFor } from "./style.ts";
 import { runReview } from "./review.ts";
 import { join } from "node:path";
-import { areaLock, hookWho, mergeOrPush, recordHookBlock, sessionStartContext, stopHook, type HookInput, type LockContext } from "./hooks.ts";
+import { handleEvent } from "./hooks.ts";
+import { agent, agentName } from "./agents/index.ts";
 import { ensureForeman, findRepo, pluginRoot, socketPath, type Repo } from "./paths.ts";
 import { terminal } from "./terminals/index.ts";
 import { requireSession, tryNameTab, type Terminal } from "./terminal.ts";
 import { budgetOverview } from "./overview.ts";
 import { findTask, loadTasks } from "./state.ts";
-import { handoffCommand, lastOrchestratorSession, orchestratorCommand, opensStatusPane, orchestratorModel, orchestratorPlugins, whereToStart } from "./up.ts";
-import { setTrust } from "./trust.ts";
+import { handoffCommand, lastOrchestratorSession, orchestratorCommand, opensStatusPane, orchestratorModel, whereToStart } from "./up.ts";
 import { workers } from "./plan.ts";
 import { forTerminal, page, summaryText, writeSummary } from "./summary.ts";
 import { timelineText } from "./timeline.ts";
 import { removeForeman } from "./remove.ts";
 import { automerge } from "./automerge.ts";
 import { budgetLine, costText, resetBudget, setBudget } from "./cost.ts";
-import { recordSession, sessionsFile } from "./transcripts.ts";
 import { restartedLine, restartWorker, resume, resumedLine } from "./stop.ts";
 import { onModel } from "./spawn.ts";
 import { gatherPane, livePane, openPane, renderPane, spendByTask } from "./pane.ts";
@@ -52,7 +51,7 @@ function flags(args: string[]): { positional: string[]; opts: Record<string, str
 
 async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv;
-  // Claude Code starts the server, and anything else on stdout would break its protocol.
+  // The coding agent starts the server, and anything else on stdout would break its protocol.
   if (cmd === "mcp") return await serveMcp(), 0;
   const term = terminal();
   const { positional, opts } = flags(rest);
@@ -88,10 +87,10 @@ async function main(argv: string[]): Promise<number> {
       const openPane = opensStatusPane(repo, Boolean(opts["no-status-pane"]));
       const start = whereToStart(repo, term);
       if ("refused" in start) return console.log(start.refused), 1;
-      // Claude Code's trust prompt would otherwise swallow the user's first message and exit.
-      setTrust(repo.root, true);
+      // A trust prompt would otherwise swallow the user's first message and exit.
+      agent().trust?.(repo.root, true);
       const last = opts.new ? undefined : lastOrchestratorSession(repo);
-      const cmd = orchestratorCommand([...orchestratorPlugins(repo), ...mcpArgs("orchestrator")], socketPath(repo, "orchestrator"), model, undefined, last);
+      const cmd = orchestratorCommand(repo, socketPath(repo, "orchestrator"), model, last);
       const conversation = last ? "carrying on its last conversation" : "in a new conversation";
       if ("here" in start) {
         tryNameTab(term);
@@ -203,7 +202,7 @@ function tryOpenPane(repo: Repo, term: Terminal, session: string, anchor?: strin
   }
 }
 
-// Only bun src/cli.ts up runs claude itself, without bin/foreman. Ctrl-C belongs to claude, so Foreman mustn't exit and leave it orphaned.
+// Only bun src/cli.ts up runs the coding agent itself, without bin/foreman. Ctrl-C belongs to the agent, so Foreman mustn't exit and leave it orphaned.
 async function runHere(cmd: string[], cwd: string): Promise<number> {
   const ignore = () => {};
   process.on("SIGINT", ignore);
@@ -214,45 +213,23 @@ async function runHere(cmd: string[], cwd: string): Promise<number> {
   }
 }
 
-async function hook(event: string | undefined): Promise<number> {
+// The coding agent runs this for each event its hooks report, with the event on stdin and Foreman's reply read from stdout.
+async function hook(name: string | undefined): Promise<number> {
   const role = process.env.FOREMAN_ROLE;
   if (role !== "worker" && role !== "orchestrator" && role !== "reviewer") return 0;
-  const input = JSON.parse(await Bun.stdin.text()) as HookInput;
+  const coder = agent(agentName());
+  const event = coder.readEvent(name ?? "", await Bun.stdin.text());
+  if (!event) return 0;
   let repo: Repo;
   try {
-    repo = findRepo(input.cwd);
+    repo = findRepo(event.cwd);
   } catch {
     return 0;
   }
-  // Prints nothing, so the prompt still shows and the refusal stands.
-  if (event === "permission-request" || event === "permission-denied") {
-    recordHookBlock(repo, event, input, hookWho(role, process.env.FOREMAN_TASK, realpathSync(input.cwd), loadTasks(repo)));
-    return 0;
-  }
-  if (role === "reviewer") {
-    if (event === "pre-tool-use") denyTool(mergeOrPush(input));
-    return 0;
-  }
-  const ctx: LockContext =
-    role === "orchestrator"
-      ? { role, repo }
-      : { role, repo, task: loadTasks(repo).find((t) => t.id === process.env.FOREMAN_TASK) };
-  input.cwd = realpathSync(input.cwd);
-
-  if (event === "pre-tool-use") {
-    denyTool(areaLock(input, ctx));
-  } else if (event === "stop") {
-    if (role === "orchestrator") console.log(JSON.stringify(stopHook(repo)));
-  } else if (event === "session-start") {
-    if (input.session_id) recordSession(sessionsFile(repo, role === "worker" ? process.env.FOREMAN_TASK : undefined), input.session_id);
-    const additionalContext = sessionStartContext(input, ctx, terminal());
-    console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext } }));
-  }
+  const reply = handleEvent(repo, event, { role, task: process.env.FOREMAN_TASK }, () => terminal());
+  const out = reply && coder.writeReply(event, reply);
+  if (out) console.log(out);
   return 0;
-}
-
-function denyTool(reason: string | undefined) {
-  if (reason) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } }));
 }
 
 try {

@@ -8,7 +8,7 @@ import { isMerged } from "./lifecycle.ts";
 import { unmergedWork, type Unmerged } from "./teardown.ts";
 import { baseRef } from "./base.ts";
 import { stopProcessesIn } from "./procs.ts";
-import { setTrust } from "./trust.ts";
+import { agent } from "./agents/index.ts";
 import { orchestratorRunning } from "./up.ts";
 
 export type RemoveResult = { removed: boolean; message: string };
@@ -40,7 +40,7 @@ function dropExcludeLine(repo: Repo): boolean {
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-export function removeForeman(repo: Repo, discard: boolean, term: Terminal, opts: { cwd?: string; claudeConfig?: string; running?: boolean } = {}): RemoveResult {
+export function removeForeman(repo: Repo, discard: boolean, term: Terminal, opts: { cwd?: string; running?: boolean } = {}): RemoveResult {
   const cwd = opts.cwd ?? process.cwd();
   // Removing the worktree the user is standing in would leave their shell in a deleted folder.
   if (isInside(cwd, repo.foreman)) return { removed: false, message: `Run foreman remove from ${repo.root}, not from inside .foreman/. Nothing was removed.` };
@@ -64,7 +64,7 @@ export function removeForeman(repo: Repo, discard: boolean, term: Terminal, opts
   for (const wt of worktrees) {
     stopProcessesIn(wt);
     run(["git", "-C", repo.root, "worktree", "remove", "--force", wt]);
-    setTrust(wt, false, opts.claudeConfig);
+    agent().trust?.(wt, false);
   }
   const hadFolder = existsSync(repo.foreman);
   rmSync(repo.foreman, { recursive: true, force: true });

@@ -345,6 +345,7 @@ Every setting is optional. The values below are defaults, or examples where no d
 | Setting | What it does |
 | --- | --- |
 | `maxWorkers` | How many workers run at once. See [Workers](#workers) |
+| `agent` | The coding agent every session runs in. Only `"claude"`, the default, exists so far |
 | `budget` | Spend limits in dollars: `perTask` for every task, `plan` for the whole plan and `tasks` for one task. `foreman budget` sets these for you |
 | `orchestratorModel` | Orchestrator model alias or full model ID. `foreman up --model <name>` overrides it for one run. `foreman up` uses Claude Code's default when neither is set |
 | `statusPane` | Set to `false` to stop `foreman up` opening the status pane. `foreman up --no-status-pane` does the same for one run, and `foreman pane` still opens it |

@@ -63,6 +63,5 @@ export function stableRoot(root: string, exists: (path: string) => boolean = exi
 
 export const pluginRoot = stableRoot(resolve(import.meta.dir, ".."));
 
-export function pluginArgs(): string[] {
-  return pluginRoot.includes("/.claude/plugins/") ? [] : ["--plugin-dir", pluginRoot];
-}
+// Each agent adds its own lines to these.
+export const sharedPrompt = (role: "orchestrator" | "worker" | "reviewer", root = pluginRoot) => readFileSync(join(root, "prompts", `${role}.md`), "utf8");

@@ -1,6 +1,6 @@
 import { basename } from "node:path";
 import { loadConfig } from "./config.ts";
-import { transcripts } from "./transcripts.ts";
+import { history } from "./sessions.ts";
 import { shared } from "./decisions.ts";
 import { readEvents, readRunLog, type RunEntry, type RunWhat, type TaskEvent } from "./events.ts";
 import { styleFor, type Style } from "./style.ts";
@@ -196,7 +196,7 @@ export function gatherTimeline(repo: Repo, now = Date.now(), only?: string): Tim
     const task = tasks.find((t) => t.id === h.id);
     if (!task) continue;
     h.events = readEvents(repo, h.id);
-    h.replies = transcripts(repo, task).replyTimes();
+    h.replies = history(repo, task).replyTimes();
   }
   const stallMs = (loadConfig(repo).stallMinutes ?? STALL_MINUTES) * MIN;
   return { title: plan?.title ?? "Foreman tasks", now, stallMs, approvedAt: ms(plan?.approvedAt), log: readRunLog(repo), tasks: histories };

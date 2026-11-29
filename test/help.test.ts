@@ -41,7 +41,7 @@ test("the help lists the version command", () => {
   expect(helpText(styleFor({ isTTY: false }), undefined)).toMatch(/^  version\s+Print the installed version/m);
 });
 
-test("the help lists only the commands people use, plus the two Claude Code runs", () => {
+test("the help lists only the commands people use, plus the two the coding agent runs", () => {
   const commands = new Set(GROUPS.flatMap((g) => g.commands.map((c) => c.usage.split(" ")[0])));
   expect([...commands].sort()).toEqual(["automerge", "budget", "cost", "doctor", "hook", "mcp", "note", "notes", "pane", "remove", "restart", "resume", "status", "summary", "timeline", "up", "version", "workers"]);
 });

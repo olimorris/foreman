@@ -1,3 +1,4 @@
+import { agent } from "./agents/index.ts";
 import { protectedGlobs, type Config } from "./config.ts";
 
 export const CONVENTIONAL = /^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([\w./-]+\))?!?: \S/;
@@ -10,15 +11,8 @@ export function checkBrief(text: string): void {
   }
 }
 
-const ALIASES = ["sonnet", "opus", "haiku", "fable", "opusplan", "default"];
-
-// Claude Code only checks the name once the worker starts, and a misspelt "sonet" saved on the task would break every resume and restart after that.
-export function checkModel(model: string): void {
-  if (!model) throw new Error("the model is empty. Name one, like sonnet, opus or haiku");
-  const alias = ALIASES.includes(model.replace(/\[1m\]$/, ""));
-  const id = /^[A-Za-z0-9][\w.:@\/[\]-]*$/.test(model) && /^claude-|anthropic|^arn:/.test(model);
-  if (!alias && !id) throw new Error(`"${model}" isn't a model name. Use sonnet, opus, haiku, fable, opusplan or default, or a full id like claude-sonnet-5-5`);
-}
+// A bad name would otherwise only fail once a session starts with it, and one saved on a task would break every resume after that.
+export const checkModel = (model: string): void => agent().checkModel(model);
 
 export function protectedLines(config: Config): string[] {
   const protect = protectedGlobs(config);

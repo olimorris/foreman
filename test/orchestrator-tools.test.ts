@@ -13,12 +13,12 @@ import { ensureForeman } from "../src/paths.ts";
 import { findTask } from "../src/state.ts";
 import { ORCHESTRATOR_TOOLS } from "../src/tools/orchestrator.ts";
 import type { Role } from "../src/tools/tool.ts";
-import { orchestratorAllowedTools } from "../src/up.ts";
+import { toolServer } from "../src/mcp.ts";
 import { fakeTerminal, tempRepo } from "./helpers.ts";
 
 const task = (id: string, status: string) => ({ id, status, title: `feat: build ${id}`, worker: "W1", branch: `foreman/${id}`, base: "main", worktree: `/w/${id}`, owns: ["src/"], socket: "", createdAt: "", tab: { session: "session:1", window: `window:${id}`, pane: "block:1" } });
 
-// spawn marks each new worktree trusted in Claude Code's config, which must not be the user's own.
+// spawn marks each new worktree trusted in the coding agent's config, which must not be the user's own.
 let savedConfigDir: string | undefined;
 beforeEach(() => {
   savedConfigDir = process.env.CLAUDE_CONFIG_DIR;
@@ -260,11 +260,10 @@ test("workers and automerge need a plan to change, and say so", async () => {
 });
 
 test("the orchestrator is allowed its tools by name, and no foreman command", () => {
-  const allowed = orchestratorAllowedTools();
-  expect(allowed).toContain("mcp__foreman__accept");
-  expect(allowed).toContain("mcp__foreman__spawn");
-  expect(allowed).toContain("mcp__foreman__status");
-  expect(allowed).not.toContain("mcp__foreman__report");
-  expect(allowed).toContain("mcp__foreman__watch");
-  expect(allowed.filter((a) => a.startsWith("Bash("))).toEqual([]);
+  const allowed = toolServer("orchestrator").tools;
+  expect(allowed).toContain("accept");
+  expect(allowed).toContain("spawn");
+  expect(allowed).toContain("status");
+  expect(allowed).not.toContain("report");
+  expect(allowed).toContain("watch");
 });

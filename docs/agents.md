@@ -11,7 +11,7 @@ Tasks are named T1, T2 and so on, and the numbers keep counting across plans in 
 ## Requirements
 
 - macOS, inside a terminal app Foreman can drive. Rex (https://www.superlogical.com) is the default. Foreman detects the terminal it's in, so `FOREMAN_TERMINAL=<name>` is only needed to override that and pick another. `foreman doctor` lists the ones available, and each terminal's setup is in its folder under `src/terminals/`.
-- Claude Code 2.1.331 or later: `brew install --cask claude-code`.
+- Claude Code 2.1.331 or later: `brew install --cask claude-code`. Claude Code is the coding agent Foreman runs every session in, and its setup is in `src/agents/claude/`.
 - git, and gh signed in with `gh auth login`. Homebrew installs Bun, jq, fswatch and gh along with Foreman.
 - Web screenshots need Playwright's Chromium: `bunx playwright install chromium`.
 - macOS app screenshots need Xcode, and Screen Recording permission for the terminal in System Settings > Privacy & Security > Screen & System Audio Recording.
@@ -132,7 +132,7 @@ The watcher, the baseline, the `together` check and tidying a task's leftover pr
 
 Settings live in `.foreman/config.json` in the user's repo. The file is plain JSON, so it can't hold comments. Every key is optional. Foreman writes some keys itself, so edit the file in place and keep the keys already there.
 
-- `maxWorkers` (number, default 3): how many workers run at once. The plugin option of the same name sets it for every repo, and this key overrides it. `foreman workers <n>` overrides both until the current plan finishes.
+- `maxWorkers` (number, default 3): how many workers run at once. `foreman workers <n>` overrides it until the current plan finishes.
 - `budget` (object, default `{ "perTask": 5, "plan": 40 }`): spend limits in US dollars. `perTask` covers each task's worker and its reviews. `plan` covers the current plan's tasks, any task spawned while it runs, and the orchestrator since the plan was first approved. Tasks from earlier plans don't count. With no plan stored, it covers every task. `tasks` maps a task to its own limit, like `{ "T3": 15 }`. Keys you leave out keep their defaults. `foreman budget` writes this key for you.
 - `statusPane` (boolean): set to `false` to stop `foreman up` opening the status pane. `foreman up --no-status-pane` does the same for one run. `foreman pane` still opens it. Without it, the pane opens.
 - `workerModel` (string): the model a task runs on when the plan doesn't name one. Takes an alias like `"sonnet"` or a full model id like `"claude-sonnet-5-5"`. Without it, workers use Claude Code's default model.
@@ -150,6 +150,7 @@ Settings live in `.foreman/config.json` in the user's repo. The file is plain JS
 - `protect` (array of globs): files whose PRs automerge always leaves to the user, like `"migrations/**"`. Workers can still edit them.
 - `telegram` (object): turns on pings through Claude Code's Telegram plugin, like `{ "when": "only when a question has waited 10 minutes, or the run is finished" }`. `when` is free text in the user's own words, and the orchestrator gets it in its session-start context. Without `when`, the orchestrator pings when a question needs the user's answer or the run is finished. Without `telegram`, nothing changes. See "Telegram" below for setting up the plugin.
 - `prices` (object): prices for models Foreman doesn't know, so it can work out their cost. Maps a model id to dollars per million tokens: `{ "my-model": { "input": 3, "output": 15, "cacheRead": 0.3 } }`. Foreman already knows claude-fable-5-2, claude-opus-5-5, claude-sonnet-5-5 and claude-haiku-5-5.
+- `agent` (string, default `"claude"`): the coding agent every session in this repo runs in, named by its folder under `src/agents/`. `FOREMAN_AGENT=<name>` in the environment overrides it. Claude Code is the only one so far.
 - `context` (string): the path to the repo's glossary of domain terms, which every brief points workers at. Foreman finds `CONTEXT.md` or `docs/CONTEXT.md` on its own.
 - `adr` (object): how the repo writes its architecture decision records. The orchestrator fills it in from the repo's ADR folder, or sets up a new one. Don't write it by hand.
 

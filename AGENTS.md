@@ -17,8 +17,8 @@ Foreman is a Claude Code plugin: one orchestrator session runs worker sessions i
 ## Rules
 
 - Every new line in a task's `events.jsonl` wakes the orchestrator. Log Foreman's own steps with `logRun` instead.
-- Record what you learn about how Claude Code, Rex, git or gh behave in `docs/findings.md`.
-- A change to what the orchestrator, a worker or the reviewer should do updates `agents/`, `skills/` or `prompts/` in the same PR, and the README covers anything a user sees.
+- Record what you learn about how Rex, git or gh behave in `docs/findings.md`, and about Claude Code in `src/agents/claude/README.md`.
+- A change to what the orchestrator, a worker or the reviewer should do updates `prompts/`, `skills/` or a coding agent's own prompts in `src/agents/<name>/prompts/` in the same PR, and the README covers anything a user sees.
 - `docs/agents.md` is what other people's coding agents read to explain and set up Foreman. Any change to a command, a setting, a requirement or what the user sees updates it in the same PR.
 - Docs, CLI output and prompts use Foreman's words from `GLOSSARY.md`, such as orchestrator, worker, reviewer, task, brief and decision. Write plain sentences, one idea each, with a plain dash where you'd reach for an em dash.
 - Commits and PRs follow `.claude/skills/pull-request`.

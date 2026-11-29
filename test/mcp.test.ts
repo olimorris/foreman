@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mcpArgs, POLL_MS, respond, serve, TASKS, type Server, type TaskTool } from "../src/mcp.ts";
+import { toolServer, POLL_MS, respond, serve, TASKS, type Server, type TaskTool } from "../src/mcp.ts";
 import type { Tool } from "../src/tools/tool.ts";
 import { fakeTerminal, tempRepo } from "./helpers.ts";
 
@@ -91,11 +91,11 @@ test("the server reads one message per line, even split across chunks, and answe
   expect(replies).toHaveLength(3);
 });
 
-test("mcpArgs starts foreman mcp with the session's role and task", () => {
-  const [flag, json] = mcpArgs("worker", "T3", "/plugin");
-  expect(flag).toBe("--mcp-config");
-  expect(JSON.parse(json!)).toEqual({ mcpServers: { foreman: { type: "stdio", command: "/plugin/bin/foreman", args: ["mcp"], env: { FOREMAN_ROLE: "worker", FOREMAN_TASK: "T3" } } } });
-  expect(JSON.parse(mcpArgs("orchestrator", undefined, "/plugin")[1]!).mcpServers.foreman.env).toEqual({ FOREMAN_ROLE: "orchestrator" });
+test("toolServer starts foreman mcp with the session's role, task and coding agent", () => {
+  const server = toolServer("worker", "T3", "/plugin");
+  expect(server).toMatchObject({ name: "foreman", command: "/plugin/bin/foreman", args: ["mcp"], env: { FOREMAN_ROLE: "worker", FOREMAN_TASK: "T3", FOREMAN_AGENT: "claude" } });
+  expect(server.tools).toEqual(["report", "propose", "note", "tidy"]);
+  expect(toolServer("orchestrator", undefined, "/plugin").env).not.toHaveProperty("FOREMAN_TASK");
 });
 
 describe("task tools", () => {

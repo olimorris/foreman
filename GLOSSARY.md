@@ -22,6 +22,10 @@ _Avoid_: agent, subagent, builder, coder
 A read-only Claude Code session that checks a worker's finished change before its PR opens.
 _Avoid_: checker, critic, QA
 
+**Coding agent**:
+The tool a session runs in, such as Claude Code. One coding agent runs every session in a repo.
+_Avoid_: agent (on its own), model, harness
+
 **Worker number**:
 The label a running worker shows, W1 to the worker limit. A finished task hands its number to the next one.
 _Avoid_: worker ID, slot number

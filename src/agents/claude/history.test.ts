@@ -2,13 +2,15 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { Repo } from "../src/paths.ts";
-import type { Task } from "../src/state.ts";
-import { recordSession, sessionsFile, transcriptDir, transcripts } from "../src/transcripts.ts";
-import { tempRepo } from "./helpers.ts";
+import type { Repo } from "../../paths.ts";
+import { loadSessions, recordSession, sessionsFile } from "../../sessions.ts";
+import type { Task } from "../../state.ts";
+import { tempRepo } from "../../../test/helpers.ts";
+import { history, transcriptDir } from "./history.ts";
 
 process.env.CLAUDE_CONFIG_DIR = mkdtempSync(join(tmpdir(), "foreman-claude-"));
 
+const transcripts = (repo: Repo, task?: Task, opts?: { chunk: number }) => history(task?.worktree ?? repo.root, loadSessions(sessionsFile(repo, task?.id)), {}, opts);
 const at = (hhmm: string) => Date.parse(`2026-11-25T${hhmm}:00Z`);
 const iso = (hhmm: string) => new Date(at(hhmm)).toISOString();
 const line = (o: object) => JSON.stringify(o);
@@ -41,6 +43,8 @@ describe("a task's transcripts", () => {
     const replies = transcripts(repo, task).replies();
     expect(replies.map((r) => r.model).sort()).toEqual(["claude-haiku-5-5", "claude-mystery-1", "claude-opus-5-5", "claude-opus-5-5"]);
     expect(transcripts(repo, task).replies(at("11:00"))).toEqual([]);
+    expect(replies.find((r) => r.model === "claude-mystery-1")?.usd).toBeUndefined();
+    expect(replies.find((r) => r.model === "claude-haiku-5-5")?.usd).toBeCloseTo(0.1);
   });
 
   test("name every model a session used, its subagents' too, so the PR and foreman cost agree", () => {

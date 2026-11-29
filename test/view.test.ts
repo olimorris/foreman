@@ -13,7 +13,7 @@ import { tempRepo } from "./helpers.ts";
 const task = (id: string, status: Task["status"], extra: Partial<Task> = {}): Task =>
   ({ id, status, title: `feat: build ${id}`, branch: `foreman/${id}`, base: "main", worktree: `/w/${id}`, owns: [], socket: "", createdAt: "", ...extra });
 const block = (task: string, extra: Partial<PermissionBlock> = {}): PermissionBlock =>
-  ({ role: "worker", task, id: `b-${task}`, at: "", kind: "auto-mode", tool: "Bash", target: "gh run list", rule: "Bash(gh run list *)", ...extra });
+  ({ role: "worker", task, id: `b-${task}`, at: "", kind: "judged", tool: "Bash", action: "run", target: "gh run list", rule: "Bash(gh run list *)", ...extra });
 const ids = (entries: { task: Task }[]) => entries.map((e) => e.task.id);
 
 test("the view groups tasks by what they need from the user", () => {

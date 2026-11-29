@@ -6,7 +6,7 @@ import { loadDecisions } from "../src/ledger.ts";
 import { respond, type Server } from "../src/mcp.ts";
 import { loadNotes } from "../src/notes.ts";
 import { ensureForeman } from "../src/paths.ts";
-import { workerCommand } from "../src/spawn.ts";
+import { workerLaunch } from "../src/spawn.ts";
 import { findTask, type Task } from "../src/state.ts";
 import { TOOLS } from "../src/tools/index.ts";
 import { WORKER_TOOLS } from "../src/tools/worker.ts";
@@ -116,15 +116,12 @@ test("a worker's tools refuse to run without a task", async () => {
 
 test("a worker starts with its four tools allowed and the foreman command denied", () => {
   const repo = tempRepo();
-  const cmd = workerCommand({ ...task("T1", repo.root), socket: "/s" }, fakeTerminal(), "go", undefined, [], []);
-  const allowed = cmd.slice(cmd.indexOf("--allowedTools") + 1, cmd.indexOf("--disallowedTools"));
-  expect(allowed.filter((t) => t.startsWith("mcp__"))).toEqual(["mcp__foreman__report", "mcp__foreman__propose", "mcp__foreman__note", "mcp__foreman__tidy"]);
-  expect(allowed).not.toContain("Bash(foreman *)");
-  expect(cmd[cmd.indexOf("--disallowedTools") + 1]).toBe("Bash(foreman *)");
+  const launch = workerLaunch({ ...task("T1", repo.root), socket: "/s" }, fakeTerminal(), "go");
+  expect(launch.server.tools).toEqual(["report", "propose", "note", "tidy"]);
+  expect(launch.grants.denyShell).toEqual(["foreman"]);
 });
 
 test("the tools a worker is allowed are exactly the ones the server offers a worker", () => {
-  const worker = TOOLS.filter((t) => t.roles.includes("worker")).map((t) => `mcp__foreman__${t.name}`);
-  const cmd = workerCommand({ ...task("T1", tempRepo().root), socket: "/s" }, fakeTerminal(), "go", undefined, [], []);
-  expect(cmd.filter((a) => a.startsWith("mcp__"))).toEqual(worker);
+  const worker = TOOLS.filter((t) => t.roles.includes("worker")).map((t) => t.name);
+  expect(workerLaunch({ ...task("T1", tempRepo().root), socket: "/s" }, fakeTerminal(), "go").server.tools).toEqual(worker);
 });

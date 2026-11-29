@@ -2,20 +2,20 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { must } from "./exec.ts";
 import { baseRef } from "./base.ts";
-import { alwaysRules, loadConfig, neverRules, telegramPlugins, withoutTelegram } from "./config.ts";
+import type { Launch } from "./agent.ts";
+import { agent, agentName } from "./agents/index.ts";
+import { alwaysRules, loadConfig, neverRules } from "./config.ts";
 import { findContext, writeIndex } from "./decisions.ts";
-import { ensureForeman, findRepo, pluginArgs, socketPath, taskDir, worktreeDir, type Repo } from "./paths.ts";
-import { skillsPluginArgs } from "./skills.ts";
+import { ensureForeman, findRepo, sharedPrompt, socketPath, taskDir, worktreeDir, type Repo } from "./paths.ts";
+import { loadSkills } from "./skills.ts";
 import type { Terminal } from "./terminal.ts";
 import { checkBrief, checkModel, CONVENTIONAL, plainTitle, protectedLines } from "./brief.ts";
 import { briefNotes } from "./notes.ts";
-import { setTrust } from "./trust.ts";
 import { findTask, loadTasks, type Task } from "./state.ts";
 import { create, isFinished, nextWorker, transition } from "./lifecycle.ts";
-import { mcpArgs, SERVER_NAME } from "./mcp.ts";
-import { WORKER_TOOLS } from "./tools/worker.ts";
+import { toolServer } from "./mcp.ts";
 
-export type SpawnOptions = { id: string; title?: string; model?: string; brief: string; owns: string[]; base: string; session: string; stackedOn?: string; claudeConfig?: string };
+export type SpawnOptions = { id: string; title?: string; model?: string; brief: string; owns: string[]; base: string; session: string; stackedOn?: string };
 
 export function spawn(repo: Repo, opts: SpawnOptions, term: Terminal): Task {
   const { id, owns } = opts;
@@ -47,7 +47,7 @@ export function spawn(repo: Repo, opts: SpawnOptions, term: Terminal): Task {
   const context = config.context ?? findContext(worktree);
   const from = parent ? `${parent.branch}, which isn't merged yet` : base;
   writeFileSync(briefPath, briefHeader({ id, worktree, branch, from, owns, index, context, notes: briefNotes(repo), never: neverRules(config), always: alwaysRules(config), protect: protectedLines(config) }) + briefText);
-  setTrust(worktree, true, opts.claudeConfig);
+  agent().trust?.(worktree, true);
 
   const task: Task = { id, ...(opts.title ? { title: opts.title } : {}), worker: nextWorker(loadTasks(repo)), ...(model ? { model } : {}), status: "running", branch, base, worktree, owns, socket: socketPath(repo, id), startSha, ...(parent ? { stackedOn: parent.id, parentSha: startSha } : {}), createdAt: new Date().toISOString() };
   create(repo, task);
@@ -55,32 +55,31 @@ export function spawn(repo: Repo, opts: SpawnOptions, term: Terminal): Task {
   return transition(repo, id, { type: "opened", tab });
 }
 
-export function workerCommand(task: Task, term: Terminal, prompt: string, resume?: string, telegram = telegramPlugins(), skills = skillsPluginArgs(findRepo(task.worktree))): string[] {
-  return [
+export function workerLaunch(task: Task, term: Terminal, message: string, resume?: string): Launch {
+  const repo = findRepo(task.worktree);
+  return {
+    role: "worker",
+    label: `foreman ${task.id}`,
+    prompt: sharedPrompt("worker"),
+    message,
+    ...(task.model ? { model: task.model } : {}),
+    ...(resume ? { resume } : {}),
+    socket: task.socket,
+    server: toolServer("worker", task.id),
+    // The coding agent's own safety check weighs the user's global "never commit" rule, but this workflow allows commits on the task branch.
+    // The foreman CLI holds orchestrator commands like foreman accept.
+    grants: { allowShell: ["git add", "git commit", "git rebase"], denyShell: ["foreman"], readDirs: [] },
+    skills: loadSkills(repo),
+    foreman: repo.foreman,
+    env: { FOREMAN_ROLE: "worker", FOREMAN_TASK: task.id, FOREMAN_AGENT: agentName() },
     // Without the terminal's session ids, a user hook that names "your session" can't rename the orchestrator's session from a worker.
-    "env", ...term.sessionEnv.flatMap((v) => ["-u", v]), "FOREMAN_ROLE=worker", `FOREMAN_TASK=${task.id}`,
-    "claude", ...pluginArgs(), ...skills, ...mcpArgs("worker", task.id),
-    "--agent", "foreman:worker",
-    ...(task.model ? ["--model", task.model] : []),
-    "--permission-mode", "auto",
-    // Auto mode's classifier weighs the user's global "never commit" rule, but this workflow allows commits on the task branch.
-    // Allow rules only reach plain Bash calls: in code mode the classifier judges the whole script first.
-    "--allowedTools", "Bash(git add *)", "Bash(git commit *)", "Bash(git rebase *)", ...workerToolNames(),
-    // Without this, auto mode's classifier could still let a worker run orchestrator commands like foreman accept.
-    "--disallowedTools", "Bash(foreman *)",
-    "--settings", JSON.stringify({ env: { CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: "0" }, includeCoAuthoredBy: false, ...withoutTelegram(telegram) }),
-    "--messaging-socket-path", task.socket,
-    "-n", `foreman ${task.id}`,
-    ...(resume ? ["--resume", resume] : []),
-    "--",
-    prompt,
-  ];
+    unsetEnv: term.sessionEnv,
+  };
 }
 
-export const onModel = (task: { model?: string }) => (task.model ? `, on ${task.model}` : ", on Claude Code's default model");
+export const workerCommand = (task: Task, term: Terminal, message: string, resume?: string): string[] => agent().command(workerLaunch(task, term, message, resume));
 
-// Claude Code names a server's tools mcp__<server>__<tool>.
-export const workerToolNames = () => WORKER_TOOLS.map((t) => `mcp__${SERVER_NAME}__${t.name}`);
+export const onModel = (task: { model?: string }) => `, on ${task.model ?? agent().defaultModel}`;
 
 // Ids like T1 mean nothing to someone glancing across tabs, so the label carries the start of the task's title.
 export function taskLabel(task: Pick<Task, "id" | "title">): string {

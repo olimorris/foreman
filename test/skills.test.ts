@@ -3,10 +3,16 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "../src/exec.ts";
-import { adrLayout, adrSkill, globalSkillsDir, loadSkills, prSkill, skillFolders, SKILLS_PLUGIN, skillsDir, skillsPluginArgs, skillsPluginDir } from "../src/skills.ts";
+import { adrLayout, adrSkill, globalSkillsDir, loadSkills, prSkill, skillFolders, skillsDir } from "../src/skills.ts";
+import { skillsPluginArgs as pluginArgsFor, skillsPluginDir as pluginDirOf } from "../src/agents/claude/launch.ts";
+import type { Repo } from "../src/paths.ts";
 import { spawn, workerCommand } from "../src/spawn.ts";
-import { orchestratorPlugins } from "../src/up.ts";
+import { orchestratorCommand } from "../src/up.ts";
 import { fakeTerminal, tempRepo } from "./helpers.ts";
+
+const skillsPluginArgs = (repo: Repo) => pluginArgsFor(loadSkills(repo), repo.foreman);
+const skillsPluginDir = (repo: Repo) => pluginDirOf(repo.foreman);
+const orchestratorPlugins = (repo: Repo) => orchestratorCommand(repo, "/s.sock");
 
 function addSkill(dir: string, folder: string, text: string) {
   mkdirSync(join(dir, folder), { recursive: true });
@@ -60,67 +66,6 @@ test("a skill is named by its folder, so a copied ADR skill becomes the adr skil
   expect(adrLayout([])).toBeUndefined();
 });
 
-describe("the skills plugin", () => {
-  const pluginDirs = (cmd: string[]) => cmd.flatMap((a, i) => (a === "--plugin-dir" ? [cmd[i + 1]] : []));
-
-  test("without skills, sessions start with no skills plugin and nothing is written", () => {
-    const repo = tempRepo();
-    expect(skillsPluginArgs(repo)).toEqual([]);
-    mkdirSync(skillsDir(repo), { recursive: true });
-    expect(skillsPluginArgs(repo)).toEqual([]);
-    expect(existsSync(skillsPluginDir(repo))).toBe(false);
-  });
-
-  test("with skills, the plugin links back to each skill instead of copying it", () => {
-    const repo = tempRepo();
-    addSkill(skillsDir(repo), "pull-request", "---\nname: pull-request\ndescription: Write the PR.\n---\nOne line commits.\n");
-    expect(skillsPluginArgs(repo)).toEqual(["--plugin-dir", skillsPluginDir(repo)]);
-    expect(skillsPluginArgs(repo)).toEqual(["--plugin-dir", skillsPluginDir(repo)]);
-    expect(JSON.parse(readFileSync(join(skillsPluginDir(repo), ".claude-plugin", "plugin.json"), "utf8")).name).toBe(SKILLS_PLUGIN);
-    const link = join(skillsPluginDir(repo), "skills", "pull-request");
-    expect(lstatSync(link).isSymbolicLink()).toBe(true);
-    expect(realpathSync(link)).toBe(realpathSync(join(skillsDir(repo), "pull-request")));
-  });
-
-  test("a skill added or removed reaches the plugin when the next session starts", () => {
-    const repo = tempRepo();
-    addSkill(skillsDir(repo), "pull-request", "---\ndescription: Write the PR.\n---\nOne line commits.\n");
-    addSkill(skillsDir(repo), "review", "---\ndescription: Review code.\n---\nNo TODOs.\n");
-    skillsPluginArgs(repo);
-    rmSync(join(skillsDir(repo), "review"), { recursive: true });
-    addSkill(skillsDir(repo), "adr", "---\ndescription: Records decisions.\n---\nOne per file.\n");
-    skillsPluginArgs(repo);
-    expect(readdirSync(join(skillsPluginDir(repo), "skills")).sort()).toEqual(["adr", "pull-request"]);
-  });
-
-  test("a plugin from before global skills, linked whole to .foreman/skills, is rebuilt without touching the user's skills", () => {
-    const repo = tempRepo();
-    addSkill(skillsDir(repo), "pull-request", "---\ndescription: Write the PR.\n---\nOne line commits.\n");
-    mkdirSync(skillsPluginDir(repo), { recursive: true });
-    symlinkSync(join("..", "skills"), join(skillsPluginDir(repo), "skills"));
-    skillsPluginArgs(repo);
-    expect(lstatSync(join(skillsPluginDir(repo), "skills")).isDirectory()).toBe(true);
-    expect(readdirSync(skillsDir(repo))).toEqual(["pull-request"]);
-    expect(realpathSync(join(skillsPluginDir(repo), "skills", "pull-request"))).toBe(realpathSync(join(skillsDir(repo), "pull-request")));
-  });
-
-  test("the orchestrator and every worker load the skills plugin, and the worktree gets no copy", () => {
-    const repo = tempRepo();
-    addSkill(skillsDir(repo), "pull-request", "---\ndescription: Write the PR.\n---\nOne line commits.\n");
-    expect(pluginDirs(orchestratorPlugins(repo))).toContain(skillsPluginDir(repo));
-
-    const brief = join(repo.root, "..", `brief-${Date.now()}.md`);
-    writeFileSync(brief, "## Intent\n\nx\n\n## Spec\n\ny\n");
-    const opened: string[][] = [];
-    const term = { ...fakeTerminal(), open: (session: string, _label: string, _cwd: string, cmd: string[]) => (opened.push(cmd), { session, window: "window:1", pane: "block:1" }) };
-    const task = spawn(repo, { id: "T1", brief, owns: ["a.txt"], base: "main", session: "session:1", claudeConfig: join(repo.root, "..", "missing.json") }, term);
-    expect(pluginDirs(opened[0]!)).toContain(skillsPluginDir(repo));
-    expect(pluginDirs(workerCommand(task, term, "go", "session-id", []))).toContain(skillsPluginDir(repo));
-    expect(existsSync(join(task.worktree, ".foreman"))).toBe(false);
-    expect(run(["git", "-C", task.worktree, "status", "--porcelain"]).stdout).toBe("");
-  });
-});
-
 describe("global skills", () => {
   const pluginDirs = (cmd: string[]) => cmd.flatMap((a, i) => (a === "--plugin-dir" ? [cmd[i + 1]] : []));
 
@@ -136,9 +81,9 @@ describe("global skills", () => {
     writeFileSync(brief, "## Intent\n\nx\n\n## Spec\n\ny\n");
     const opened: string[][] = [];
     const term = { ...fakeTerminal(), open: (session: string, _label: string, _cwd: string, cmd: string[]) => (opened.push(cmd), { session, window: "window:1", pane: "block:1" }) };
-    const task = spawn(repo, { id: "T1", brief, owns: ["a.txt"], base: "main", session: "session:1", claudeConfig: join(repo.root, "..", "missing.json") }, term);
+    const task = spawn(repo, { id: "T1", brief, owns: ["a.txt"], base: "main", session: "session:1" }, term);
     expect(pluginDirs(opened[0]!)).toContain(skillsPluginDir(repo));
-    expect(pluginDirs(workerCommand(task, term, "go", "session-id", []))).toContain(skillsPluginDir(repo));
+    expect(pluginDirs(workerCommand(task, term, "go", "session-id"))).toContain(skillsPluginDir(repo));
     expect(run(["git", "-C", task.worktree, "status", "--porcelain"]).stdout).toBe("");
   });
 

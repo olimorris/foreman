@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MAX_REVISIONS, parseVerdict, renderFeedback, reviewerCommand, runReview, sendFeedback, startReview, VERDICT_SCHEMA, verdictLine, type Verdict } from "../src/review.ts";
+import { MAX_REVISIONS, parseVerdict, renderFeedback, reviewLaunch, runReview, sendFeedback, startReview, VERDICT_SCHEMA, verdictLine, type Verdict } from "../src/review.ts";
 import { roundDir, roundFiles } from "../src/rounds.ts";
 import { globalSkillsDir, skillsDir } from "../src/skills.ts";
 import { saveConfig } from "../src/config.ts";
@@ -45,20 +45,12 @@ test("parseVerdict prefers structured output and falls back to the reply's last 
   expect(parseVerdict("not json")).toBeUndefined();
 });
 
-test("the reviewer runs on reviewerModel when it's set, and Claude Code's default otherwise", () => {
+test("the reviewer runs on reviewerModel when it's set, within the task's budget, reading only its task's folders", () => {
   const repo = tempRepo();
-  const cmd = reviewerCommand(repo, "T1", 2, "sonnet");
-  expect(cmd.slice(cmd.indexOf("--model"), cmd.indexOf("--model") + 2)).toEqual(["--model", "sonnet"]);
-  expect(cmd).toContain("2.00");
-  expect(reviewerCommand(repo, "T1")).not.toContain("--model");
-});
-
-test("the reviewer starts with every installed Telegram plugin turned off", () => {
-  const repo = tempRepo();
-  const cmd = reviewerCommand(repo, "T1", undefined, undefined, ["telegram@anthropic-plugin-directory"]);
-  expect(JSON.parse(cmd[cmd.indexOf("--settings") + 1]!)).toEqual({ enabledPlugins: { "telegram@anthropic-plugin-directory": false } });
-  expect(cmd).not.toContain("--channels");
-  expect(reviewerCommand(repo, "T1", undefined, undefined, [])).not.toContain("--settings");
+  const launch = reviewLaunch(repo, "T1", 2, "sonnet");
+  expect(launch).toMatchObject({ model: "sonnet", budget: 2 });
+  expect(launch.grants.readDirs).toEqual([join(repo.foreman, "tasks", "T1"), join(repo.foreman, "decisions")]);
+  expect(reviewLaunch(repo, "T1").model).toBeUndefined();
 });
 
 test("a bad reviewerModel fails before the review opens or a round is counted", async () => {

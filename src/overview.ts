@@ -1,3 +1,4 @@
+import { agent } from "./agents/index.ts";
 import { loadConfig } from "./config.ts";
 import { budgetOf, countedText, planSpending, taskCost, taskLimit, usd } from "./cost.ts";
 import type { Repo } from "./paths.ts";
@@ -14,8 +15,8 @@ const MODEL_WIDTH = 14;
 
 // Capped, so a provider id like "arn:aws:bedrock:...:inference-profile/..." can't squeeze the title out of the table.
 export function shortModel(model: string): string {
-  const id = model.match(/claude-([a-z]+)-(\d+)-(\d+)/);
-  const short = id ? `${id[1]} ${id[2]}.${id[3]}` : model;
+  const name = agent().modelName(model);
+  const short = name === model ? model : name.toLowerCase();
   return short.length > MODEL_WIDTH ? short.slice(0, MODEL_WIDTH - 3) + "..." : short;
 }
 

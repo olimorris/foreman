@@ -1,33 +1,17 @@
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, relative } from "node:path";
+import { basename, join, relative } from "node:path";
 import { StringDecoder } from "node:string_decoder";
-import { limitHit, type LimitHit } from "./limits.ts";
-import type { Repo } from "./paths.ts";
-import type { Task } from "./state.ts";
+import type { Activity, History, Price, Reply } from "../../agent.ts";
+import { RETRY_MS, type LimitHit } from "../../limits.ts";
+import { priceFor, usageCost, type Usage } from "./models.ts";
+import { transcriptBlocks } from "./permissions.ts";
 
-export type Usage = {
-  input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number;
-  cache_creation?: { ephemeral_5m_input_tokens?: number; ephemeral_1h_input_tokens?: number };
-};
-export type Reply = { model: string; usage: Usage };
-export type Activity = { what: string; since: number; idle: boolean };
 export type ToolCall = { id: string; at: string; tool: string; input: Record<string, unknown>; result?: { error: boolean; text: string; at: string } };
 
 const projectsDir = () => join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"), "projects");
 // Claude Code names a project's folder after its path, with every character other than a letter, digit or dash turned into a dash.
 export const transcriptDir = (cwd: string) => join(projectsDir(), cwd.replace(/[^A-Za-z0-9-]/g, "-"));
-
-// Reviewers share the worker's folder and the user's own sessions share the repo's, so only recorded sessions count.
-export const sessionsFile = (repo: Repo, taskId?: string) => (taskId ? join(repo.foreman, "tasks", taskId, "sessions") : join(repo.foreman, "orchestrator-sessions"));
-
-export const loadSessions = (file: string) => (existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : []);
-
-export function recordSession(file: string, id: string): void {
-  if (loadSessions(file).includes(id)) return;
-  mkdirSync(dirname(file), { recursive: true });
-  appendFileSync(file, id + "\n");
-}
 
 // A session's subagents write their own transcripts in a folder named after it.
 function jsonlFiles(dir: string): string[] {
@@ -191,40 +175,78 @@ function describeTool(b: Block, cwd: string): string {
   }
 }
 
-export type Transcripts = {
-  files(): string[];
-  latest(): string | undefined;
-  replies(since?: number): Reply[];
-  replyTimes(): number[];
-  lastReply(): number | undefined;
-  models(): string[];
-  limit(): LimitHit | undefined;
-  activity(): Activity | undefined;
-  exists(session: string): boolean;
-};
+// Claude Code says "You've hit your session limit · resets 3:45pm" or "· resets Mon 12:00am", and versions before 2.1 wrote "Claude AI usage limit reached|<epoch seconds>".
+const LIMIT_TEXT = /hit your (?:\w+ )?limit|usage limit|limit reached/i;
+const THROTTLED = /rate limit reached|too many requests|overloaded/i;
 
-// No task means the orchestrator's sessions. Tests shrink the chunk to read across its boundaries.
-export function transcripts(repo: Repo, task?: Pick<Task, "id" | "worktree">, { chunk = 1 << 20 } = {}): Transcripts {
-  const cwd = task?.worktree ?? repo.root;
+export function isLimitText(text: string): boolean {
+  return LIMIT_TEXT.test(text) && !(THROTTLED.test(text) && !/resets?|\|\d{9,}/i.test(text));
+}
+
+const MIN = 60_000;
+const DAY = 24 * 60 * MIN;
+const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+// The time is the machine's local time, since Claude Code formats it where it runs, which is this machine.
+export function resetTime(text: string, at: number): number | undefined {
+  const epoch = text.match(/\|(\d{9,11})\b/);
+  if (epoch) return Number(epoch[1]) * 1000;
+  const m = text.match(/resets?(?: at)?\s+((?:[a-z]{3,9}\s+\d{1,2},?\s+(?:at\s+)?|[a-z]{3,9},?\s+)?\d{1,2}(?::\d{2})?\s*(?:am|pm)?)(?![\d,:])/i);
+  const clock = m?.[1]!.toLowerCase().match(/^(.*?)(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/);
+  if (!clock) return undefined;
+  const words = clock[1]!.replace(/,/g, " ").split(/\s+/).filter((w) => w && w !== "at");
+  let hour = Number(clock[2]);
+  const minute = Number(clock[3] ?? 0);
+  if (clock[4] === "pm" && hour < 12) hour += 12;
+  if (clock[4] === "am" && hour === 12) hour = 0;
+  if (hour > 23 || minute > 59) return undefined;
+  const day = new Date(at);
+  day.setHours(hour, minute, 0, 0);
+  const month = words.findIndex((w) => MONTHS.includes(w.slice(0, 3)) && !DAYS.includes(w.slice(0, 3)));
+  const date = words.map(Number).find((n) => Number.isInteger(n) && n >= 1 && n <= 31);
+  const weekday = words.map((w) => DAYS.indexOf(w.slice(0, 3))).find((d) => d >= 0);
+  if (month >= 0 && date !== undefined) {
+    day.setMonth(MONTHS.indexOf(words[month]!.slice(0, 3)), date);
+    if (day.getTime() <= at - DAY) day.setFullYear(day.getFullYear() + 1);
+    return day.getTime();
+  }
+  if (weekday !== undefined) {
+    day.setDate(day.getDate() + ((weekday - day.getDay() + 7) % 7));
+    if (day.getTime() <= at) day.setDate(day.getDate() + 7);
+    return day.getTime();
+  }
+  if (day.getTime() <= at) day.setDate(day.getDate() + 1);
+  return day.getTime();
+}
+
+export function limitHit(text: string, at: number): LimitHit | undefined {
+  if (!isLimitText(text)) return undefined;
+  const resetsAt = resetTime(text, at);
+  return resetsAt !== undefined && resetsAt > at ? { at, resetsAt, guessed: false } : { at, resetsAt: at + RETRY_MS, guessed: true };
+}
+
+// No sessions recorded yet means no transcripts. Tests shrink the chunk to read across its boundaries.
+export function history(cwd: string, sessions: string[], prices: Record<string, Price> = {}, { chunk = 1 << 20 } = {}): History & { latest(): string | undefined } {
   const dir = transcriptDir(cwd);
-  const files = () => {
-    const sessions = loadSessions(sessionsFile(repo, task?.id));
-    return jsonlFiles(dir).filter((f) => sessions.some((s) => f.includes(s)));
-  };
+  const files = () => jsonlFiles(dir).filter((f) => sessions.some((s) => f.includes(s)));
   const latest = () => files().sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
   return {
-    files,
     latest,
     // Claude Code writes one line per content block, each repeating the reply's usage, so replies are counted once by id.
+    // Its own synthetic replies, like "<synthetic>", cost nothing and name no model.
     replies: (since) => {
       const byId = new Map<string, Reply>();
       for (const file of files()) {
         eachLine(file, (line) => {
           if (!line.includes('"usage"')) return;
           const e = entry(line) as (Entry & { message?: { id?: string; model?: string; usage?: Usage } }) | undefined;
-          if (!e || (since !== undefined && !(Date.parse(e.timestamp ?? "") >= since))) return;
+          const at = Date.parse(e?.timestamp ?? "");
+          if (!e || (since !== undefined && !(at >= since))) return;
           const m = e.message;
-          if (m?.id && m.usage && m.model) byId.set(m.id, { model: m.model, usage: m.usage });
+          if (!m?.id || !m.usage || !m.model || m.model.startsWith("<")) return;
+          const price = priceFor(m.model, prices);
+          byId.set(m.id, { model: m.model, at, ...(price ? { usd: usageCost(m.usage, price) } : {}) });
         }, chunk);
       }
       return [...byId.values()];
@@ -252,6 +274,10 @@ export function transcripts(repo: Repo, task?: Pick<Task, "id" | "worktree">, { 
     activity: () => {
       const file = latest();
       return file ? readActivity(tailLines(file), cwd) : undefined;
+    },
+    blocks: () => {
+      const file = latest();
+      return file ? transcriptBlocks(tailLines(file), file) : [];
     },
     exists: (session) => existsSync(join(dir, `${session}.jsonl`)),
   };

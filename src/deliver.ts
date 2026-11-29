@@ -15,7 +15,8 @@ import { diffBase } from "./base.ts";
 import { isMerged as markedMerged, transition } from "./lifecycle.ts";
 import { offParent } from "./sync.ts";
 import { taskCost } from "./cost.ts";
-import { transcripts } from "./transcripts.ts";
+import { history } from "./sessions.ts";
+import { agent } from "./agents/index.ts";
 
 export type { Shot } from "./rounds.ts";
 export type PacketInput = {
@@ -33,13 +34,7 @@ const image = (src?: string) => (src ? (src.startsWith("http") ? `<img src="${sr
 
 export type Models = { worker: string[]; reviewer: string[] };
 
-// "claude-opus-5-5" reads as "Opus 5.5"; anything unrecognised is shown as its raw id.
-export function modelName(id: string): string {
-  const m = id.match(/^claude-([a-z]+)-(\d+)-(\d+)/);
-  return m ? `${m[1]![0]!.toUpperCase()}${m[1]!.slice(1)} ${m[2]}.${m[3]}` : id;
-}
-
-const names = (ids: string[]) => [...new Set(ids.map(modelName))].join(" and ") || "an unrecorded model";
+const names = (ids: string[]) => [...new Set(ids.map((id) => agent().modelName(id)))].join(" and ") || "an unrecorded model";
 
 function buildsOnNote(parent: Task, base: string): string {
   const name = parent.pr ? `#${parent.pr}` : parent.branch;
@@ -91,7 +86,7 @@ export function renderPacket(p: PacketInput & { models: Models; cost?: number })
     "",
     "AI made this PR.",
     "",
-    `**Tools and models used:** Claude Code with Foreman. Worker: ${names(p.models.worker)}. Reviewer: ${names(p.models.reviewer)}.${p.cost ? ` Cost: about $${p.cost.toFixed(2)} at list prices.` : ""}`,
+    `**Tools and models used:** ${agent().name} with Foreman. Worker: ${names(p.models.worker)}. Reviewer: ${names(p.models.reviewer)}.${p.cost ? ` Cost: about $${p.cost.toFixed(2)} at list prices.` : ""}`,
     "",
     `**How the AI output was reviewed:** a separate reviewer session checked the diff${p.shots.length ? " and before and after screenshots" : ""} against the intent above. It approved in round ${p.round}${revisions ? ` after ${revisions} revision round(s)` : ""}: ${p.verdict.summary}`,
     "",
@@ -181,7 +176,7 @@ export function deliver(repo: Repo, id: string, opts: { dryRun?: boolean; title?
     shotsNote = undefined;
   }
   const packet = join(taskDir(repo, id), "pr.md");
-  writeFileSync(packet, renderPacket({ task, intent: section(brief, "Intent"), doneNote, test: done?.test, assumptions: done?.assumptions, stat, verdict, round, decisions, calls, shots, shotsNote, buildsOn, draft: verdict.pr?.description.trim() ? verdict.pr : undefined, models: { worker: transcripts(repo, task).models(), reviewer: [...new Set(rounds(repo, task).flatMap((r) => r.models))] }, cost: taskCost(repo, task).total }));
+  writeFileSync(packet, renderPacket({ task, intent: section(brief, "Intent"), doneNote, test: done?.test, assumptions: done?.assumptions, stat, verdict, round, decisions, calls, shots, shotsNote, buildsOn, draft: verdict.pr?.description.trim() ? verdict.pr : undefined, models: { worker: history(repo, task).models(), reviewer: [...new Set(rounds(repo, task).flatMap((r) => r.models))] }, cost: taskCost(repo, task).total }));
 
   if (opts.dryRun) return { packet, title, note: `wrote the PR packet to ${packet}${titleNote}` };
   if (!origin) return { packet, title, note: `this repo has no origin remote, so nothing was pushed. The PR packet is at ${packet}${titleNote}` };

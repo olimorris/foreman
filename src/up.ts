@@ -1,15 +1,15 @@
-import { channelPlugin, loadConfig, telegramPlugins } from "./config.ts";
-import { loadSessions, sessionsFile, transcripts } from "./transcripts.ts";
+import type { Launch } from "./agent.ts";
+import { agent, agentName } from "./agents/index.ts";
+import { loadConfig } from "./config.ts";
+import { history, loadSessions, sessionsFile } from "./sessions.ts";
 import { checkModel } from "./brief.ts";
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
 import { run } from "./exec.ts";
-import { findRepo, pluginArgs, socketPath, type Repo } from "./paths.ts";
+import { sharedPrompt, socketPath, type Repo } from "./paths.ts";
 import type { Terminal } from "./terminal.ts";
-import { skillsPluginArgs } from "./skills.ts";
-import { SERVER_NAME } from "./mcp.ts";
-import { TOOLS } from "./tools/index.ts";
-import { toolsFor, type Tool } from "./tools/tool.ts";
+import { loadSkills } from "./skills.ts";
+import { toolServer } from "./mcp.ts";
 
 export function opensStatusPane(repo: Repo, noStatusPaneFlag = false): boolean {
   return !noStatusPaneFlag && loadConfig(repo).statusPane !== false;
@@ -34,54 +34,35 @@ export function orchestratorModel(repo: Repo, flag?: string): string | undefined
   return model;
 }
 
-// The installed Telegram plugins when the repo turns pings on, or false to leave the plugin as the user set it.
-export function orchestratorTelegram(repo: Repo): string[] | false {
-  return loadConfig(repo).telegram ? telegramPlugins() : false;
-}
-
-export function orchestratorPlugins(repo: Repo): string[] {
-  return [...pluginArgs(), ...skillsPluginArgs(repo)];
-}
-
-// Every built-in tool's definition rides along on every request, and the user's full set cost about 12K tokens on the first prompt.
-export const ORCHESTRATOR_BUILTINS = ["Bash", "Read", "Edit", "Write", "Glob", "Grep", "Skill", "WebSearch", "WebFetch", "AskUserQuestion", "Artifact", "REPL", "Poll"];
-
-export function orchestratorAllowedTools(tools: Tool[] = TOOLS): string[] {
-  return toolsFor(tools, "orchestrator").map((t) => `mcp__${SERVER_NAME}__${t.name}`);
-}
-
-// claude --resume with an id it has no transcript for exits at once, which would leave the user an empty tab.
-export function lastOrchestratorSession(repo: Repo, hasTranscript = (id: string) => transcripts(repo).exists(id)): string | undefined {
+// Resuming an id the agent has no record of exits at once, which would leave the user an empty tab.
+export function lastOrchestratorSession(repo: Repo, hasTranscript = (id: string) => history(repo).exists(id)): string | undefined {
   return loadSessions(sessionsFile(repo)).findLast(hasTranscript);
 }
 
-export function orchestratorCommand(plugin: string[], socket: string, model?: string, telegram: string[] | false = orchestratorTelegram(findRepo()), resume?: string): string[] {
-  const channel = telegram && channelPlugin(telegram);
-  return [
-    "env", "FOREMAN_ROLE=orchestrator",
-    "claude", ...plugin,
-    ...(resume ? ["--resume", resume] : []),
-    "--agent", "foreman:orchestrator",
-    ...(model ? ["--model", model] : []),
-    "--tools", ...ORCHESTRATOR_BUILTINS,
-    // The user's other MCP servers cost about 13K tokens on the first prompt, but strict mode also drops the Telegram plugin's server, so a run with pings keeps them.
-    ...(channel ? [] : ["--strict-mcp-config"]),
-    "--allowedTools", ...orchestratorAllowedTools(),
+export function orchestratorLaunch(repo: Repo, socket: string, model?: string, resume?: string): Launch {
+  return {
+    role: "orchestrator",
+    label: "foreman",
+    prompt: sharedPrompt("orchestrator"),
+    ...(model ? { model } : {}),
+    ...(resume ? { resume } : {}),
+    socket,
+    server: toolServer("orchestrator"),
     // The CLI is the user's, such as foreman budget reset, so the orchestrator can't raise its own spending room.
-    "--disallowedTools", "Bash(foreman *)",
-    // Messages from Telegram only reach a session started with --channels, and only one copy of the plugin may load, since each kills the other's bot.
-    ...(channel ? [
-      "--channels", `plugin:${channel}`,
-      "--settings", JSON.stringify({ enabledPlugins: Object.fromEntries([...telegram, channel].map((p) => [p, p === channel])) }),
-    ] : []),
-    "--messaging-socket-path", socket,
-    "-n", "foreman",
-  ];
+    grants: { allowShell: [], denyShell: ["foreman"], readDirs: [] },
+    skills: loadSkills(repo),
+    foreman: repo.foreman,
+    env: { FOREMAN_ROLE: "orchestrator", FOREMAN_AGENT: agentName() },
+    unsetEnv: [],
+    pings: !!loadConfig(repo).telegram,
+  };
 }
+
+export const orchestratorCommand = (repo: Repo, socket: string, model?: string, resume?: string): string[] => agent().command(orchestratorLaunch(repo, socket, model, resume));
 
 const shellQuote = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`;
 
-// bin/foreman runs this once foreman up exits, so claude replaces it and the user's shell waits on claude itself.
+// bin/foreman runs this once foreman up exits, so the coding agent replaces it and the user's shell waits on the agent itself.
 export function handoffCommand(cmd: string[], cwd: string): string {
   return `cd ${shellQuote(cwd)} && exec ${cmd.map(shellQuote).join(" ")}`;
 }

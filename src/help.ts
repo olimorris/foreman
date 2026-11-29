@@ -63,10 +63,10 @@ export const GROUPS: Group[] = [
     ],
   },
   {
-    title: "Run by Claude Code",
+    title: "Run by the coding agent",
     commands: [
       { usage: "mcp", about: "Serve Foreman's tools to the orchestrator and workers" },
-      { usage: "hook <event>", about: "Run one of Claude Code's hooks", full: "hook session-start | stop | pre-tool-use | permission-request | permission-denied" },
+      { usage: "hook <event>", about: "Answer an event the coding agent reports, such as a session starting or a tool call", full: "hook <event>, with the event's details on stdin in the coding agent's own form" },
     ],
   },
 ];

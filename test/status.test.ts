@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { saveConfig } from "../src/config.ts";
 import { must } from "../src/exec.ts";
 import { planSpend, resetBudget } from "../src/cost.ts";
-import { recordSession, sessionsFile, transcriptDir } from "../src/transcripts.ts";
+import { recordSession, sessionsFile } from "../src/sessions.ts";
+import { transcriptDir } from "../src/agents/claude/history.ts";
 import { budgetOverview } from "../src/overview.ts";
 import { gatherPane, spendByTask } from "../src/pane.ts";
 import { gather } from "../src/summary.ts";
@@ -54,8 +55,8 @@ test("status lists open permission blocks under Needs you, with the rule that wo
   ensureForeman(repo);
   writeFileSync(join(repo.foreman, "tasks.json"), JSON.stringify({ tasks: [task("T5", "running", { worker: "W2" }), task("T6", "running", { worker: "W3" })] }));
   recordBlocks(repo, [
-    { role: "worker", task: "T5", worker: "W2", id: "x1", at: "", kind: "auto-mode", tool: "Bash", target: "gh pr merge 41", rule: "Bash(gh pr merge *)" },
-    { role: "orchestrator", id: "o1", at: "", kind: "prompt", tool: "Bash", target: "gh run list", rule: "Bash(gh run list *)" },
+    { role: "worker", task: "T5", worker: "W2", id: "x1", at: "", kind: "judged", tool: "Bash", action: "run", target: "gh pr merge 41", rule: "Bash(gh pr merge *)" },
+    { role: "orchestrator", id: "o1", at: "", kind: "prompt", tool: "Bash", action: "run", target: "gh run list", rule: "Bash(gh run list *)" },
   ]);
   const lines = statusView(repo, PLAIN, true).split("\n");
   const at = (s: string) => lines.findIndex((l) => l.includes(s));

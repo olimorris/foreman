@@ -4,7 +4,7 @@ import type { Repo } from "./paths.ts";
 import type { Terminal } from "./terminal.ts";
 import { findTask } from "./state.ts";
 import { isMerged, transition } from "./lifecycle.ts";
-import { setTrust } from "./trust.ts";
+import { agent } from "./agents/index.ts";
 import { baseRef } from "./base.ts";
 import { stopProcessesIn } from "./procs.ts";
 
@@ -22,7 +22,7 @@ export function unmergedWork(repo: Repo, branch: string, base: string, worktree:
 
 export type TeardownResult = { removed: boolean; message: string };
 
-export function teardown(repo: Repo, id: string, discard: boolean, term: Terminal, claudeConfig?: string): TeardownResult {
+export function teardown(repo: Repo, id: string, discard: boolean, term: Terminal): TeardownResult {
   const task = findTask(repo, id);
   const work = unmergedWork(repo, task.branch, baseRef(repo, task.base), task.worktree);
   // Uncommitted files are never in a merge, so they still count when the task is marked merged.
@@ -41,7 +41,7 @@ export function teardown(repo: Repo, id: string, discard: boolean, term: Termina
   }
   // A squash-merged branch isn't in the base's history, so -d would refuse it.
   run(["git", "-C", repo.root, "branch", discard || isMerged(task) ? "-D" : "-d", task.branch]);
-  setTrust(task.worktree, false, claudeConfig);
+  agent().trust?.(task.worktree, false);
   transition(repo, id, { type: "torn-down", note: lost.commits || lost.dirty ? "unmerged work discarded" : undefined });
   return { removed: true, message: `${id}: closed the worker tab, removed ${task.worktree} and branch ${task.branch}` };
 }

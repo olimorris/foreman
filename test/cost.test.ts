@@ -3,9 +3,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { saveConfig } from "../src/config.ts";
-import { budgetLeft, budgetLine, overBudget, planSpend, priceFor, resetBudget, setBudget, taskCost, usageCost } from "../src/cost.ts";
+import { budgetLeft, budgetLine, overBudget, planSpend, resetBudget, setBudget, taskCost } from "../src/cost.ts";
 import { loadConfig } from "../src/config.ts";
-import { recordSession, sessionsFile, transcriptDir } from "../src/transcripts.ts";
+import { recordSession, sessionsFile } from "../src/sessions.ts";
+import { transcriptDir } from "../src/agents/claude/history.ts";
 import { budgetOverview } from "../src/overview.ts";
 import { loadPlan, planPath, type Plan } from "../src/plan.ts";
 import type { Repo } from "../src/paths.ts";
@@ -14,17 +15,6 @@ import { writeJson } from "../src/store.ts";
 import { tempRepo, writeRound } from "./helpers.ts";
 
 process.env.CLAUDE_CONFIG_DIR = mkdtempSync(join(tmpdir(), "foreman-claude-"));
-
-test("usageCost matches what Claude Code reported for a real review", () => {
-  const usage = { input_tokens: 6, output_tokens: 1024, cache_read_input_tokens: 1387674, cache_creation_input_tokens: 23758, cache_creation: { ephemeral_1h_input_tokens: 23758, ephemeral_5m_input_tokens: 0 } };
-  expect(usageCost(usage, priceFor("claude-opus-5-5")!)).toBeCloseTo(0.4881028, 6);
-});
-
-test("priceFor prefers the longest matching id and takes overrides", () => {
-  expect(priceFor("claude-opus-5-5")!.input).toBe(4);
-  expect(priceFor("claude-opus-4-8")).toBeUndefined();
-  expect(priceFor("claude-opus-4-8", { "claude-opus-4-8": { input: 5, output: 25, cacheRead: 0.5 } })!.input).toBe(5);
-});
 
 test("overBudget alerts once per limit, and again after the limit is raised", () => {
   const costs = [{ id: "T1", worker: 6, review: 0.5, total: 6.5, unpriced: [] }];

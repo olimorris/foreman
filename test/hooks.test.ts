@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { homedir } from "node:os";
 import { saveConfig } from "../src/config.ts";
-import { areaLock, bashWriteTargets, hookWho, mergeOrPush, mergeOrPushIn, owned, recordHookBlock, sessionStartContext, stopDecision, STOP_BLOCK_BUDGET, type LockContext } from "../src/hooks.ts";
+import type { Call } from "../src/agent.ts";
+import { areaLock, bashWriteTargets, hookWho, mergeOrPush, mergeOrPushIn, owned, recordEventBlock, sessionStartContext, stopDecision, STOP_BLOCK_BUDGET, type LockContext } from "../src/hooks.ts";
 import { openBlocks } from "../src/permissions.ts";
 import type { Task } from "../src/state.ts";
 import { fakeTerminal, tempRepo } from "./helpers.ts";
@@ -19,81 +20,81 @@ const task: Task = {
 };
 const worker: LockContext = { role: "worker", repo, task };
 const wt = task.worktree;
-const edit = (file_path: string, cwd = wt) => ({ cwd, tool_name: "Edit", tool_input: { file_path } });
-const bash = (command: string, cwd = wt) => ({ cwd, tool_name: "Bash", tool_input: { command } });
+type At = { cwd: string; call: Call };
+const edit = (path: string, cwd = wt): At => ({ cwd, call: { kind: "edit", paths: [path] } });
+const bash = (command: string, cwd = wt): At => ({ cwd, call: { kind: "shell", command } });
+const lock = (at: At, ctx: LockContext, scratch?: string[]) => areaLock(at.call, at.cwd, ctx, scratch);
 
 describe("areaLock for workers", () => {
   test("allows edits under owned paths, relative or absolute", () => {
-    expect(areaLock(edit("src/settings/Pane.swift"), worker)).toBeUndefined();
-    expect(areaLock(edit(`${wt}/docs/settings.md`), worker)).toBeUndefined();
+    expect(lock(edit("src/settings/Pane.swift"), worker)).toBeUndefined();
+    expect(lock(edit(`${wt}/docs/settings.md`), worker)).toBeUndefined();
   });
 
   test("denies edits in the worktree outside owned paths and points at propose", () => {
-    expect(areaLock(edit("src/app/Main.swift"), worker)).toContain("propose tool");
+    expect(lock(edit("src/app/Main.swift"), worker)).toContain("propose tool");
   });
 
   test("denies edits in the main checkout and in .foreman", () => {
-    expect(areaLock(edit("/r/src/settings/Pane.swift"), worker)).toContain("outside your worktree");
-    expect(areaLock(edit("/r/.foreman/tasks.json"), worker)).toContain(".foreman/");
-    expect(areaLock(edit("/r/.foreman/worktrees/T2/src/settings/x"), worker)).toContain(".foreman/");
+    expect(lock(edit("/r/src/settings/Pane.swift"), worker)).toContain("outside your worktree");
+    expect(lock(edit("/r/.foreman/tasks.json"), worker)).toContain(".foreman/");
+    expect(lock(edit("/r/.foreman/worktrees/T2/src/settings/x"), worker)).toContain(".foreman/");
   });
 
   test("denies everything when the session runs outside its worktree", () => {
-    expect(areaLock(edit("/r/src/settings/Pane.swift", "/r"), worker)).toContain("main checkout");
-    expect(areaLock(bash("ls", "/r"), worker)).toContain("main checkout");
+    expect(lock(edit("/r/src/settings/Pane.swift", "/r"), worker)).toContain("main checkout");
+    expect(lock(bash("ls", "/r"), worker)).toContain("main checkout");
   });
 
   test("checks bash redirects but allows scratch files outside the repo", () => {
-    expect(areaLock(bash("echo x > src/app/a.txt"), worker)).toContain("propose tool");
-    expect(areaLock(bash("make test > /private/tmp/log.txt 2>&1"), worker)).toBeUndefined();
-    expect(areaLock(bash("swift test"), worker)).toBeUndefined();
+    expect(lock(bash("echo x > src/app/a.txt"), worker)).toContain("propose tool");
+    expect(lock(bash("make test > /private/tmp/log.txt 2>&1"), worker)).toBeUndefined();
+    expect(lock(bash("swift test"), worker)).toBeUndefined();
   });
 
   test("allows writes in the scratchpad and temp folders but nowhere else on disk", () => {
     const scratch = ["/tmp", "/private/tmp", "/var/folders/x/T"];
-    expect(areaLock(edit("/private/tmp/claude-501/proj/session/scratchpad/spike.ts"), worker, scratch)).toBeUndefined();
-    expect(areaLock(edit("/tmp/notes.md"), worker, scratch)).toBeUndefined();
-    expect(areaLock(edit("/var/folders/x/T/out.json"), worker, scratch)).toBeUndefined();
-    expect(areaLock(edit("/Users/me/elsewhere/a.txt"), worker, scratch)).toContain("outside your worktree");
-    expect(areaLock(edit("/tmp/../etc/hosts"), worker, scratch)).toContain("outside your worktree");
-    expect(areaLock(edit("/r/src/settings/Pane.swift"), worker, scratch)).toContain("outside your worktree");
-    expect(areaLock(edit("/r/.foreman/notes.md"), worker, scratch)).toContain(".foreman/");
+    expect(lock(edit("/private/tmp/claude-501/proj/session/scratchpad/spike.ts"), worker, scratch)).toBeUndefined();
+    expect(lock(edit("/tmp/notes.md"), worker, scratch)).toBeUndefined();
+    expect(lock(edit("/var/folders/x/T/out.json"), worker, scratch)).toBeUndefined();
+    expect(lock(edit("/Users/me/elsewhere/a.txt"), worker, scratch)).toContain("outside your worktree");
+    expect(lock(edit("/tmp/../etc/hosts"), worker, scratch)).toContain("outside your worktree");
+    expect(lock(edit("/r/src/settings/Pane.swift"), worker, scratch)).toContain("outside your worktree");
+    expect(lock(edit("/r/.foreman/notes.md"), worker, scratch)).toContain(".foreman/");
   });
 
   test("still guards a repo that itself lives in a temp folder", () => {
     const tmpRepo = { root: "/tmp/r", foreman: "/tmp/r/.foreman" };
     const tmpTask = { ...task, worktree: "/tmp/r/.foreman/worktrees/T1" };
     const ctx: LockContext = { role: "worker", repo: tmpRepo, task: tmpTask };
-    const at = (file_path: string) => ({ cwd: tmpTask.worktree, tool_name: "Write", tool_input: { file_path } });
-    expect(areaLock(at("/tmp/r/src/a.ts"), ctx, ["/tmp"])).toContain("outside your worktree");
-    expect(areaLock(at("/tmp/r/.foreman/worktrees/T2/src/settings/a"), ctx, ["/tmp"])).toContain(".foreman/");
-    expect(areaLock(at("/tmp/scratch/a.ts"), ctx, ["/tmp"])).toBeUndefined();
+    const at = (path: string) => edit(path, tmpTask.worktree);
+    expect(lock(at("/tmp/r/src/a.ts"), ctx, ["/tmp"])).toContain("outside your worktree");
+    expect(lock(at("/tmp/r/.foreman/worktrees/T2/src/settings/a"), ctx, ["/tmp"])).toContain(".foreman/");
+    expect(lock(at("/tmp/scratch/a.ts"), ctx, ["/tmp"])).toBeUndefined();
   });
 
   test("reads a relative redirect against the folder the command cd'd into", () => {
-    expect(areaLock(bash("cd /private/tmp/spike && echo x > out.txt"), worker)).toBeUndefined();
-    expect(areaLock(bash("cd /r && echo x > out.txt"), worker)).toContain("outside your worktree");
-    expect(areaLock(bash("cd src/settings && echo x > a.txt"), worker)).toBeUndefined();
+    expect(lock(bash("cd /private/tmp/spike && echo x > out.txt"), worker)).toBeUndefined();
+    expect(lock(bash("cd /r && echo x > out.txt"), worker)).toContain("outside your worktree");
+    expect(lock(bash("cd src/settings && echo x > a.txt"), worker)).toBeUndefined();
   });
 
-  test("covers MultiEdit and NotebookEdit and ignores read tools", () => {
-    expect(areaLock({ cwd: wt, tool_name: "NotebookEdit", tool_input: { notebook_path: "nb.ipynb" } }, worker)).toBeDefined();
-    expect(areaLock({ cwd: wt, tool_name: "MultiEdit", tool_input: { file_path: "src/x.ts" } }, worker)).toBeDefined();
-    expect(areaLock({ cwd: wt, tool_name: "Read", tool_input: { file_path: "/etc/hosts" } }, worker)).toBeUndefined();
+  test("ignores calls that neither edit nor run a command", () => {
+    expect(lock({ cwd: wt, call: { kind: "other" } }, worker)).toBeUndefined();
   });
 
   test("denies a worker whose task isn't known", () => {
-    expect(areaLock(edit("src/settings/a"), { role: "worker", repo })).toContain("isn't a known task");
+    expect(lock(edit("src/settings/a"), { role: "worker", repo })).toContain("isn't a known task");
   });
 });
 
 describe("areaLock for the orchestrator", () => {
   const orch: LockContext = { role: "orchestrator", repo };
   test("may write briefs in .foreman only", () => {
-    expect(areaLock(edit("/r/.foreman/tasks/T1/brief.in.md", "/r"), orch)).toBeUndefined();
-    expect(areaLock(edit("/r/src/a.ts", "/r"), orch)).toContain("never writes code");
-    expect(areaLock(edit("/r/.foreman/worktrees/T1/src/a.ts", "/r"), orch)).toContain("never writes code");
-    expect(areaLock(bash("git status", "/r"), orch)).toBeUndefined();
+    expect(lock(edit("/r/.foreman/tasks/T1/brief.in.md", "/r"), orch)).toBeUndefined();
+    expect(lock(edit("/r/src/a.ts", "/r"), orch)).toContain("never writes code");
+    expect(lock(edit("/r/.foreman/worktrees/T1/src/a.ts", "/r"), orch)).toContain("never writes code");
+    expect(lock(bash("git status", "/r"), orch)).toBeUndefined();
   });
 });
 
@@ -139,7 +140,7 @@ describe("bashWriteTargets reads quoted text as data", () => {
   test("escaped quotes inside double quotes don't end the quoted text", () => {
     const t18 = `foreman report done "x" \\\n --test "config shows the title \\"# ADR-{N}: {title}\\" with a \\"## Status\\" section." \\\n --test "starts \\"# ADR-0001: <title>\\" followed by \\"## Status\\""`;
     expect(bashWriteTargets(t18, "/w")).toEqual([]);
-    expect(areaLock(bash(t18), worker)).toBeUndefined();
+    expect(lock(bash(t18), worker)).toBeUndefined();
   });
 
   test("a quoted argument can span lines and hold either kind of quote", () => {
@@ -179,12 +180,12 @@ describe("merges, approvals and pushes are Foreman's alone", () => {
   const orch: LockContext = { role: "orchestrator", repo };
 
   test("every role is refused, with a reason that names automerge and deliver", () => {
-    const reason = areaLock(bash("gh pr merge 12 --squash", "/r"), orch);
+    const reason = lock(bash("gh pr merge 12 --squash", "/r"), orch);
     expect(reason).toContain("Only Foreman's automerge merges PRs");
     expect(reason).toContain("deliver tool");
-    expect(areaLock(bash("git push origin foreman/T1"), worker)).toContain("`git push`");
-    expect(mergeOrPush({ cwd: wt, tool_name: "Bash", tool_input: { command: "gh pr review 3 --approve" } })).toContain("`gh pr review --approve`");
-    expect(mergeOrPush({ cwd: wt, tool_name: "Read", tool_input: { file_path: "a" } })).toBeUndefined();
+    expect(lock(bash("git push origin foreman/T1"), worker)).toContain("`git push`");
+    expect(mergeOrPush({ kind: "shell", command: "gh pr review 3 --approve" })).toContain("`gh pr review --approve`");
+    expect(mergeOrPush({ kind: "other" })).toBeUndefined();
   });
 
   test("finds each command in plain form", () => {
@@ -299,7 +300,7 @@ describe("the never list", () => {
   const orchestratorContext = (never?: string[]) => {
     const repo = tempRepo();
     if (never) saveConfig(repo, { never });
-    return sessionStartContext({ cwd: repo.root }, { role: "orchestrator", repo }, fakeTerminal());
+    return sessionStartContext(repo.root, { role: "orchestrator", repo }, fakeTerminal());
   };
 
   test("reaches the orchestrator in its session-start context", () => {
@@ -319,7 +320,7 @@ describe("the always list", () => {
   const orchestratorContext = (always?: string[], never?: string[]) => {
     const repo = tempRepo();
     saveConfig(repo, { ...(always ? { always } : {}), ...(never ? { never } : {}) });
-    return sessionStartContext({ cwd: repo.root }, { role: "orchestrator", repo }, fakeTerminal());
+    return sessionStartContext(repo.root, { role: "orchestrator", repo }, fakeTerminal());
   };
 
   test("reaches the orchestrator in its session-start context, after the never list that wins over it", () => {
@@ -335,32 +336,9 @@ describe("the always list", () => {
   });
 });
 
-describe("Telegram pings", () => {
-  const context = (telegram: { when?: string } | undefined, chats: string[]) => {
-    const repo = tempRepo();
-    if (telegram) saveConfig(repo, { telegram });
-    return sessionStartContext({ cwd: repo.root }, { role: "orchestrator", repo }, fakeTerminal(), () => ({ token: true, chats, access: "/state/access.json" }));
-  };
-
-  test("the orchestrator gets the user's words for when to ping, and the chat to send to", () => {
-    const text = context({ when: "only when a question has waited 10 minutes, or the run is finished" }, ["412587349"]);
-    expect(text).toContain("Telegram pings are on. Ping the user with the Telegram plugin's reply tool, chat_id 412587349, when this holds, in their words: only when a question has waited 10 minutes, or the run is finished");
-  });
-
-  test("a setting without when still turns pings on", () => {
-    expect(context({}, ["1"])).toContain("in their words: when a question needs the user's answer, or the run is finished");
-  });
-
-  test("before pairing, the orchestrator learns where to find the chat once the user pairs in its tab", () => {
-    const text = context({ when: "always" }, []);
-    expect(text).toContain("isn't paired with the user yet");
-    expect(text).toContain("the chat_id is the first entry in allowFrom in /state/access.json");
-    expect(text).toContain("your words for when to ping are: always");
-  });
-
-  test("without the setting, nothing is said about Telegram", () => {
-    expect(context(undefined, ["1"])).not.toContain("Telegram");
-  });
+test("without Telegram pings, nothing is said about Telegram", () => {
+  const repo = tempRepo();
+  expect(sessionStartContext(repo.root, { role: "orchestrator", repo }, fakeTerminal())).not.toContain("Telegram");
 });
 
 describe("permission hooks", () => {
@@ -373,13 +351,13 @@ describe("permission hooks", () => {
     expect(hookWho(undefined, undefined, wt, tasks)).toBeUndefined();
   });
 
-  test("record a refusal from the PermissionDenied hook once", () => {
+  test("record a refusal once", () => {
     const repo = tempRepo();
-    const input = { cwd: wt, tool_name: "Bash", tool_input: { command: "gh pr merge 41" }, tool_use_id: "toolu_1", reason: "Destructive" };
+    const call = { id: "toolu_1", tool: "Bash", target: "gh pr merge 41", action: "run" as const, rule: "Bash(gh pr merge *)", reason: "Destructive" };
     const who = hookWho("worker", "T1", wt, tasks);
-    expect(recordHookBlock(repo, "permission-denied", input, who)).toMatchObject({ kind: "auto-mode", task: "T1", rule: "Bash(gh pr merge *)" });
-    recordHookBlock(repo, "permission-denied", input, who);
+    expect(recordEventBlock(repo, { kind: "permission-refused", cwd: wt, call }, who)).toMatchObject({ kind: "judged", task: "T1", rule: "Bash(gh pr merge *)" });
+    recordEventBlock(repo, { kind: "permission-refused", cwd: wt, call }, who);
     expect(openBlocks(repo)).toHaveLength(1);
-    expect(recordHookBlock(repo, "stop", input, who)).toBeUndefined();
+    expect(recordEventBlock(repo, { kind: "turn-end", cwd: wt }, who)).toBeUndefined();
   });
 });

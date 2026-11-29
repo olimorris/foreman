@@ -1,5 +1,8 @@
 import { join } from "node:path";
 import { pluginRoot } from "./paths.ts";
+import type { ToolServer } from "./agent.ts";
+import { agentName } from "./agents/index.ts";
+import { TOOLS } from "./tools/index.ts";
 import { toolsFor, type Args, type Role, type Schema, type Session, type Tool } from "./tools/tool.ts";
 
 export type Params = Record<string, unknown>;
@@ -147,7 +150,7 @@ function checkArgs(schema: Schema, args: Args): void {
   }
 }
 
-// Claude Code's stdio transport sends one JSON-RPC message per line and reads one per line back.
+// The stdio transport sends one JSON-RPC message per line and reads one per line back.
 export async function serve(server: Server, input: ReadableStream<Uint8Array> = Bun.stdin.stream(), write: (line: string) => void = (l) => process.stdout.write(l)): Promise<void> {
   const decoder = new TextDecoder();
   const pending = new Set<Promise<void>>();
@@ -163,7 +166,7 @@ export async function serve(server: Server, input: ReadableStream<Uint8Array> = 
     const reply = await respond(message, server);
     if (reply) write(JSON.stringify(reply) + "\n");
   };
-  // A slow tool mustn't hold up a ping that Claude Code sends behind it.
+  // A slow tool mustn't hold up a ping the coding agent sends behind it.
   const start = (line: string) => {
     const p = handle(line).finally(() => pending.delete(p));
     pending.add(p);
@@ -177,13 +180,12 @@ export async function serve(server: Server, input: ReadableStream<Uint8Array> = 
     }
   }
   start(buffer);
-  // Claude Code closing the pipe ends the session, so a watcher still running has no one to wake.
+  // The coding agent closing the pipe ends the session, so a watcher still running has no one to wake.
   for (const task of server.tasks?.values() ?? []) task.stop.abort();
   await Promise.all(pending);
 }
 
-// A plugin .mcp.json would start the server in every session a marketplace install loads in, the reviewer's included.
-export function mcpArgs(role: Role, task?: string, root = pluginRoot): string[] {
-  const env = { FOREMAN_ROLE: role, ...(task ? { FOREMAN_TASK: task } : {}) };
-  return ["--mcp-config", JSON.stringify({ mcpServers: { [SERVER_NAME]: { type: "stdio", command: join(root, "bin", "foreman"), args: ["mcp"], env } } })];
+export function toolServer(role: Role, task?: string, root = pluginRoot): ToolServer {
+  const env = { FOREMAN_ROLE: role, FOREMAN_AGENT: agentName(), ...(task ? { FOREMAN_TASK: task } : {}) };
+  return { name: SERVER_NAME, command: join(root, "bin", "foreman"), args: ["mcp"], env, tools: toolsFor(TOOLS, role).map((t) => t.name) };
 }
