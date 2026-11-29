@@ -75,7 +75,7 @@ After that, every `git pull` here that brings in new commits also fast-forwards 
 
 ## Commits and pull requests
 
-A commit is one line in conventional form, like `feat: write a run summary of the PRs to review`, with no body and no trailers. A PR has a Summary, a Why and a How to test. [.claude/skills/pull-request](.claude/skills/pull-request/SKILL.md) has the full format and an example.
+A commit is one line in conventional form, like `feat: write a run summary of the PRs to review`, with no body and no trailers. A PR has a Summary, a Why and a How to test. [.agents/skills/pull-request](.agents/skills/pull-request/SKILL.md) has the full format and an example.
 
 ## Releases
 

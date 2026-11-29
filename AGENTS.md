@@ -21,5 +21,5 @@ Foreman is a Claude Code plugin: one orchestrator session runs worker sessions i
 - A change to what the orchestrator, a worker or the reviewer should do updates `prompts/`, `skills/` or a coding agent's own prompts in `src/agents/<name>/prompts/` in the same PR, and the README covers anything a user sees.
 - `docs/agents.md` is what other people's coding agents read to explain and set up Foreman. Any change to a command, a setting, a requirement or what the user sees updates it in the same PR.
 - Docs, CLI output and prompts use Foreman's words from `GLOSSARY.md`, such as orchestrator, worker, reviewer, task, brief and decision. Write plain sentences, one idea each, with a plain dash where you'd reach for an em dash.
-- Commits and PRs follow `.claude/skills/pull-request`.
+- Commits and PRs follow `.agents/skills/pull-request`.
 - Releases come from the PR that release-please opens on `main`. Never edit the version in `.claude-plugin/plugin.json` or `.release-please-manifest.json` by hand.

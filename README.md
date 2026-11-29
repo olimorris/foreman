@@ -392,10 +392,10 @@ If both folders have a skill with the same name, Foreman uses the repo's copy. T
 
 Name a skill `pull-request` to set the PR title and description format. Use `adr` to set how decisions are written.
 
-You can copy Foreman's [pull-request skill](.claude/skills/pull-request/SKILL.md) and edit it:
+You can copy Foreman's [pull-request skill](.agents/skills/pull-request/SKILL.md) and edit it:
 
 ```sh
-mkdir -p .foreman/skills/pull-request && curl -fsSL https://raw.githubusercontent.com/olimorris/foreman/main/.claude/skills/pull-request/SKILL.md -o .foreman/skills/pull-request/SKILL.md
+mkdir -p .foreman/skills/pull-request && curl -fsSL https://raw.githubusercontent.com/olimorris/foreman/main/.agents/skills/pull-request/SKILL.md -o .foreman/skills/pull-request/SKILL.md
 ```
 
 New workers pick up skills added during a run. Each review reads your skills again.
