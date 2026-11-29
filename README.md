@@ -172,13 +172,11 @@ This starts the orchestrator in your current pane, with the status pane beside i
 
 `foreman up --new` starts a new conversation instead of carrying on the last one. `foreman up --no-status-pane` skips the status pane for that run.
 
-To choose how much Foreman does without you in this repo, run:
+Run the interview once per repo to set its config. It aligns Foreman's autonomy with your risk appetite:
 
 ```sh
 foreman interview
 ```
-
-This opens a short interview in your current pane. It asks a few questions about what Foreman may merge, which calls the orchestrator should ask you about, how far a task may run past its budget, where decisions are written down, what counts as a breaking change in your project, and finally what Foreman should never do. When it's done, quit the session with `/exit`. Foreman shows what the interview proposes and writes it to `.foreman/config.json` only if you say yes. The interview session itself can't edit that file.
 
 ### Check on a run
 
