@@ -17,6 +17,7 @@ export type Event =
   | { type: "review-started" }
   | { type: "reviewed"; note: string }
   | { type: "pr-opened"; pr: number }
+  | { type: "pr-updated" }
   | { type: "pr-seen"; state: string; base?: string }
   | { type: "merged" }
   | { type: "rebase-asked"; onto: string }
@@ -83,6 +84,9 @@ export function next(task: Task, event: Event, now = new Date()): Partial<Task> 
       return { reviews: (task.reviews ?? 0) + 1 };
     case "pr-opened":
       return { status: "pr-open", pr: event.pr };
+    // A worker's done report after a fix moves the task off pr-open, and the watcher only merges a pr-open task.
+    case "pr-updated":
+      return task.pr ? { status: "pr-open" } : {};
     case "pr-seen":
       return prSeen(task, event.state, event.base);
     case "merged":
@@ -130,6 +134,8 @@ function logged(task: Task, event: Event): [RunWhat, string | undefined] | undef
       return ["started", task.worker];
     case "pr-opened":
       return ["pr-opened", `#${event.pr}`];
+    case "pr-updated":
+      return ["pr-updated", task.pr ? `#${task.pr}` : undefined];
     case "merged":
       return ["merged", task.pr ? `#${task.pr}` : undefined];
     case "rebase-asked":

@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "./config.ts";
-import { lastDone, logRun } from "./events.ts";
+import { lastDone } from "./events.ts";
 import { must, run } from "./exec.ts";
 import { loadDecisions, sameId, type Decision } from "./ledger.ts";
 import { callsFor } from "./questions.ts";
@@ -195,7 +195,7 @@ export function deliver(repo: Repo, id: string, opts: { dryRun?: boolean; title?
 
   if (task.pr) {
     must(["gh", "pr", "edit", String(task.pr), "--body-file", packet, ...(useDraft ? ["--title", title] : []), ...(movedOff ? ["--base", task.base] : [])], { cwd: repo.root });
-    logRun(repo, id, "pr-updated", `#${task.pr}`);
+    transition(repo, id, { type: "pr-updated" });
     const stacked = inFlight(loadTasks(repo)).filter((t) => t.stackedOn === id).map((t) => t.id);
     const restack = stacked.length ? `. ${stacked.join(", ")} ${stacked.length > 1 ? "build" : "builds"} on this branch, so call sync to ask ${stacked.length > 1 ? "their workers" : "its worker"} to rebase` : "";
     return { packet, title, pr: task.pr, note: `pushed ${task.branch} and refreshed PR #${task.pr}${restack}${titleNote}` };
