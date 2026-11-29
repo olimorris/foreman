@@ -20,7 +20,11 @@ export type Rules = {
   allowNoChecks: boolean;
   protect: string[];
   changed(base: string, head: string): string[] | undefined;
+  now: number;
 };
+
+// GitHub registers a new PR's checks some seconds after it opens, and the watcher can poll before then.
+export const CHECKS_GRACE_MS = 5 * 60_000;
 
 export function outlook(repo: Repo, task: Task, pr?: PrView): Outlook {
   // The pane asks every two seconds, so at merging 3 it stops before reading the verdict or listing files.
@@ -28,7 +32,7 @@ export function outlook(repo: Repo, task: Task, pr?: PrView): Outlook {
   if (merging === 3) return { state: "ineligible" };
   const rules: Rules = {
     merging, verdict: latestVerdict(repo, task), allowNoChecks: allowNoChecks(repo),
-    protect: protectedGlobs(loadConfig(repo)), changed: (base, head) => changedFiles(repo, base, head),
+    protect: protectedGlobs(loadConfig(repo)), changed: (base, head) => changedFiles(repo, base, head), now: Date.now(),
   };
   return decide(task, pr, rules);
 }
@@ -46,10 +50,13 @@ export function decide(task: Task, pr: PrView | undefined, rules: Rules): Outloo
   if (failing.length) return { state: "failing", failing, ...held };
   if (checks.some((c) => c.state === "pending")) return { state: "checks", ...held };
   if (hold) return { state: "user", hold };
-  // Nothing has checked the code, and a repo whose CI hasn't registered its checks yet looks the same as one with no CI.
+  if (!checks.length && checksMayStart(pr, rules.now)) return { state: "checks" };
   if (!checks.length && !rules.allowNoChecks) return { state: "user", hold: { noChecks: true } };
   return { state: "merge" };
 }
+
+// An empty list looks the same in a repo whose CI hasn't registered its checks yet and in one with no CI, so only time tells them apart.
+const checksMayStart = (pr: PrView, now: number): boolean => pr.seenAt !== undefined && now - pr.seenAt < CHECKS_GRACE_MS;
 
 function foremansPr(task: Task, pr: PrView): boolean {
   if (pr.state !== "OPEN" || pr.draft || !pr.sha) return false;

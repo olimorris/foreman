@@ -12,7 +12,7 @@ import { tempRepo, writeRound } from "./helpers.ts";
 const task = (extra: Partial<Task> = {}): Task => ({ id: "T1", status: "pr-open", branch: "foreman/T1", base: "main", worktree: "/w/T1", owns: [], socket: "", pr: 41, createdAt: "", ...extra });
 const pass: Check = { name: "test", state: "pass" };
 const pr = (extra: Partial<PrView> = {}): PrView => ({ state: "OPEN", base: "main", head: "foreman/T1", sha: "abc", checks: [pass], ...extra });
-const rules = (extra: Partial<Rules> = {}): Rules => ({ merging: 2, verdict: { verdict: "approve", risk: "low" }, allowNoChecks: false, protect: [], changed: () => [], ...extra });
+const rules = (extra: Partial<Rules> = {}): Rules => ({ merging: 2, verdict: { verdict: "approve", risk: "low" }, allowNoChecks: false, protect: [], changed: () => [], now: 0, ...extra });
 
 describe("the merge outlook", () => {
   test("an approved PR with passing checks is one Foreman merges", () => {
@@ -78,6 +78,14 @@ describe("the merge outlook", () => {
     expect(decide(task(), pr({ checks: [] }), rules())).toEqual({ state: "user", hold: { noChecks: true } });
     expect(decide(task(), pr({ checks: undefined }), rules())).toEqual({ state: "user", hold: { noChecks: true } });
     expect(decide(task(), pr({ checks: [] }), rules({ allowNoChecks: true }))).toEqual({ state: "merge" });
+  });
+
+  test("a PR with no checks waits for them to start for five minutes from when its head was first seen", () => {
+    const now = 10 * 60_000;
+    expect(decide(task(), pr({ checks: [], seenAt: now - 60_000 }), rules({ now }))).toEqual({ state: "checks" });
+    expect(decide(task(), pr({ checks: [], seenAt: now - 60_000 }), rules({ now, allowNoChecks: true }))).toEqual({ state: "checks" });
+    expect(decide(task(), pr({ checks: [], seenAt: now - 5 * 60_000 }), rules({ now }))).toEqual({ state: "user", hold: { noChecks: true } });
+    expect(decide(task(), pr({ checks: [], seenAt: now - 5 * 60_000 }), rules({ now, allowNoChecks: true }))).toEqual({ state: "merge" });
   });
 
   test("a held PR whose checks haven't settled still says why it will wait for the user", () => {

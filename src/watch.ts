@@ -24,7 +24,7 @@ import { andList, clip } from "./text.ts";
 import { needsOrchestrator, sync } from "./sync.ts";
 import { holder, take } from "./lock.ts";
 
-export type PrState = { state: string; comments: number; base?: string; head?: string; sha?: string; draft?: boolean; checks?: Check[] };
+export type PrState = { state: string; comments: number; base?: string; head?: string; sha?: string; draft?: boolean; checks?: Check[]; seenAt?: number };
 export type TrackedPr = { key: string; number: number; base?: string };
 export type Stall = { since: number; nudged: boolean; escalated: boolean; cpu?: CpuSample; measuredAt?: number; busyAt?: number };
 export type Cursor = { events: Record<string, number>; main?: string; prs?: Record<string, PrState>; budget?: Record<string, number>; stalls?: Record<string, Stall>; restarts?: Record<string, number>; unstoppable?: number[]; limit?: UsageLimit; limitEnded?: number; held?: string[]; unmergeable?: Record<string, string>; noChecks?: number[]; tooRisky?: number[]; protected?: number[]; breaking?: number[]; blocks?: string[] };
@@ -98,9 +98,12 @@ export function scan(tasks: Task[], cursor: Cursor, probes: Probes, prs: Tracked
   }
 
   for (const { key, number, base } of prs) {
-    const now = probes.pr?.(number);
-    if (!now) continue;
+    const polled = probes.pr?.(number);
+    if (!polled) continue;
     const seen = next.prs![`${number}`];
+    // Kept in the cursor so a restarted watcher doesn't give a PR that has no checks a fresh wait for them.
+    const seenAt = seen?.sha === polled.sha && seen?.seenAt !== undefined ? seen.seenAt : (clock?.now ?? Date.now());
+    const now: PrState = { ...polled, seenAt };
     if (seen && now.comments > seen.comments) reasons.push(`pr-comments ${key} #${number} (+${now.comments - seen.comments})`);
     if (now.state === "MERGED" && seen?.state !== "MERGED") reasons.push(base && now.base && now.base !== base ? `merged-early ${key} #${number} into ${now.base}` : `merged ${key} #${number}`);
     if (now.state === "CLOSED" && seen?.state !== "CLOSED") reasons.push(`closed ${key} #${number}${stackedOnto(tasks, key)}`);
