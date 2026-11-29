@@ -23,6 +23,11 @@ export type Decision = {
 
 export type Proposal = { title: string; body: string; paths: string[]; supersedes: number[]; slug?: string; by: string };
 
+// Ids were once written D-51 and Q-3, and those records and question lines are still on disk, so D-51 and D51 must find the same one.
+export const idNumber = (id: string) => Number(id.trim().replace(/^[A-Za-z]+-?/, ""));
+export const sameId = (a: string, b: string) => a.trim()[0]?.toUpperCase() === b.trim()[0]?.toUpperCase() && idNumber(a) === idNumber(b);
+export const nextId = (prefix: string, ids: string[]) => `${prefix}${Math.max(0, ...ids.map(idNumber).filter(Number.isFinite)) + 1}`;
+
 export const decisionsDir = (repo: Repo) => join(repo.foreman, "decisions");
 export const recordPath = (repo: Repo, id: string) => join(decisionsDir(repo), `${id}.md`);
 // Each decision's record is rewritten with the ledger, so the Markdown a worker opens always matches it.
@@ -35,7 +40,7 @@ export function loadDecisions(repo: Repo): Decision[] {
 }
 
 export function findDecision(repo: Repo, id: string): Decision {
-  const d = loadDecisions(repo).find((x) => x.id === id);
+  const d = loadDecisions(repo).find((x) => sameId(x.id, id));
   if (!d) throw new Error(`no decision ${id}`);
   return d;
 }
@@ -47,8 +52,7 @@ function withDecisions<T>(repo: Repo, fn: (decisions: Decision[]) => T): T {
 export function propose(repo: Repo, p: Proposal): Decision {
   if (!p.title.trim() || !p.body.trim()) throw new Error("a proposal needs a title and a body");
   return withDecisions(repo, (decisions) => {
-    const n = Math.max(0, ...decisions.map((d) => Number(d.id.slice(2)))) + 1;
-    const d: Decision = { id: `D-${n}`, ...p, status: "proposed", createdAt: new Date().toISOString() };
+    const d: Decision = { id: nextId("D", decisions.map((x) => x.id)), ...p, status: "proposed", createdAt: new Date().toISOString() };
     decisions.push(d);
     return d;
   });
@@ -56,7 +60,7 @@ export function propose(repo: Repo, p: Proposal): Decision {
 
 export function updateDecision(repo: Repo, id: string, patch: Partial<Decision>): Decision {
   return withDecisions(repo, (decisions) => {
-    const d = decisions.find((x) => x.id === id);
+    const d = decisions.find((x) => sameId(x.id, id));
     if (!d) throw new Error(`no decision ${id}`);
     return Object.assign(d, patch);
   });

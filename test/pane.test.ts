@@ -28,7 +28,7 @@ export const sample: Fixture = {
   ],
   waiting: [{ id: "T6", reason: "waits for T2 to merge", title: "tag suggestions" }],
   recent: [{ at: ago(1), text: "T5 finished: tag colours on the list" }],
-  decisions: [{ id: "D-2", title: "Tag names are lowercase", by: "T2" }],
+  decisions: [{ id: "D2", title: "Tag names are lowercase", by: "T2" }],
 };
 
 test("the pane puts what needs the user first, then the crew, PRs and what's waiting", () => {
@@ -36,7 +36,7 @@ test("the pane puts what needs the user first, then the crew, PRs and what's wai
   const find = (s: string) => lines.findIndex((l) => l.includes(s));
   expect(lines[0]).toMatch(/^FOREMAN  notes +\d\d:\d\d$/);
   expect(lines).toContain("$12.40 of $40.00 spent · 4 of 4 slots · watcher on");
-  const order = ["NEEDS YOU", "T4", "Should exports include archived notes?", "D-2", "WORKING", "filter notes by tag", "$ bun test", "search notes as you type", "idle", "READY TO MERGE", "#7 risk medium", "UP NEXT", "waits for T2 to merge", "Merged: T1 #4", "RECENT"];
+  const order = ["NEEDS YOU", "T4", "Should exports include archived notes?", "D2", "WORKING", "filter notes by tag", "$ bun test", "search notes as you type", "idle", "READY TO MERGE", "#7 risk medium", "UP NEXT", "waits for T2 to merge", "Merged: T1 #4", "RECENT"];
   const at = order.map(find);
   expect(at.every((n) => n >= 0)).toBe(true);
   expect([...at].sort((a, b) => a - b)).toEqual(at);

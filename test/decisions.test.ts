@@ -5,7 +5,7 @@ import { writeAdrs } from "../src/adrwrite.ts";
 import { saveConfig } from "../src/config.ts";
 import { accept, overlaps, recipients, reject, writeIndex } from "../src/decisions.ts";
 import { must, run } from "../src/exec.ts";
-import { findDecision, propose, recordPath } from "../src/ledger.ts";
+import { decisionsDir, findDecision, propose, recordPath } from "../src/ledger.ts";
 import type { Repo } from "../src/paths.ts";
 import { withTasks, type Task } from "../src/state.ts";
 import { fakeTerminal, tempRepo } from "./helpers.ts";
@@ -43,8 +43,8 @@ describe("propose, accept and reject", () => {
     const repo = tempRepo();
     const a = propose(repo, { title: "Exports are H.264", body: "Why.", paths: ["src/export/"], supersedes: [], by: "T1" });
     const b = propose(repo, { title: "Second", body: "Why.", paths: [], supersedes: [2], by: "orchestrator" });
-    expect([a.id, b.id]).toEqual(["D-1", "D-2"]);
-    expect(readFileSync(recordPath(repo, "D-2"), "utf8")).toContain("- Supersedes: ADR 2");
+    expect([a.id, b.id]).toEqual(["D1", "D2"]);
+    expect(readFileSync(recordPath(repo, "D2"), "utf8")).toContain("- Supersedes: ADR 2");
     expect(() => propose(repo, { title: "x", body: " ", paths: [], supersedes: [], by: "T1" })).toThrow("needs a title and a body");
   });
 
@@ -54,14 +54,14 @@ describe("propose, accept and reject", () => {
     withTasks(repo, (ts) => ts.push(task("T1", ["src/export/"]), task("T2", ["src/export/Codec.swift"]), task("T3", ["src/ui/"])));
     propose(repo, { title: "Exports are H.264", body: "Draft.", paths: ["src/export/**"], supersedes: [], by: "T1" });
     const term = fakeTerminal();
-    const r = accept(repo, "D-1", { title: "Exports are H.264 so every player opens them", body: "Final." }, term);
+    const r = accept(repo, "D1", { title: "Exports are H.264 so every player opens them", body: "Final." }, term);
     expect(r.sent).toEqual(["T1", "T2"]);
     expect(term.sent).toHaveLength(2);
-    expect(findDecision(repo, "D-1")).toMatchObject({ status: "accepted", title: "Exports are H.264 so every player opens them", body: "Final.", paths: ["src/export/**"] });
+    expect(findDecision(repo, "D1")).toMatchObject({ status: "accepted", title: "Exports are H.264 so every player opens them", body: "Final.", paths: ["src/export/**"] });
     const index = readFileSync(writeIndex(repo), "utf8");
     expect(index).toContain("- ADR 2: One file per layer - docs/decisions/0002-files.md");
-    expect(index).toContain("- D-1: Exports are H.264 so every player opens them");
-    expect(() => accept(repo, "D-1", {}, term)).toThrow("already accepted");
+    expect(index).toContain("- D1: Exports are H.264 so every player opens them");
+    expect(() => accept(repo, "D1", {}, term)).toThrow("already accepted");
   });
 
   test("reject needs a reason and tells only the proposer", () => {
@@ -69,8 +69,8 @@ describe("propose, accept and reject", () => {
     withTasks(repo, (ts) => ts.push(task("T1", ["src/"]), task("T2", ["src/"])));
     propose(repo, { title: "Use tabs", body: "Why.", paths: ["src/"], supersedes: [], by: "T1" });
     const term = fakeTerminal();
-    expect(() => reject(repo, "D-1", " ", term)).toThrow("needs a reason");
-    expect(reject(repo, "D-1", "the repo uses spaces", term).sent).toEqual(["T1"]);
+    expect(() => reject(repo, "D1", " ", term)).toThrow("needs a reason");
+    expect(reject(repo, "D1", "the repo uses spaces", term).sent).toEqual(["T1"]);
     const inbox = term.sent[0]!.match(/read (\S+) and act/)![1]!;
     expect(readFileSync(inbox, "utf8")).toContain("the repo uses spaces");
   });
@@ -81,10 +81,10 @@ test("writeAdrs commits records on their own branch without touching the main ch
   withAdrs(repo);
   saveConfig(repo, {});
   propose(repo, { title: "Workers own their folders", body: "Body.", paths: [], supersedes: [2], by: "T1" });
-  accept(repo, "D-1", {}, fakeTerminal());
+  accept(repo, "D1", {}, fakeTerminal());
   const dry = writeAdrs(repo, { dryRun: true, push: false, base: "main", reserved: [] });
   expect(dry.files.map((f) => f.file)).toEqual(["docs/decisions/0003-workers-own-their-folders.md", "docs/decisions/superseded/0002-files.md"]);
-  expect(findDecision(repo, "D-1").adr).toBeUndefined();
+  expect(findDecision(repo, "D1").adr).toBeUndefined();
 
   const batch = writeAdrs(repo, { dryRun: false, push: false, base: "main" });
   const show = (path: string) => run(["git", "-C", repo.root, "show", `${batch.branch}:${path}`]);
@@ -93,6 +93,34 @@ test("writeAdrs commits records on their own branch without touching the main ch
   expect(show("docs/decisions/0002-files.md").code).not.toBe(0);
   expect(existsSync(join(repo.root, "docs/decisions/0003-workers-own-their-folders.md"))).toBe(false);
   expect(run(["git", "-C", repo.root, "worktree", "list"]).stdout.trim().split("\n")).toHaveLength(1);
-  expect(findDecision(repo, "D-1").adr).toEqual({ number: 3, file: "docs/decisions/0003-workers-own-their-folders.md", pr: undefined });
+  expect(findDecision(repo, "D1").adr).toEqual({ number: 3, file: "docs/decisions/0003-workers-own-their-folders.md", pr: undefined });
   expect(() => writeAdrs(repo, { dryRun: false, push: false, base: "main" })).toThrow("no accepted decisions");
+});
+
+describe("a ledger from before ids lost their dash", () => {
+  const oldLedger = (repo: Repo) => {
+    mkdirSync(decisionsDir(repo), { recursive: true });
+    const old = (n: number) => ({ id: `D-${n}`, title: `Old ${n}`, body: "Why.", paths: [], supersedes: [], status: "proposed", by: "T1", createdAt: "" });
+    writeFileSync(join(decisionsDir(repo), "ledger.json"), JSON.stringify({ decisions: [old(50), old(51)] }));
+  };
+
+  test("numbers the next decision on from D-51 and keeps the old record's file name", () => {
+    const repo = tempRepo();
+    oldLedger(repo);
+    expect(propose(repo, { title: "New", body: "Why.", paths: [], supersedes: [], by: "T2" }).id).toBe("D52");
+    expect(existsSync(recordPath(repo, "D-51"))).toBe(true);
+    expect(existsSync(recordPath(repo, "D52"))).toBe(true);
+    expect(propose(repo, { title: "Newer", body: "Why.", paths: [], supersedes: [], by: "T2" }).id).toBe("D53");
+  });
+
+  test("finds, accepts and rejects an old decision given in either form", () => {
+    const repo = tempRepo();
+    oldLedger(repo);
+    expect(findDecision(repo, "D51").id).toBe("D-51");
+    expect(findDecision(repo, "D-51").id).toBe("D-51");
+    expect(accept(repo, "D51", {}, fakeTerminal()).decision).toMatchObject({ id: "D-51", status: "accepted" });
+    expect(() => accept(repo, "D-51", {}, fakeTerminal())).toThrow("D-51 is already accepted");
+    expect(reject(repo, "d50", "not needed", fakeTerminal()).decision).toMatchObject({ id: "D-50", status: "rejected" });
+    expect(() => findDecision(repo, "D5")).toThrow("no decision D5");
+  });
 });

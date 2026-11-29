@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { loadConfig } from "./config.ts";
 import { lastDone, logRun } from "./events.ts";
 import { must, run } from "./exec.ts";
-import { loadDecisions, type Decision } from "./ledger.ts";
+import { loadDecisions, sameId, type Decision } from "./ledger.ts";
 import { callsFor } from "./questions.ts";
 import { taskDir, type Repo } from "./paths.ts";
 import { CONVENTIONAL } from "./brief.ts";
@@ -161,7 +161,7 @@ export function deliver(repo: Repo, id: string, opts: { dryRun?: boolean; title?
   const done = lastDone(repo, id);
   const doneNote = done?.note;
   const stat = run(["git", "-C", repo.root, "diff", "--stat", `${diffBase(repo, task)}...${task.branch}`]).stdout.trimEnd();
-  const touched = loadDecisions(repo).filter((d) => d.by === id || verdict.decisions_touched.some((t) => t.includes(d.id)));
+  const touched = loadDecisions(repo).filter((d) => d.by === id || verdict.decisions_touched.some((t) => (t.match(/\bD-?\d+\b/gi) ?? []).some((x) => sameId(x, d.id))));
   const line = (d: Decision) => `${d.id} ${d.title} (${d.status}${d.decidedBy ? " by Foreman" : ""}${d.adr ? `, ADR ${d.adr.number}` : ""})`;
   const decisions = touched.filter((d) => !d.decidedBy).map(line);
   const calls = [

@@ -82,15 +82,15 @@ test("a long body survives the trip through foreman mcp over stdio", async () =>
   proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "propose", arguments: { title: "Saves stay off the main thread", body: LONG } } }) + "\n");
   proc.stdin.end();
   const replies = (await new Response(proc.stdout).text()).trim().split("\n").map((l) => JSON.parse(l));
-  expect(replies.find((r) => r.id === 2).result.content[0].text).toBe("proposed D-1");
-  expect(findDecision(repo, "D-1").body).toBe(LONG);
+  expect(replies.find((r) => r.id === 2).result.content[0].text).toBe("proposed D1");
+  expect(findDecision(repo, "D1").body).toBe(LONG);
 });
 
 test("propose keeps a long body exactly as written", async () => {
   const repo = crew();
   const { ok } = server(repo);
-  expect(await ok("propose", { title: "Saves stay off the main thread", body: LONG, paths: "src/store/** docs/store.md" })).toBe("proposed D-1");
-  const d = findDecision(repo, "D-1");
+  expect(await ok("propose", { title: "Saves stay off the main thread", body: LONG, paths: "src/store/** docs/store.md" })).toBe("proposed D1");
+  const d = findDecision(repo, "D1");
   expect(d.body).toBe(LONG);
   expect(d.paths).toEqual(["src/store/**", "docs/store.md"]);
   expect(d.by).toBe("orchestrator");
@@ -100,16 +100,16 @@ test("accept takes the rewritten body as text and tells the proposer", async () 
   const repo = crew();
   propose(repo, { title: "draft", body: "draft body", paths: ["src/"], supersedes: [], by: "T1" });
   const { ok, received } = server(repo);
-  expect(await ok("accept", { decision: "D-1", title: "Saves stay off the main thread", body: LONG, supersedes: "3 7" })).toBe("accepted D-1. Told: T1");
-  const d = findDecision(repo, "D-1");
+  expect(await ok("accept", { decision: "D1", title: "Saves stay off the main thread", body: LONG, supersedes: "3 7" })).toBe("accepted D1. Told: T1");
+  const d = findDecision(repo, "D1");
   expect(d).toMatchObject({ status: "accepted", title: "Saves stay off the main thread", body: LONG, supersedes: [3, 7] });
-  expect(received().join("\n")).toContain("D-1");
+  expect(received().join("\n")).toContain("D1");
 });
 
 test("a bad argument comes back as the tool's error, not a crash", async () => {
   const repo = crew();
   const { call } = server(repo);
-  expect(await call("accept", { decision: "D-1", supersedes: "ADR-3" })).toEqual({ text: 'supersedes takes ADR numbers, like "3 7", not "ADR-3"', isError: true });
+  expect(await call("accept", { decision: "D1", supersedes: "ADR-3" })).toEqual({ text: 'supersedes takes ADR numbers, like "3 7", not "ADR-3"', isError: true });
   expect(await call("adr", { action: "rewrite" })).toEqual({ text: "action must be detect, init, write or index, not rewrite", isError: true });
   await expect(call("send", { task: "T1" })).rejects.toThrow("missing argument: message");
 });
@@ -166,10 +166,10 @@ test("own ignores a finished task's paths, and refuses to give a finished task m
 test("ask and answer record the question and the user's answer", async () => {
   const repo = crew();
   const { ok, call } = server(repo);
-  expect(await ok("ask", { question: "Raise T1's budget to $8?", task: "T1" })).toBe("recorded Q-1. Ask the user in your own words. It waits for their answer");
-  await expect(call("answer", { question: "Q-1" })).rejects.toThrow("missing argument: answer");
-  expect(await ok("answer", { question: "Q-1", answer: "tabs" })).toBe("recorded the user's answer to Q-1");
-  expect(loadQuestions(repo)[0]).toMatchObject({ id: "Q-1", task: "T1", answer: "tabs" });
+  expect(await ok("ask", { question: "Raise T1's budget to $8?", task: "T1" })).toBe("recorded Q1. Ask the user in your own words. It waits for their answer");
+  await expect(call("answer", { question: "Q1" })).rejects.toThrow("missing argument: answer");
+  expect(await ok("answer", { question: "Q1", answer: "tabs" })).toBe("recorded the user's answer to Q1");
+  expect(loadQuestions(repo)[0]).toMatchObject({ id: "Q1", task: "T1", answer: "tabs" });
 });
 
 test("note sends the fact to running workers, and notes lists it", async () => {

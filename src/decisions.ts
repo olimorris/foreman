@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ADR_DIRS, listAdrs } from "./adr.ts";
 import { adrConvention, ledgerOnly, loadConfig } from "./config.ts";
-import { decisionsDir, findDecision, loadDecisions, recordPath, updateDecision, type Decision } from "./ledger.ts";
+import { decisionsDir, findDecision, loadDecisions, recordPath, sameId, updateDecision, type Decision } from "./ledger.ts";
 import { defaultBase, type Repo } from "./paths.ts";
 import type { Terminal } from "./terminal.ts";
 import { sendToTask } from "./send.ts";
@@ -31,12 +31,13 @@ export function recipients(tasks: Task[], d: Decision): Task[] {
 
 export type Broadcast = { decision: Decision; sent: string[]; failed: string[] };
 
-export function accept(repo: Repo, id: string, edits: Partial<Pick<Decision, "title" | "body" | "paths" | "slug" | "supersedes">>, term: Terminal): Broadcast {
-  const current = findDecision(repo, id);
+export function accept(repo: Repo, given: string, edits: Partial<Pick<Decision, "title" | "body" | "paths" | "slug" | "supersedes">>, term: Terminal): Broadcast {
+  const current = findDecision(repo, given);
+  const id = current.id;
   if (current.status !== "proposed") throw new Error(`${id} is already ${current.status}`);
   const clean = Object.fromEntries(Object.entries(edits).filter(([, v]) => v !== undefined && !(Array.isArray(v) && !v.length)));
   // The user confirmed intake drafts and answered asked questions, so only the rest are Foreman's call, which they can still overrule from the PR.
-  const foremans = current.by !== "orchestrator" && !openQuestions(repo).some((q) => q.decision === id);
+  const foremans = current.by !== "orchestrator" && !openQuestions(repo).some((q) => q.decision && sameId(q.decision, id));
   const d = updateDecision(repo, id, { ...clean, status: "accepted", resolvedAt: new Date().toISOString(), ...(foremans ? { decidedBy: "foreman" as const } : {}) });
   settleQuestions(repo, id, `accepted ${id}`);
   writeIndex(repo);
@@ -49,9 +50,10 @@ export function accept(repo: Repo, id: string, edits: Partial<Pick<Decision, "ti
   );
 }
 
-export function reject(repo: Repo, id: string, reason: string, term: Terminal): Broadcast {
+export function reject(repo: Repo, given: string, reason: string, term: Terminal): Broadcast {
   if (!reason.trim()) throw new Error("rejecting needs a reason the worker can act on");
-  const current = findDecision(repo, id);
+  const current = findDecision(repo, given);
+  const id = current.id;
   const overrule = current.status === "accepted" && current.decidedBy === "foreman";
   if (current.status !== "proposed" && !overrule) throw new Error(`${id} is already ${current.status}`);
   if (overrule && current.adr) throw new Error(`${id} is already written as ${current.adr.file}. Propose a decision that supersedes it instead`);

@@ -6,7 +6,7 @@ You're helping someone use Foreman. This file tells you how it works, how to set
 
 Foreman is a Claude Code plugin. One Claude session, the orchestrator, runs a small crew of worker Claude sessions on one git repo. The orchestrator never writes code. It plans, writes a brief for each task and hands it to a worker. Each worker builds one task in its own git worktree, on a branch named `foreman/<task>`, in its own tab. A reviewer checks each finished task against the user's intent. Approved work becomes a PR, and the user merges every PR themselves, unless they lower the merging level in `checkIns`.
 
-Tasks are named T1, T2 and so on, and the numbers keep counting across plans in the same repo. Workers are numbered W1, W2 and so on, and a finished task hands its number to the next one. Decisions are named D-1, D-2 and so on, and questions Q-1, Q-2 and so on.
+Tasks are named T1, T2 and so on, and the numbers keep counting across plans in the same repo. Workers are numbered W1, W2 and so on, and a finished task hands its number to the next one. Decisions are named D1, D2 and so on, and questions Q1, Q2 and so on.
 
 ## Requirements
 
@@ -56,13 +56,13 @@ When a worker needs a file outside its owned paths, the orchestrator gives it th
 
 ## Decisions
 
-A decision is a rule that affects more than one task, like the shape of an API. Decisions are named D-1, D-2 and so on.
+A decision is a rule that affects more than one task, like the shape of an API. Decisions are named D1, D2 and so on.
 
 - Every brief points the worker at the repo's ADR folder and the decisions accepted so far.
 - A worker that needs a new decision proposes it. The orchestrator accepts or rejects it. When it affects other tasks, the orchestrator decides it without asking and marks it as its own call. The task's PR lists it under Decisions, and the user can overrule it with a comment on the PR.
 - Accepted decisions reach every running worker straight away. They reach the repo as ADRs in one batched decisions PR, which the user merges like any other.
 - A PR comment that states a rule, like "always store times in UTC", can become a decision too.
-- To overrule a decision, the user tells the orchestrator, such as "overrule D-4". It rejects the decision and tells the workers.
+- To overrule a decision, the user tells the orchestrator, such as "overrule D4". It rejects the decision and tells the workers.
 - To see the proposed and accepted decisions, the user asks the orchestrator.
 
 ## Review

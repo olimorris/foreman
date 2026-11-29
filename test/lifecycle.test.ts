@@ -300,7 +300,7 @@ describe("the task lifecycle", () => {
   const cases: [string, Partial<Task>, Event, Partial<Task>][] = [
     ["a report sets the status", {}, { type: "reported", report: "done", note: "built it" }, { status: "done" }],
     ["a rebase report changes nothing", { status: "done" }, { type: "reported", report: "rebased", note: "onto main" }, {}],
-    ["a proposal leaves the worker running", {}, { type: "proposed", decision: "D-4", title: "one file per layer" }, {}],
+    ["a proposal leaves the worker running", {}, { type: "proposed", decision: "D4", title: "one file per layer" }, {}],
     ["a review round is counted", { status: "done", reviews: 1 }, { type: "review-started" }, { reviews: 2 }],
     ["a verdict changes nothing", { status: "done" }, { type: "reviewed", note: "approve" }, {}],
     ["a closed PR is marked", { status: "pr-open" }, { type: "pr-seen", state: "CLOSED" }, { prClosed: true }],
@@ -348,11 +348,11 @@ describe("the task lifecycle", () => {
 
   test("a proposal and a closed tab wake the orchestrator, and Foreman's own steps go to the run log", () => {
     const { repo } = spawned();
-    transition(repo, "T1", { type: "proposed", decision: "D-4", title: "one file per layer" });
+    transition(repo, "T1", { type: "proposed", decision: "D4", title: "one file per layer" });
     transition(repo, "T1", { type: "rebase-asked", onto: "0123456789abcdef" });
     transition(repo, "T1", { type: "pr-seen", state: "OPEN" });
     transition(repo, "T1", { type: "worker-closed" });
-    expect(readEvents(repo, "T1").map((e) => [e.type, e.note])).toEqual([["proposed", "D-4 one file per layer"], ["worker-closed", undefined]]);
+    expect(readEvents(repo, "T1").map((e) => [e.type, e.note])).toEqual([["proposed", "D4 one file per layer"], ["worker-closed", undefined]]);
     expect(readRunLog(repo).map((e) => [e.what, e.note])).toEqual([["started", "W1"], ["rebase-asked", "01234567"]]);
     expect(findTask(repo, "T1")).toMatchObject({ status: "running", workerClosed: true, rebaseAsked: "0123456789abcdef" });
   });

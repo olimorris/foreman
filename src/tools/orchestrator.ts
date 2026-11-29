@@ -160,9 +160,8 @@ function askTool(repo: Repo, args: Args): string {
 }
 
 function answerTool(repo: Repo, args: Args): string {
-  const id = args.question as string;
-  answer(repo, id, args.answer as string);
-  return `recorded the user's answer to ${id}`;
+  const q = answer(repo, args.question as string, args.answer as string);
+  return `recorded the user's answer to ${q.id}`;
 }
 
 function sendTool(repo: Repo, args: Args, term: Terminal): string {
@@ -366,7 +365,7 @@ export const ORCHESTRATOR_TOOLS: Tool[] = [
     }),
   tool("accept", "Accept a proposed decision, rewritten to the repo's ADR rules. It messages the proposer and every in-flight worker whose owned paths overlap its paths. Load the decide skill first.",
     schema({
-      decision: str("The decision's id, such as D-4"),
+      decision: str("The decision's id, such as D4"),
       title: str("The decision as a fact, and what it protects"),
       body: str("The record's body in Markdown, in the repo's ADR format, without the title line or status"),
       paths: str(`The paths or globs the decision covers, such as "src/export/**". ${LIST}`),
@@ -374,17 +373,16 @@ export const ORCHESTRATOR_TOOLS: Tool[] = [
       slug: str("The record's file name, when the default slug won't match the repo's style"),
     }, ["decision"]),
     (args, repo, term) => {
-      const id = args.decision as string;
       const paths = text(args, "paths") === undefined ? undefined : list(args, "paths");
       const supersedes = text(args, "supersedes") === undefined ? undefined : numbers(args, "supersedes");
-      const r = accept(repo, id, { title: text(args, "title"), body: text(args, "body"), paths, slug: text(args, "slug"), supersedes }, term());
-      return `accepted ${id}. ${toldLine(r)}`;
+      const r = accept(repo, args.decision as string, { title: text(args, "title"), body: text(args, "body"), paths, slug: text(args, "slug"), supersedes }, term());
+      return `accepted ${r.decision.id}. ${toldLine(r)}`;
     }),
   tool("reject", "Reject a proposed decision, or overrule one Foreman accepted. It messages the proposer, and for an accepted one every worker the acceptance reached.",
-    schema({ decision: str("The decision's id, such as D-4"), reason: str("Why, pointing at the record that settles it when there is one") }, ["decision", "reason"]),
+    schema({ decision: str("The decision's id, such as D4"), reason: str("Why, pointing at the record that settles it when there is one") }, ["decision", "reason"]),
     (args, repo, term) => {
       const r = reject(repo, args.decision as string, args.reason as string, term());
-      return `rejected ${args.decision}. ${toldLine(r)}`;
+      return `rejected ${r.decision.id}. ${toldLine(r)}`;
     }),
   tool("propose", "Propose a decision for the user to settle, such as a draft decision from planning or a rule a PR comment states.",
     schema({
@@ -406,16 +404,16 @@ export const ORCHESTRATOR_TOOLS: Tool[] = [
       push: bool("For write: false to commit without pushing or opening the PR"),
     }, ["action"]),
     (args, repo) => adr(repo, args)),
-  tool("ask", "Record a question that waits for the user: money, lost work, merging or closing a PR, a proposal that would break one of their never rules, or a call the repo's decisions level says to ask about. Returns its id, such as Q-3. It waits until they answer, and the task carries on with whatever the question doesn't block. Decide everything else yourself.",
+  tool("ask", "Record a question that waits for the user: money, lost work, merging or closing a PR, a proposal that would break one of their never rules, or a call the repo's decisions level says to ask about. Returns its id, such as Q3. It waits until they answer, and the task carries on with whatever the question doesn't block. Decide everything else yourself.",
     schema({
       question: str("The question, as you'll ask it"),
       call: str("What you'd suggest, if you have a view"),
       task: str("The task the question holds up"),
-      decision: str("The proposal the question is about, such as D-4"),
+      decision: str("The proposal the question is about, such as D4"),
     }, ["question"]),
     (args, repo) => askTool(repo, args)),
   tool("answer", "Record the user's answer to a question you recorded with ask.",
-    schema({ question: str("The question's id, such as Q-3"), answer: str("The user's answer, in their words") }, ["question", "answer"]),
+    schema({ question: str("The question's id, such as Q3"), answer: str("The user's answer, in their words") }, ["question", "answer"]),
     (args, repo) => answerTool(repo, args)),
   tool("note", "Record a fact about the setup every worker should know, such as a test command that hangs or a test that already fails on the base branch, and send it to every running worker. Or remove a note that turned out wrong. Notes are facts, not decisions.",
     schema({ text: str("The fact"), remove: int("The number of a note to remove instead, as notes lists it") }),
