@@ -29,7 +29,7 @@ test("status groups tasks by what they need from the user", () => {
     task("T3", "needs-decision", { worker: "W2" }),
   ] }));
   const lines = statusView(repo, PLAIN, false).split("\n");
-  expect(lines[0]).toBe("Watcher off, so nothing will wake the orchestrator  ·  $0.00 of $50.00 spent");
+  expect(lines[0]).toBe("$0.00 of $50.00 · 2/3 workers · watcher off, so nothing will wake the orchestrator");
   const at = (s: string) => lines.findIndex((l) => l.startsWith(s));
   expect(at("Needs you")).toBeLessThan(at("  T3"));
   expect(at("  T3")).toBeLessThan(at("In progress"));
@@ -83,7 +83,7 @@ test("after foreman budget reset, status, the pane and the summary show the same
     const tasks = loadTasks(repo);
     return {
       budget: budgetOverview(repo).split(" ")[0],
-      status: statusView(repo, PLAIN, false).split("\n").find((l) => l.includes("spent"))!.match(/\$[\d.]+(?= of)/)![0],
+      status: statusView(repo, PLAIN, false).split("\n").find((l) => l.includes("workers"))!.match(/\$[\d.]+(?= of)/)![0],
       pane: gatherPane(repo, Date.now(), spendByTask(repo)).spent,
       summary: gather(repo, loadPlan(repo)).spent,
       plan: planSpend(repo, tasks),
@@ -159,43 +159,35 @@ test("a done task whose worker closed stays in progress, with the note", () => {
   expect(lines.find((l) => l.startsWith("  T1"))).toContain("finished, in review, worker closed");
 });
 
-test("status and the pane show the check-in levels in words, and the overage in dollars once it's set", () => {
+test("status and the pane open with the plan and its deadline, then the spend with the overage next to the limit", () => {
   const repo = tempRepo();
-  const levels = ["Merging 3: you merge every PR", "Decisions 1: the orchestrator asks only when a call would make a breaking change or touch a protected path"];
-  expect(statusView(repo, PLAIN, false).split("\n").slice(1, 3)).toEqual(levels);
-  expect(statusView(repo, PLAIN, false)).not.toContain("Overage");
-  expect(gatherPane(repo).settings).toEqual(levels.map((line) => ({ line })));
+  ensureForeman(repo);
+  writeFileSync(planPath(repo), JSON.stringify({ title: "doctor checks the config", deadline: "5 AM", approvedAt: "2026-11-20T10:00:00Z", tasks: [] }));
+  saveConfig(repo, { checkIns: { merging: 2, decisions: 0 }, budget: { plan: 100, overage: "25%" }, rules: { breaking: { means: "Any API change", surface: ["CLI flags"] } } });
+  expect(statusView(repo, PLAIN, true).split("\n").slice(0, 3)).toEqual(["doctor checks the config  (5 AM)", "$0.00 of $100.00 (25% overage) · 0/3 workers", ""]);
+  expect(gatherPane(repo).settings).toEqual([]);
+  expect(gatherPane(repo).overage).toBe("25%");
 
-  saveConfig(repo, { checkIns: { merging: 2, decisions: 0 }, budget: { perTask: 20, overage: "25%" } });
-  expect(statusView(repo, PLAIN, false).split("\n").slice(1, 4)).toEqual([
-    "Merging 2: Foreman merges low-risk PRs",
-    "Decisions 0: the orchestrator never asks, and lists its calls in the PR",
-    "Overage 25%: a task may run $5.00 past its $20.00 limit",
-  ]);
-});
-
-test("status shows the breaking-change definition once it's set", () => {
-  const repo = tempRepo();
-  expect(statusView(repo, PLAIN, false)).not.toContain("Breaking change");
-  saveConfig(repo, { rules: { breaking: { means: "Any API change that isn't backwards compatible", surface: ["CLI commands and flags", "config keys"] } } });
-  expect(statusView(repo, PLAIN, false).split("\n")).toContain("Breaking change: Any API change that isn't backwards compatible. Public surface: CLI commands and flags, config keys");
+  saveConfig(repo, { budget: { plan: 100, overage: "$5" } });
+  writeFileSync(planPath(repo), JSON.stringify({ title: "doctor checks the config", deadline: "none given", approvedAt: "2026-11-20T10:00:00Z", tasks: [] }));
+  expect(statusView(repo, PLAIN, true).split("\n").slice(0, 2)).toEqual(["doctor checks the config", "$0.00 of $100.00 ($5 overage) · 0/3 workers"]);
 });
 
 test("a config that still has an old key gets a line naming where it moved", () => {
   const repo = tempRepo();
   saveConfig(repo, { maxWorkers: 4 } as never);
   expect(statusView(repo, PLAIN, false)).toContain('.foreman/config.json still has "maxWorkers", which Foreman no longer reads. Move it to workers.max');
-  expect(gatherPane(repo).settings!.filter((s) => s.bad).map((s) => s.line)).toHaveLength(1);
+  expect(gatherPane(repo).settings).toHaveLength(1);
 });
 
 test("a bad check-in level or overage shows as a line naming the setting, and status still shows the run", () => {
   const repo = tempRepo();
   saveConfig(repo, { checkIns: { merging: 7 as 3 }, budget: { overage: "lots" } });
   const lines = statusView(repo, PLAIN, false).split("\n");
-  expect(lines[0]).toStartWith("Watcher off");
+  expect(lines[0]).toStartWith("$0.00 of $50.00 · 0/3 workers");
   expect(lines.slice(1, 3)).toEqual([
     "checkIns.merging in .foreman/config.json must be 0, 1, 2 or 3, not 7",
     'budget.overage in .foreman/config.json must be a percentage such as "25%" or dollars such as "$5", not "lots"',
   ]);
-  expect(gatherPane(repo).settings!.every((s) => s.bad)).toBe(true);
+  expect(gatherPane(repo).settings).toHaveLength(2);
 });

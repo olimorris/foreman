@@ -21,15 +21,15 @@ import { writeJson } from "./store.ts";
 import { STALL_MINUTES, watcherArmed } from "./watch.ts";
 import { blockParts } from "./permissions.ts";
 import { clip } from "./text.ts";
-import { settingLines } from "./status.ts";
+import { deadlineLabel, overageLabel, settingLines, spendLine } from "./status.ts";
 
 export type PaneTask = Entry & { title: string; spent: number; risk?: Verdict["risk"]; note?: string; activity?: Activity };
 export type OpenDecision = { id: string; title: string; by: string };
 export type Recent = { at: number; text: string };
 export type PaneInput = {
   name: string; plan?: string; deadline?: string; approved: boolean; armed: boolean; now: number; stallMs: number;
-  spent: number; limit?: number; maxWorkers: number; view: View<PaneTask>; recent: Recent[];
-  decisions: OpenDecision[]; usageLimit?: UsageLimit; settings?: { line: string; bad?: true }[];
+  spent: number; limit?: number; overage?: string; maxWorkers: number; view: View<PaneTask>; recent: Recent[];
+  decisions: OpenDecision[]; usageLimit?: UsageLimit; settings?: { line: string }[];
 };
 
 type Tone = "bold" | "dim" | "red" | "yellow" | "green" | "cyan" | "heading";
@@ -58,16 +58,18 @@ export function renderPane(p: PaneInput, width: number, colour = false, height =
   };
 
   out.push(twoSides(`FOREMAN  ${p.name}`, clock(p.now), "dim", "heading"));
-  if (p.plan) out.push(c("bold", fit(p.plan + (p.approved ? "" : "  (not approved yet)"))));
-  if (p.deadline) out.push(c("dim", fit(`Due ${p.deadline}`)));
-  const spend = p.limit !== undefined ? `${usd(p.spent)} of ${usd(p.limit)} spent` : `${usd(p.spent)} spent`;
+  if (p.plan) {
+    const title = p.plan + (p.approved ? "" : "  (not approved yet)");
+    const due = deadlineLabel(p.deadline);
+    out.push(due ? twoSides(title, due, "dim", "bold") : c("bold", fit(title)));
+  }
   const v = p.view;
   const active = v.all.filter((t) => !isFinished(t.task));
-  const watcher = p.armed ? "watcher on" : "watcher off";
-  const facts = fit(`${spend} · ${active.length} of ${p.maxWorkers} slots · ${watcher}`);
-  out.push(facts.endsWith(watcher) ? c("dim", facts.slice(0, -watcher.length)) + c(p.armed ? "green" : "red", watcher) : c("dim", facts));
+  const watcher = " · watcher off";
+  const facts = fit(spendLine(p.spent, p.limit, p.overage, active.length, p.maxWorkers) + (p.armed ? "" : watcher));
+  out.push(!p.armed && facts.endsWith(watcher) ? c("dim", facts.slice(0, -watcher.length)) + c("red", watcher) : c("dim", facts));
   if (p.usageLimit) out.push(c("yellow", fit(`Usage limit reached · work resumes at ${resetPhrase(p.usageLimit, p.now)}`)));
-  for (const s of p.settings ?? []) out.push(c(s.bad ? "red" : "dim", fit(s.line)));
+  for (const s of p.settings ?? []) out.push(c("red", fit(s.line)));
   const own = v.orchestrator;
   const section = (title: string, rows: string[]) => rows.length && out.push("", c("heading", title.toUpperCase()), ...rows);
 
@@ -173,6 +175,7 @@ export function gatherPane(repo: Repo, now = Date.now(), costs: Map<string, numb
     stallMs: (loadConfig(repo).workers?.stallMinutes ?? STALL_MINUTES) * 60_000,
     spent: costs.get("plan") ?? 0,
     limit: budget.plan,
+    overage: overageLabel(budget),
     maxWorkers: maxWorkers(repo),
     view,
     recent: recent.filter((r) => !Number.isNaN(r.at)).sort((a, b) => b.at - a.at).slice(0, RECENT),

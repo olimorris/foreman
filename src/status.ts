@@ -1,9 +1,9 @@
-import { budgetOf, overageLine, planSpending, taskCost, usd } from "./cost.ts";
-import { breakingLine, checkInLines, checkIns, loadConfig, movedKeyLines } from "./config.ts";
+import { budgetOf, parseOverage, planSpending, taskCost, usd, type Budget } from "./cost.ts";
+import { checkIns, loadConfig, movedKeyLines } from "./config.ts";
 import { sectionLines, statusLabel, taskTitle, type Row, type Section } from "./overview.ts";
 import { clip } from "./text.ts";
 import type { Repo } from "./paths.ts";
-import { loadPlan } from "./plan.ts";
+import { loadPlan, maxWorkers } from "./plan.ts";
 import type { Task } from "./state.ts";
 import { isFinished, needsUser } from "./lifecycle.ts";
 import { activeLimit, resetPhrase } from "./limits.ts";
@@ -53,32 +53,49 @@ export function statusView(repo: Repo, style: Style, armed: boolean, now = Date.
   const budget = budgetOf(repo);
   const spent = planSpending(repo, tasks).usd;
   const limit = activeLimit(repo, now);
+  const due = deadlineLabel(plan?.deadline);
+  const active = view.all.filter((e) => !isFinished(e.task)).length;
   const head = [
-    ...(plan ? [style.bold(plan.title) + (plan.approvedAt ? "" : style.yellow("  (not approved yet)"))] : []),
-    ...(plan?.deadline ? [style.dim(`Deadline: ${plan.deadline}`)] : []),
-    [
-      armed ? style.green("Watcher on") : style.red("Watcher off, so nothing will wake the orchestrator"),
-      budget.plan !== undefined ? `${usd(spent)} of ${usd(budget.plan)} spent` : `${usd(spent)} spent`,
-    ].join(style.dim("  ·  ")),
+    ...(plan ? [style.bold(plan.title) + (plan.approvedAt ? "" : style.yellow("  (not approved yet)")) + (due ? style.dim(`  ${due}`) : "")] : []),
+    spendLine(spent, budget.plan, overageLabel(budget), active, maxWorkers(repo)) + (armed ? "" : style.red(" · watcher off, so nothing will wake the orchestrator")),
     ...(limit ? [style.yellow(`Waiting for the usage limit to reset at ${resetPhrase(limit, now)}. Workers are paused, and no task or review starts until then.`)] : []),
-    ...settingLines(repo).map((s) => (s.bad ? style.red(s.line) : style.dim(s.line))),
+    ...settingLines(repo).map((s) => style.red(s.line)),
   ];
   const body = sectionLines(sections, style, (r) => [r.cells.length - 1]);
   return [...head, ...(tasks.length || waiting.length || own.length ? body : ["", "No tasks yet."])].join("\n");
 }
 
-// A bad value comes back as a problem line, so status and the pane still show the run while the user fixes the setting.
-export function settingLines(repo: Repo): { line: string; bad?: true }[] {
+const NO_DEADLINE = new Set(["", "none", "none given", "n/a"]);
+
+export const deadlineLabel = (deadline: string | undefined): string | undefined =>
+  deadline && !NO_DEADLINE.has(deadline.trim().toLowerCase()) ? `(${deadline.trim()})` : undefined;
+
+// A bad overage shows nothing here, because settingLines gives it a line of its own.
+export function overageLabel(budget: Budget): string | undefined {
+  try {
+    const o = parseOverage(budget.overage);
+    if (!o) return undefined;
+    return "percent" in o ? `${o.percent}%` : Number.isInteger(o.usd) ? `$${o.usd}` : usd(o.usd);
+  } catch {
+    return undefined;
+  }
+}
+
+export const spendLine = (spent: number, limit: number | undefined, overage: string | undefined, active: number, max: number): string =>
+  `${limit === undefined ? `${usd(spent)} spent` : `${usd(spent)} of ${usd(limit)}${overage ? ` (${overage} overage)` : ""}`} · ${active}/${max} workers`;
+
+// Only settings the user has to fix get a line, so status and the pane still show the run while they fix them.
+export function settingLines(repo: Repo): { line: string }[] {
   const config = loadConfig(repo);
-  const shown = (make: () => (string | undefined)[]) => {
+  const problem = (check: () => unknown): string[] => {
     try {
-      return make().filter((l) => l !== undefined).map((line) => ({ line }));
+      check();
+      return [];
     } catch (err) {
-      return [{ line: (err as Error).message, bad: true as const }];
+      return [(err as Error).message];
     }
   };
-  const retired = movedKeyLines(config).map((line) => ({ line, bad: true as const }));
-  return [...shown(() => checkInLines(checkIns(config))), ...retired, ...shown(() => [breakingLine(config)]), ...shown(() => [overageLine(budgetOf(repo))])];
+  return [...movedKeyLines(config), ...problem(() => checkIns(config)), ...problem(() => parseOverage(budgetOf(repo).overage))].map((line) => ({ line }));
 }
 
 export function statusText(repo: Repo, style: Style): string {
