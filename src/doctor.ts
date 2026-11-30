@@ -21,7 +21,7 @@ export const GROUPS = {
 } as const;
 
 const INSTALL: Record<string, string> = {
-  bun: "brew install oven-sh/bun/bun",
+  bun: "brew install bun",
   git: "xcode-select --install",
   gh: "brew install gh",
   jq: "brew install jq",
