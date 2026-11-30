@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Check, PrView } from "../src/automerge.ts";
 import { saveConfig } from "../src/config.ts";
 import { must } from "../src/exec.ts";
-import { checksComing, decide, holdLine, outlook, type Rules } from "../src/outlook.ts";
+import { checksComing, decide, hasCi, holdLine, outlook, runsOnPrs, type Rules } from "../src/outlook.ts";
 import { parsePlan, savePlan } from "../src/plan.ts";
 import type { Task } from "../src/state.ts";
 import { tempRepo, writeRound } from "./helpers.ts";
@@ -95,6 +95,46 @@ describe("the merge outlook", () => {
     expect(decide(task(), pr({ checks: [], seenAt: now, checksComing: false }), rules({ now, withoutChecks: true }))).toEqual({ state: "merge" });
   });
 
+  test("in a repo with no CI, an approved PR with no checks merges once the wait for its checks ends, with withoutChecks off", () => {
+    const now = 10 * 60_000;
+    expect(decide(task(), pr({ checks: [], seenAt: now - 5 * 60_000, ci: false }), rules({ now }))).toEqual({ state: "merge" });
+    expect(decide(task(), pr({ checks: [], seenAt: now, checksComing: false, ci: false }), rules({ now }))).toEqual({ state: "merge" });
+    expect(decide(task(), pr({ checks: [], seenAt: now - 60_000, ci: false }), rules({ now }))).toEqual({ state: "checks" });
+    expect(decide(task(), pr({ checks: [], seenAt: now, checksComing: true, ci: false }), rules({ now }))).toEqual({ state: "checks" });
+  });
+
+  test("in a repo with no CI every other guard still holds a PR with no checks", () => {
+    const bare = pr({ checks: [], checksComing: false, ci: false });
+    expect(decide(task(), bare, rules({ verdict: { verdict: "approve", risk: "high" } }))).toEqual({ state: "user", hold: { tooRisky: "high", maxRisk: "low" } });
+    expect(decide(task(), bare, rules({ verdict: { verdict: "approve", risk: "low", breaking: true, breaking_note: "drops a flag" } }))).toEqual({ state: "user", hold: { breaking: "drops a flag" } });
+    expect(decide(task(), bare, rules({ protect: ["bun.lock"], changed: () => ["bun.lock"] }))).toEqual({ state: "user", hold: { protected: ["bun.lock"] } });
+    expect(decide(task(), bare, rules({ verdict: { verdict: "changes", risk: "low" } }))).toEqual({ state: "ineligible" });
+    expect(decide(task(), bare, rules({ maxRisk: "none" }))).toEqual({ state: "ineligible" });
+    expect(decide(task(), { ...bare, head: "release-please--main" }, rules())).toEqual({ state: "ineligible" });
+  });
+
+  test("in a repo with CI, or when GitHub couldn't say, a PR with no checks waits for the user unless withoutChecks is on", () => {
+    const now = 10 * 60_000;
+    for (const ci of [true, undefined]) {
+      expect(decide(task(), pr({ checks: [], checksComing: false, ci }), rules({ now }))).toEqual({ state: "user", hold: { noChecks: true } });
+      expect(decide(task(), pr({ checks: [], checksComing: false, ci }), rules({ now, withoutChecks: true }))).toEqual({ state: "merge" });
+    }
+  });
+
+  test("a repo has CI when a workflow on its base runs on pull requests, or a recent merged PR had checks", () => {
+    const release = "on:\n  push:\n    branches: [main]\n";
+    expect(runsOnPrs([release, "on:\n  pull_request:\n"])).toBe(true);
+    expect(runsOnPrs(["on: [push, pull_request_target]"])).toBe(true);
+    expect(runsOnPrs(["on:\n  merge_group:\n"])).toBe(true);
+    expect(runsOnPrs([release])).toBe(false);
+    let asked = 0;
+    expect(hasCi(["on: pull_request"], () => (asked++, false))).toBe(true);
+    expect(asked).toBe(0);
+    expect(hasCi([release], () => true)).toBe(true);
+    expect(hasCi([], () => false)).toBe(false);
+    expect(hasCi([], () => undefined)).toBeUndefined();
+  });
+
   test("checks are coming while an Actions suite or one with runs is unfinished, and a queued suite with no runs doesn't count", () => {
     expect(checksComing([{ app: "github-actions", status: "queued", runs: 0 }, { app: "claude", status: "queued", runs: 0 }])).toBe(true);
     expect(checksComing([{ app: "greptile-apps", status: "in_progress", runs: 1 }])).toBe(true);
@@ -118,7 +158,7 @@ describe("the merge outlook", () => {
     expect(holdLine({ tooRisky: "medium", maxRisk: "low" })).toBe('waits for you: risk medium is above maxRisk "low", where Foreman merges low-risk PRs');
     expect(holdLine({ protected: ["migrations/1.sql", "bun.lock"] })).toBe("waits for you: touches protected paths migrations/1.sql, bun.lock");
     expect(holdLine({ protected: [] })).toBe("waits for you: it may touch a protected path, as its changed files couldn't be listed");
-    expect(holdLine({ noChecks: true })).toBe("waits for you: no checks ran on it, and autonomy.merging.withoutChecks is off");
+    expect(holdLine({ noChecks: true })).toBe("waits for you: no checks ran on it though the repo has CI, and autonomy.merging.withoutChecks is off");
   });
 });
 

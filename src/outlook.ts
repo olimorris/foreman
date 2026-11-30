@@ -51,7 +51,8 @@ export function decide(task: Task, pr: PrView | undefined, rules: Rules): Outloo
   if (checks.some((c) => c.state === "pending")) return { state: "checks", ...held };
   if (hold) return { state: "user", hold };
   if (!checks.length && checksMayStart(pr, rules.now)) return { state: "checks" };
-  if (!checks.length && !rules.withoutChecks) return { state: "user", hold: { noChecks: true } };
+  // In a repo with CI, an empty list means CI didn't run, but in one without CI maxRisk alone decides.
+  if (!checks.length && !rules.withoutChecks && pr.ci !== false) return { state: "user", hold: { noChecks: true } };
   return { state: "merge" };
 }
 
@@ -67,6 +68,16 @@ export type Suite = { app: string; status: string; runs: number };
 export function checksComing(suites: Suite[] | undefined): boolean | undefined {
   if (!suites?.length) return undefined;
   return suites.some((s) => s.status !== "completed" && (s.app === "github-actions" || s.runs > 0));
+}
+
+// Push workflows limited to the base branch never run on a PR, so only these triggers count.
+const PR_TRIGGER = /\b(pull_request|pull_request_target|merge_group)\b/;
+
+export const runsOnPrs = (workflows: string[]): boolean => workflows.some((w) => PR_TRIGGER.test(w));
+
+// Recent merged PRs catch CI from outside Actions, such as Cloudflare Pages, and push workflows that run on every branch.
+export function hasCi(workflows: string[], mergedHadChecks: () => boolean | undefined): boolean | undefined {
+  return runsOnPrs(workflows) || mergedHadChecks();
 }
 
 function foremansPr(task: Task, pr: PrView): boolean {
@@ -97,7 +108,7 @@ export const tooRiskyText = (hold: { tooRisky: Risk; maxRisk: Risk }): string =>
 export function holdLine(hold: Hold): string {
   if ("breaking" in hold) return `waits for you: it's a breaking change, ${hold.breaking}`;
   if ("tooRisky" in hold) return `waits for you: ${tooRiskyText(hold)}`;
-  if ("noChecks" in hold) return "waits for you: no checks ran on it, and autonomy.merging.withoutChecks is off";
+  if ("noChecks" in hold) return "waits for you: no checks ran on it though the repo has CI, and autonomy.merging.withoutChecks is off";
   if (!hold.protected.length) return "waits for you: it may touch a protected path, as its changed files couldn't be listed";
   return `waits for you: touches protected paths ${hold.protected.join(", ")}`;
 }

@@ -32,6 +32,8 @@ How Rex, git, gh, Homebrew and macOS behave, as checked on macOS with Rex 0.1.0-
 
 - GitHub creates a check suite for each app on a commit as soon as it's pushed, before any check run exists, so `gh api repos/{owner}/{repo}/commits/{sha}/check-suites` shows checks on their way while `statusCheckRollup` is still empty.
 - Some apps register a suite that stays `queued` forever and never starts a run. On PR #144 in this repo, the claude and mintlify suites stayed queued with `latest_check_runs_count` 0, while github-actions and greptile-apps completed. Only a github-actions suite, or one with at least one run, means checks are coming.
+- Having no Actions workflows doesn't mean a repo has no CI. olimorris/blog has none, yet its PRs get a `Cloudflare Pages` check run from Cloudflare's app. Having workflows doesn't mean PRs get checks either: a release workflow on `push` to `main` never runs on a PR. `gh api repos/{owner}/{repo}/actions/workflows` also lists every workflow by path and state without its triggers, so it can't tell the two apart.
+- `gh pr list --state merged --json statusCheckRollup` shows the checks on each merged PR's last head commit, from any app, so a few recent merged PRs show whether the repo's CI runs on PRs at all.
 
 ## macOS screenshots
 

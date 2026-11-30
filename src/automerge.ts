@@ -7,8 +7,8 @@ import { latest, type Verdict } from "./rounds.ts";
 import type { Task } from "./state.ts";
 
 export type Check = { name: string; state: "pass" | "fail" | "pending" };
-// seenAt is when the watcher first saw the PR at this head commit.
-export type PrView = { state: string; base?: string; head?: string; sha?: string; draft?: boolean; checks?: Check[]; seenAt?: number; checksComing?: boolean };
+// seenAt is when the watcher first saw the PR at this head commit. ci is whether the repo has CI, unknown when GitHub couldn't say.
+export type PrView = { state: string; base?: string; head?: string; sha?: string; draft?: boolean; checks?: Check[]; seenAt?: number; checksComing?: boolean; ci?: boolean };
 export type Risk = Verdict["risk"];
 export type Merge = { id: string; number: number; sha: string };
 
