@@ -9,6 +9,7 @@ The first batch shipped on 29 November: the status pane switch (#124), Claude Co
 - `deliver` stops copying `gh`'s "gh event listen" hint into PR bodies.
 - A `title` passed to `deliver` renames a PR that's already open. Today it only sets the title of a new PR.
 - An optional global config in `~/.config/foreman/config.json`, for settings a user wants in every repo, such as models.
+- Rename `checkIns` to `autonomy`, since "check-ins" reads like checking code in. Flip the scale so a higher number means more autonomy. Keep reading `checkIns`, convert the old number and print a line naming the new key.
 
 ## 1. Foreman's MCP tasks say more and survive a restart
 

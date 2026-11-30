@@ -163,23 +163,36 @@ Read https://raw.githubusercontent.com/olimorris/foreman/main/docs/agents.md and
 
 ## :rocket: Usage
 
-In your repo, run:
-
-```sh
-foreman up
-```
-
-This starts the orchestrator in your current pane, with the status pane beside it. Tell it your backlog and deadline. It asks about anything that changes the work, writes a plan and starts once you approve it.
-
-`foreman up --new` starts a new conversation instead of carrying on the last one. `foreman up --no-status-pane` skips the status pane for that run.
-
-Foreman also ships with an interview skill. Run it once per repo to set its config and align Foreman's autonomy with your risk appetite:
+To get started, in each repo you intend to use foreman, run:
 
 ```sh
 foreman interview
 ```
 
-### Check on a run
+This instructs Claude to ask you a few questions which will align Foreman's autonomous behaviour with your risk appetite.
+
+After that, run:
+
+```sh
+foreman up
+```
+
+This starts Foreman's orchestrator in your current pane, with the status pane beside it. Tell it your backlog and deadline if you have one.
+
+```sh
+foreman up --new
+```
+
+Starts a new conversation instead of carrying on the last one. To hide the status pane:
+
+```sh
+foreman up --no-status-pane
+```
+
+
+### Commands
+
+Whilst running:
 
 | Command | What it shows |
 | --- | --- |
@@ -190,7 +203,8 @@ foreman interview
 | `foreman budget` | What each task has spent against its limit |
 | `foreman pane` | Opens the status pane again beside this tab |
 
-### Steer a run
+
+To control a run:
 
 | Command | What it does |
 | --- | --- |
@@ -201,9 +215,10 @@ foreman interview
 | `foreman restart <task>` | Closes a worker and reopens its session |
 | `foreman down [<repo>]` | Closes a repo's orchestrator, workers and status pane. Its worktrees, branches and tasks stay, so `foreman up` there carries on later |
 
+
 `foreman help` lists every command.
 
-## :mag: Under the hood
+## :mag: How it works
 
 ### Starting the orchestrator
 
