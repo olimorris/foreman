@@ -27,7 +27,21 @@ foreman doctor
 
 Uninstall: `brew uninstall foreman` removes the command and the plugin, but not what Foreman made in each repo it ran in. Before uninstalling, run `foreman remove` in each of those repos. It closes any worker tabs still open, then removes every task's worktree, the `.foreman/` folder, the local `foreman/*` branches and the `.foreman/` line in `.git/info/exclude`. It refuses while the orchestrator is running for the repo. It also refuses while a task has unmerged commits or uncommitted files, and names those tasks. `foreman remove --discard` removes them anyway and loses that work. Branches Foreman pushed and its PRs stay on GitHub, so close or delete those there.
 
-`foreman doctor` checks every requirement and names what's missing. It also checks `.foreman/config.json`, when the repo has one. Run it first whenever something doesn't start.
+`foreman doctor` checks every requirement and prints each check on its own line, grouped under Terminal and coding agent, Tools, GitHub, This repo's config and Screenshots. A passing check gets a green ✓, a failing one a red ✗, and a missing one that only some features need, such as Screen Recording or Playwright for screenshots, a yellow `!`. The fix for a failing check sits indented under it, so the user can copy it straight off. The last line says Foreman is ready, or how many issues there are to fix. It exits non-zero only when a required check fails. Colour drops when the output isn't a terminal or `NO_COLOR` is set. Run it first whenever something doesn't start.
+
+```
+Tools
+  ✓ bun               found
+  ✗ fswatch           not found on your PATH
+                      brew install fswatch
+
+Screenshots
+  ✓ screen recording  allowed, for macOS app screenshots
+  ! playwright        Chromium not installed. Only web screenshots need it
+                      bunx playwright install chromium
+
+1 issue to fix before Foreman can run. 1 optional check isn't met, so some features won't work.
+```
 
 ## How a run goes
 
@@ -109,7 +123,7 @@ Sessions that are already running keep working after an upgrade. Their hooks run
 
 `foreman help` lists these, plus `foreman hook` and `foreman mcp`, which Claude Code runs. The orchestrator and workers call Foreman's MCP tools for everything else.
 
-- `foreman doctor`: check every requirement and name what's missing, and check `.foreman/config.json`.
+- `foreman doctor`: check every requirement and `.foreman/config.json`, with a mark for each check and the fix under each failing one.
 - `foreman --version`: print the installed version.
 - `foreman up`: start the orchestrator and status pane in the current repo. The orchestrator carries on its last conversation in that repo, or starts a new one if it has none. Takes `--model <name>` to pick the orchestrator's model for that run, `--new` to start a new conversation, and `--no-status-pane` to skip the status pane for that run.
 - `foreman list`: one entry per repo Foreman has run in on this machine, with the repo's folder name and path, whether its orchestrator is running, how many workers are running, how many tasks are in flight and the plan's spend against its limit. `foreman up` records each repo in `~/.local/state/foreman/repos.json` (`$XDG_STATE_HOME/foreman/repos.json` when `XDG_STATE_HOME` is set), with the terminal it ran in. A repo whose folder or `.foreman/` folder is gone drops off the list and out of that file.
@@ -153,7 +167,7 @@ Settings live in `.foreman/config.json` in the user's repo. The file is plain JS
 
 Foreman reads settings only from these places. When the file still has a top-level key from an older Foreman, such as `maxWorkers`, `test` or `"adr": false`, `foreman doctor`, `foreman up`, `foreman status` and the status pane print one line naming it and where it moved. `checkIns` gets one line per key, naming its place under `autonomy` and the word for its old number, such as `checkIns.merging` 2 becoming `autonomy.merging.maxRisk` `"low"`. Foreman never rewrites the file itself, so the user moves it.
 
-`foreman doctor` also checks the whole file. It prints one failing `config` line for each problem: JSON that doesn't parse, with the line and column where it breaks, a key Foreman doesn't read, with the closest known key when one is close, and a value of the wrong type or one it doesn't accept, with what's allowed. For example, `autonomy.merging.maxRisk is "lo", but it must be "none", "low", "medium" or "high"`. A key close to `checkIns` gets `autonomy` as its suggestion. A repo with no `.foreman/config.json` gets no `config` line.
+`foreman doctor` also checks the whole file, under This repo's config. It prints one failing `config` line for each problem, and the moved-key lines go there too: JSON that doesn't parse, with the line and column where it breaks, a key Foreman doesn't read, with the closest known key when one is close, and a value of the wrong type or one it doesn't accept, with what's allowed. For example, `autonomy.merging.maxRisk is "lo", but it must be "none", "low", "medium" or "high"`. A key close to `checkIns` gets `autonomy` as its suggestion. A repo with no `.foreman/config.json` gets a passing `config` line saying Foreman uses its defaults.
 
 ### Screenshots
 

@@ -87,14 +87,18 @@ function findApp(): string | undefined {
 
 function checks(): Check[] {
   const app = findApp();
-  if (!app) return [{ name: "ghostty", ok: false, detail: "Ghostty.app not found - install Ghostty 1.4 or later from ghostty.org" }];
+  if (!app) return [{ name: "ghostty", ok: false, detail: "Ghostty.app not found", fix: "install Ghostty 1.4 or later from ghostty.org" }];
   const version = run(["plutil", "-extract", "CFBundleShortVersionString", "raw", join(app, "Contents", "Info.plist")]).stdout.trim();
   const recent = versionAtLeast(version);
   const config = run([join(app, "Contents", "MacOS", "ghostty"), "+show-config"]).stdout;
   const scripting = !appleScriptDisabled(config);
   return [
-    { name: "ghostty", ok: recent, detail: recent ? version : `need Ghostty ${MIN_VERSION.join(".")}+, found ${version || "an unknown version"}` },
-    { name: "ghostty applescript", ok: scripting, detail: scripting ? "enabled" : "remove macos-applescript = false from your Ghostty config" },
+    recent
+      ? { name: "ghostty", ok: true, detail: version }
+      : { name: "ghostty", ok: false, detail: `need Ghostty ${MIN_VERSION.join(".")}+, found ${version || "an unknown version"}`, fix: "install the latest Ghostty from ghostty.org" },
+    scripting
+      ? { name: "ghostty applescript", ok: true, detail: "enabled" }
+      : { name: "ghostty applescript", ok: false, detail: "turned off in your Ghostty config", fix: "remove macos-applescript = false from your Ghostty config" },
   ];
 }
 

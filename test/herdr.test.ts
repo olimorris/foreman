@@ -163,6 +163,7 @@ test("doctor checks Herdr's version and that its server is running", () => {
   const old = herdrChecks(replies("herdr 0.6.10\n", "status: not running\nsocket: /tmp/herdr.sock\n"));
   expect(old.map((c) => c.ok)).toEqual([false, false]);
   expect(old[0]!.detail).toContain("need Herdr 0.7.0+, found 0.6.10");
+  expect(old.map((c) => c.fix)).toEqual(["herdr update", "start Herdr with herdr, then run foreman from a Herdr pane"]);
   expect(herdrChecks(() => ({ code: 127, stdout: "", stderr: "not found" }))).toEqual([]);
 });
 

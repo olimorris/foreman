@@ -102,8 +102,8 @@ describe("foreman doctor's config lines", () => {
     return configChecks(repo);
   };
 
-  test("a missing file gets no line, and a good one passes", () => {
-    expect(linesFor()).toEqual([]);
+  test("a missing file and a good one both pass", () => {
+    expect(linesFor()).toEqual([{ name: "config", ok: true, detail: "no .foreman/config.json, so Foreman uses its defaults" }]);
     expect(linesFor("{}")).toEqual([{ name: "config", ok: true, detail: ".foreman/config.json has only settings Foreman reads, each with an allowed value" }]);
     expect(linesFor(JSON.stringify(everySetting))).toEqual([{ name: "config", ok: true, detail: ".foreman/config.json has only settings Foreman reads, each with an allowed value" }]);
   });
