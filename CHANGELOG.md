@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.4.0](https://github.com/olimorris/foreman/compare/v0.3.0...v0.4.0) (2026-11-30)
+
+
+### Features
+
+* check .foreman/config.json in foreman doctor ([#141](https://github.com/olimorris/foreman/issues/141)) ([dd5fa46](https://github.com/olimorris/foreman/commit/dd5fa46a643b7f7b9c2a08777512756b66f79504))
+* let the plan run past its limit by the same overage as a task ([#149](https://github.com/olimorris/foreman/issues/149)) ([3724287](https://github.com/olimorris/foreman/commit/37242876fa13f0ae91d22ee657d3592f7679b19e))
+* list Foreman's runs across repos and stop one with foreman down ([#145](https://github.com/olimorris/foreman/issues/145)) ([0b080e6](https://github.com/olimorris/foreman/commit/0b080e629cd8c12e82c8fe7dd8e57ebe29b21376))
+* rename checkIns to autonomy, with words for levels ([#153](https://github.com/olimorris/foreman/issues/153)) ([78a9ea4](https://github.com/olimorris/foreman/commit/78a9ea488b69932ac1ee9a50f551ade0257c5dc8))
+* shorten the top of the status pane and foreman status ([#150](https://github.com/olimorris/foreman/issues/150)) ([bd1a1d4](https://github.com/olimorris/foreman/commit/bd1a1d4921af055b6e06350c0021fba638f764ac))
+* show every foreman doctor check grouped, with a mark for each ([#154](https://github.com/olimorris/foreman/issues/154)) ([d9c86fc](https://github.com/olimorris/foreman/commit/d9c86fcc8da5682b799b7da684242234f239bfaa))
+
+
+### Bug Fixes
+
+* install Bun from homebrew/core in Foreman's formula ([#156](https://github.com/olimorris/foreman/issues/156)) ([4cd7987](https://github.com/olimorris/foreman/commit/4cd7987f630dc2c637f3f15c78cd6148f3af5b21))
+* put a task back to PR open when deliver refreshes its PR ([#148](https://github.com/olimorris/foreman/issues/148)) ([fce76f1](https://github.com/olimorris/foreman/commit/fce76f12517165861fed179817e3470f35d0e4b3))
+* retry a held merge when anything about the PR changes, not only its commit ([#152](https://github.com/olimorris/foreman/issues/152)) ([85d534c](https://github.com/olimorris/foreman/commit/85d534c6be56868a0109e334db75dfb5ebd9c448))
+* wait for a new PR's checks to start before saying it has none ([#144](https://github.com/olimorris/foreman/issues/144)) ([56af42d](https://github.com/olimorris/foreman/commit/56af42d23a86240ac63e0ee0b147a77f9338403a))
+* wait on GitHub's check suites instead of a fixed time ([#146](https://github.com/olimorris/foreman/issues/146)) ([84d0f6e](https://github.com/olimorris/foreman/commit/84d0f6e9fb808ec348c4c2836cc1fb99eb11762f))
+
 ## [0.3.0](https://github.com/olimorris/foreman/compare/v0.2.0...v0.3.0) (2026-11-29)
 
 
