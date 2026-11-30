@@ -79,7 +79,7 @@ export const ON_THE_SERVER = [
 ];
 
 export function goneText(command: string): string | undefined {
-  if (command === "automerge") return "foreman: automerge isn't a command anymore. Set checkIns.merging in .foreman/config.json instead: 3 means you merge every PR, 2 lets Foreman merge low-risk PRs, 1 up to medium risk and 0 up to high risk.";
+  if (command === "automerge") return 'foreman: automerge isn\'t a command anymore. Set autonomy.merging.maxRisk in .foreman/config.json instead: "none" means you merge every PR, "low" lets Foreman merge low-risk PRs, "medium" up to medium risk and "high" up to high risk.';
   if (!ON_THE_SERVER.includes(command)) return undefined;
   return `foreman: ${command} isn't a command anymore. The orchestrator and workers call the ${command} tool on Foreman's MCP server instead. Run foreman help to see the commands for people.`;
 }

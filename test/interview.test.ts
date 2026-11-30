@@ -19,55 +19,56 @@ function repoWith(config: object) {
   return repo;
 }
 
-const proposal = (patch: Partial<Proposal> = {}): Proposal => ({ merging: 2, decisions: 0, overage: "25%", recording: { kind: "ledger" }, breaking: {}, never: [], ...patch });
+const proposal = (patch: Partial<Proposal> = {}): Proposal => ({ merging: "low", decisions: "none", overage: "25%", recording: { kind: "ledger" }, breaking: {}, never: [], ...patch });
 
 const answers = { breaking: "", surface: [], never: [] };
 
 describe("parseProposal", () => {
-  test("reads the levels, the overage and where decisions go", () => {
-    expect(parseProposal({ merging: 2, decisions: 0, overage: " $5 ", record: "new", dir: "docs/adr/", ...answers }, undefined)).toEqual({ merging: 2, decisions: 0, overage: "$5", recording: { kind: "new", dir: "docs/adr" }, breaking: {}, never: [] });
+  test("reads the autonomy words, the overage and where decisions go", () => {
+    expect(parseProposal({ merging: "low", decisions: "none", overage: " $5 ", record: "new", dir: "docs/adr/", ...answers }, undefined)).toEqual({ merging: "low", decisions: "none", overage: "$5", recording: { kind: "new", dir: "docs/adr" }, breaking: {}, never: [] });
   });
 
   test("none, 0% and an empty overage all mean no overage", () => {
-    for (const overage of ["none", "0%", "", "$0"]) expect(parseProposal({ merging: 3, decisions: 1, overage, record: "ledger", ...answers }, undefined).overage).toBe("");
+    for (const overage of ["none", "0%", "", "$0"]) expect(parseProposal({ merging: "none", decisions: "breaking", overage, record: "ledger", ...answers }, undefined).overage).toBe("");
   });
 
   test("a new folder with no dir goes to docs/decisions", () => {
-    expect(parseProposal({ merging: 3, decisions: 1, overage: "none", record: "new", ...answers }, undefined).recording).toEqual({ kind: "new", dir: "docs/decisions" });
+    expect(parseProposal({ merging: "none", decisions: "breaking", overage: "none", record: "new", ...answers }, undefined).recording).toEqual({ kind: "new", dir: "docs/decisions" });
   });
 
-  test("refuses a level outside 0 to 3, a bad overage, an unknown record and a folder outside the repo", () => {
-    expect(() => parseProposal({ merging: 4, decisions: 1, overage: "none", record: "ledger", ...answers }, undefined)).toThrow("merging must be 0, 1, 2 or 3");
-    expect(() => parseProposal({ merging: 3, decisions: 1, overage: "lots", record: "ledger", ...answers }, undefined)).toThrow("budget.overage");
-    expect(() => parseProposal({ merging: 3, decisions: 1, overage: "none", record: "wiki", ...answers }, undefined)).toThrow("record must be existing, new or ledger");
-    expect(() => parseProposal({ merging: 3, decisions: 1, overage: "none", record: "new", dir: "../elsewhere", ...answers }, undefined)).toThrow("inside the repo");
+  test("refuses an autonomy word it doesn't know, a bad overage, an unknown record and a folder outside the repo", () => {
+    expect(() => parseProposal({ merging: "lo", decisions: "breaking", overage: "none", record: "ledger", ...answers }, undefined)).toThrow('merging must be "none", "low", "medium" or "high", not "lo"');
+    expect(() => parseProposal({ merging: "none", decisions: 1, overage: "none", record: "ledger", ...answers }, undefined)).toThrow('decisions must be "none", "breaking", "visible" or "all", not 1');
+    expect(() => parseProposal({ merging: "none", decisions: "breaking", overage: "lots", record: "ledger", ...answers }, undefined)).toThrow("budget.overage");
+    expect(() => parseProposal({ merging: "none", decisions: "breaking", overage: "none", record: "wiki", ...answers }, undefined)).toThrow("record must be existing, new or ledger");
+    expect(() => parseProposal({ merging: "none", decisions: "breaking", overage: "none", record: "new", dir: "../elsewhere", ...answers }, undefined)).toThrow("inside the repo");
   });
 
   test("reads the breaking-change definition, the surface and the never list, dropping blanks and bullets", () => {
-    const parsed = parseProposal({ merging: 3, decisions: 1, overage: "none", record: "ledger", breaking: " Any API change that isn't backwards compatible ", surface: ["CLI commands and flags", " ", "config keys"], never: ["- Merge a release PR", "", "Ship a change that breaks a user's setup without a backwards-compatible route"] }, undefined);
+    const parsed = parseProposal({ merging: "none", decisions: "breaking", overage: "none", record: "ledger", breaking: " Any API change that isn't backwards compatible ", surface: ["CLI commands and flags", " ", "config keys"], never: ["- Merge a release PR", "", "Ship a change that breaks a user's setup without a backwards-compatible route"] }, undefined);
     expect(parsed.breaking).toEqual({ means: "Any API change that isn't backwards compatible", surface: ["CLI commands and flags", "config keys"] });
     expect(parsed.never).toEqual(["Merge a release PR", "Ship a change that breaks a user's setup without a backwards-compatible route"]);
   });
 
   test("refuses a proposal without the never list, so a forgetful session can't wipe it", () => {
-    expect(() => parseProposal({ merging: 3, decisions: 1, overage: "none", record: "ledger", breaking: "", surface: [] }, undefined)).toThrow("never must be the whole never list");
+    expect(() => parseProposal({ merging: "none", decisions: "breaking", overage: "none", record: "ledger", breaking: "", surface: [] }, undefined)).toThrow("never must be the whole never list");
   });
 
   test("existing needs an ADR folder on the base branch, and uses the one found", () => {
-    expect(() => parseProposal({ merging: 3, decisions: 1, overage: "none", record: "existing", ...answers }, undefined)).toThrow("no ADR folder");
-    expect(parseProposal({ merging: 3, decisions: 1, overage: "none", record: "existing", ...answers }, "docs/adr").recording).toEqual({ kind: "existing", dir: "docs/adr" });
+    expect(() => parseProposal({ merging: "none", decisions: "breaking", overage: "none", record: "existing", ...answers }, undefined)).toThrow("no ADR folder");
+    expect(parseProposal({ merging: "none", decisions: "breaking", overage: "none", record: "existing", ...answers }, "docs/adr").recording).toEqual({ kind: "existing", dir: "docs/adr" });
   });
 });
 
 describe("applyProposal", () => {
-  test("writes the levels, the overage and ledger-only decisions, keeping every other setting", () => {
-    const repo = repoWith({ workers: { max: 4 }, rules: { never: ["Merge a release PR"], always: ["Fix a broken test"] }, budget: { perTask: 8, plan: 50, prices: { m: { input: 1, output: 2, cacheRead: 0 } } }, checkIns: { merging: 3, allowNoChecks: true }, decisions: { record: "adr", adr: defaultConvention("docs/adr") } });
+  test("writes the autonomy settings, the overage and ledger-only decisions, keeping every other setting", () => {
+    const repo = repoWith({ workers: { max: 4 }, rules: { never: ["Merge a release PR"], always: ["Fix a broken test"] }, budget: { perTask: 8, plan: 50, prices: { m: { input: 1, output: 2, cacheRead: 0 } } }, autonomy: { merging: { maxRisk: "none", withoutChecks: true } }, decisions: { record: "adr", adr: defaultConvention("docs/adr") } });
     applyProposal(repo, proposal({ never: ["Merge a release PR"] }));
     expect(loadConfig(repo)).toEqual({
       workers: { max: 4 },
       rules: { never: ["Merge a release PR"], always: ["Fix a broken test"] },
       budget: { perTask: 8, plan: 50, prices: { m: { input: 1, output: 2, cacheRead: 0 } }, overage: "25%" },
-      checkIns: { merging: 2, decisions: 0, allowNoChecks: true },
+      autonomy: { merging: { maxRisk: "low", withoutChecks: true }, decisions: "none" },
       decisions: { record: "ledger" },
     });
   });
@@ -115,7 +116,7 @@ describe("applyProposal", () => {
 
 describe("settle", () => {
   test("declining leaves .foreman/config.json exactly as it was", () => {
-    const repo = repoWith({ checkIns: { merging: 3, decisions: 1 }, workers: { max: 2 } });
+    const repo = repoWith({ autonomy: { merging: { maxRisk: "none" }, decisions: "breaking" }, workers: { max: 2 } });
     const before = readFileSync(configPath(repo), "utf8");
     let shown: string[] = [];
     const out = settle(repo, proposal(), (lines) => ((shown = lines), false));
@@ -123,8 +124,8 @@ describe("settle", () => {
     expect(readFileSync(configPath(repo), "utf8")).toBe(before);
     expect(shown).toEqual([
       "The interview proposes:",
-      "  Merging 2: Foreman merges low-risk PRs (was 3)",
-      "  Decisions 0: the orchestrator never asks, and lists its calls in the PR (was 1)",
+      '  Merging "low": Foreman merges low-risk PRs (was "none")',
+      '  Asking "none": the orchestrator never asks, and lists its calls in the PR (was "breaking")',
       "  Overage 25%: a task may run $1.25 past its $5.00 limit, and the plan $12.50 past its $50.00 limit (was none)",
       "  Decisions are recorded only in Foreman's ledger under .foreman/decisions, with no ADR files and no decisions PR",
       "  A breaking change means a user's existing setup stops working or needs changing",
@@ -156,7 +157,7 @@ describe("settle", () => {
   test("confirming writes the proposal", () => {
     const repo = repoWith({});
     expect(settle(repo, proposal(), () => true)).toContain("Saved");
-    expect(loadConfig(repo).checkIns).toEqual({ merging: 2, decisions: 0 });
+    expect(loadConfig(repo).autonomy).toEqual({ merging: { maxRisk: "low" }, decisions: "none" });
   });
 });
 
@@ -180,10 +181,10 @@ describe("propose_settings", () => {
     const repo = repoWith({ workers: { max: 2 } });
     const before = readFileSync(configPath(repo), "utf8");
     const tool = toolsFor(TOOLS, "interview")[0]!;
-    const out = await tool.handler({ merging: 1, decisions: 2, overage: "$5", record: "ledger", breaking: "Any API change", surface: ["MCP tool names"], never: ["Merge a release PR"] }, { role: "interview", repo, term: () => { throw new Error("no tab"); } });
-    expect(out).toContain("Merging 1: Foreman merges PRs up to medium risk");
+    const out = await tool.handler({ merging: "medium", decisions: "visible", overage: "$5", record: "ledger", breaking: "Any API change", surface: ["MCP tool names"], never: ["Merge a release PR"] }, { role: "interview", repo, term: () => { throw new Error("no tab"); } });
+    expect(out).toContain('Merging "medium": Foreman merges PRs up to medium risk');
     expect(readFileSync(configPath(repo), "utf8")).toBe(before);
-    expect(takeProposal(repo)).toEqual({ merging: 1, decisions: 2, overage: "$5", recording: { kind: "ledger" }, breaking: { means: "Any API change", surface: ["MCP tool names"] }, never: ["Merge a release PR"] });
+    expect(takeProposal(repo)).toEqual({ merging: "medium", decisions: "visible", overage: "$5", recording: { kind: "ledger" }, breaking: { means: "Any API change", surface: ["MCP tool names"] }, never: ["Merge a release PR"] });
   });
 });
 
@@ -200,12 +201,12 @@ describe("the interview session", () => {
   });
 
   test("is told what the repo has now, the ADR folder it found and the user's adr skill", () => {
-    const repo = repoWith({ checkIns: { merging: 2 }, budget: { perTask: 5, overage: "$2" }, rules: { never: ["Merge a release PR"], breaking: { means: "Any API change", surface: ["CLI flags"] } } });
+    const repo = repoWith({ autonomy: { merging: { maxRisk: "low" } }, budget: { perTask: 5, overage: "$2" }, rules: { never: ["Merge a release PR"], breaking: { means: "Any API change", surface: ["CLI flags"] } } });
     mkdirSync(join(repo.foreman, "skills", "adr"), { recursive: true });
     writeFileSync(join(repo.foreman, "skills", "adr", "SKILL.md"), "---\nname: adr\ndescription: How we write ADRs\n---\n\nUse MADR.\n");
     const msg = interviewMessage(repo, defaultConvention("docs/adr"), [{ name: "adr", description: "", body: "", path: join(repo.foreman, "skills", "adr", "SKILL.md") }]);
-    expect(msg).toContain("Merging 2: Foreman merges low-risk PRs");
-    expect(msg).toContain("Decisions 1:");
+    expect(msg).toContain('autonomy.merging.maxRisk "low": Foreman merges low-risk PRs');
+    expect(msg).toContain('autonomy.decisions "breaking":');
     expect(msg).toContain("overage $2");
     expect(msg).toContain("an ADR folder at docs/adr");
     expect(msg).toContain("adr skill at .foreman/skills/adr/SKILL.md");

@@ -45,8 +45,8 @@ test("the help lists only the commands people use, plus the two the coding agent
   expect([...commands].sort()).toEqual(["budget", "cost", "doctor", "down", "hook", "interview", "list", "mcp", "note", "notes", "pane", "remove", "restart", "resume", "status", "summary", "timeline", "up", "version", "workers"]);
 });
 
-test("foreman automerge says the merging level replaced it", () => {
-  expect(goneText("automerge")).toStartWith("foreman: automerge isn't a command anymore. Set checkIns.merging in .foreman/config.json instead");
+test("foreman automerge says autonomy.merging.maxRisk replaced it", () => {
+  expect(goneText("automerge")).toStartWith("foreman: automerge isn't a command anymore. Set autonomy.merging.maxRisk in .foreman/config.json instead");
 });
 
 test("a command that moved to the MCP server says so and names the tool", () => {

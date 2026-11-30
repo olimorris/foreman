@@ -97,7 +97,7 @@ test("after foreman budget reset, status, the pane and the summary show the same
   expect(shown()).toEqual({ budget: "$0.00", status: "$0.00", pane: 0, summary: 0, plan: 0 });
 });
 
-test("status lists open PRs under Ready to merge, and says when the merging level leaves one with the user for its risk", () => {
+test("status lists open PRs under Ready to merge, and says when autonomy.merging.maxRisk leaves one with the user for its risk", () => {
   const repo = tempRepo();
   ensureForeman(repo);
   writeFileSync(join(repo.foreman, "tasks.json"), JSON.stringify({ tasks: [task("T1", "pr-open", { pr: 41, reviews: 1 }), task("T2", "pr-open", { pr: 42, reviews: 1 })] }));
@@ -107,17 +107,17 @@ test("status lists open PRs under Ready to merge, and says when the merging leve
   const view = () => statusView(repo, PLAIN, true).split("\n");
   expect(view()).not.toContain("Needs you");
   expect(view().join("\n")).not.toContain("waits for you");
-  saveConfig(repo, { checkIns: { merging: 2 } });
+  saveConfig(repo, { autonomy: { merging: { maxRisk: "low" } } });
   const lines = view();
   const at = (s: string) => lines.findIndex((l) => l.startsWith(s));
   expect(at("Ready to merge")).toBeLessThan(at("  T1"));
-  expect(lines[at("  T1") + 1]).toMatch(/^ +waits for you: risk medium is above merging 2, where Foreman merges low-risk PRs$/);
+  expect(lines[at("  T1") + 1]).toMatch(/^ +waits for you: risk medium is above maxRisk "low", where Foreman merges low-risk PRs$/);
   expect(lines[at("  T2") + 1] ?? "").not.toContain("waits for you");
-  saveConfig(repo, { checkIns: { merging: 1 } });
+  saveConfig(repo, { autonomy: { merging: { maxRisk: "medium" } } });
   expect(view().join("\n")).not.toContain("waits for you");
 });
 
-test("status says when the merging level leaves an open PR with the user because it touches a protected path", () => {
+test("status says when autonomy.merging.maxRisk leaves an open PR with the user because it touches a protected path", () => {
   const repo = tempRepo();
   ensureForeman(repo);
   const git = (...args: string[]) => must(["git", "-C", repo.root, ...args]);
@@ -129,7 +129,7 @@ test("status says when the merging level leaves an open PR with the user because
   git("checkout", "-q", "main");
   writeFileSync(join(repo.foreman, "tasks.json"), JSON.stringify({ tasks: [task("T1", "pr-open", { pr: 41, reviews: 1 })] }));
   writeRound(repo, "T1", 1, { verdict: { verdict: "approve", summary: "", issues: [], risk: "low", risk_note: "", decisions_touched: [] } });
-  saveConfig(repo, { checkIns: { merging: 2 }, rules: { protect: ["migrations/**"] } });
+  saveConfig(repo, { autonomy: { merging: { maxRisk: "low" } }, rules: { protect: ["migrations/**"] } });
   const lines = statusView(repo, PLAIN, true).split("\n");
   const at = lines.findIndex((l) => l.startsWith("  T1"));
   expect(lines[at - 1]).toBe("Ready to merge");
@@ -163,7 +163,7 @@ test("status and the pane open with the plan and its deadline, then the spend wi
   const repo = tempRepo();
   ensureForeman(repo);
   writeFileSync(planPath(repo), JSON.stringify({ title: "doctor checks the config", deadline: "5 AM", approvedAt: "2026-11-20T10:00:00Z", tasks: [] }));
-  saveConfig(repo, { checkIns: { merging: 2, decisions: 0 }, budget: { plan: 100, overage: "25%" }, rules: { breaking: { means: "Any API change", surface: ["CLI flags"] } } });
+  saveConfig(repo, { autonomy: { merging: { maxRisk: "low" }, decisions: "none" }, budget: { plan: 100, overage: "25%" }, rules: { breaking: { means: "Any API change", surface: ["CLI flags"] } } });
   expect(statusView(repo, PLAIN, true).split("\n").slice(0, 3)).toEqual(["doctor checks the config  (5 AM)", "$0.00 of $100.00 (25% overage) · 0/3 workers", ""]);
   expect(gatherPane(repo).settings).toEqual([]);
   expect(gatherPane(repo).overage).toBe("25%");
@@ -180,13 +180,13 @@ test("a config that still has an old key gets a line naming where it moved", () 
   expect(gatherPane(repo).settings).toHaveLength(1);
 });
 
-test("a bad check-in level or overage shows as a line naming the setting, and status still shows the run", () => {
+test("a bad autonomy setting or overage shows as a line naming the setting, and status still shows the run", () => {
   const repo = tempRepo();
-  saveConfig(repo, { checkIns: { merging: 7 as 3 }, budget: { overage: "lots" } });
+  saveConfig(repo, { autonomy: { merging: { maxRisk: "lo" as "low" } }, budget: { overage: "lots" } });
   const lines = statusView(repo, PLAIN, false).split("\n");
   expect(lines[0]).toStartWith("$0.00 of $50.00 · 0/3 workers");
   expect(lines.slice(1, 3)).toEqual([
-    "checkIns.merging in .foreman/config.json must be 0, 1, 2 or 3, not 7",
+    'autonomy.merging.maxRisk in .foreman/config.json must be "none", "low", "medium" or "high", not "lo"',
     'budget.overage in .foreman/config.json must be a percentage such as "25%" or dollars such as "$5", not "lots"',
   ]);
   expect(gatherPane(repo).settings).toHaveLength(2);

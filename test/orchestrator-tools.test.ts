@@ -182,10 +182,10 @@ test("note sends the fact to running workers, and notes lists it", async () => {
   expect(await ok("notes")).toBe("no notes yet. Add one with the note tool");
 });
 
-test("the orchestrator can't change a check-in level, a budget or automerge", async () => {
+test("the orchestrator can't change an autonomy setting, a budget or automerge", async () => {
   const repo = crew();
   const names = await server(repo).list();
-  expect(names.filter((n) => /set_budget|automerge|check_ins/.test(n))).toEqual([]);
+  expect(names.filter((n) => /set_budget|automerge|autonomy|check_ins/.test(n))).toEqual([]);
   expect(names).toContain("workers");
 });
 

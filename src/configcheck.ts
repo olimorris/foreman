@@ -19,7 +19,7 @@ export function configProblems(text: string): string[] {
 /** One line for each setting in a parsed .foreman/config.json that Foreman doesn't read or can't use. */
 export function checkConfig(value: unknown): string[] {
   if (!isObject(value)) return [`${FILE} is ${shown(value)}, but it must be an object of settings, like { "workers": { "max": 2 } }`];
-  return checkGroup(value, SETTINGS, [], isMovedKey);
+  return checkGroup(value, SETTINGS, [], isMovedKey, undefined, "", RENAMED);
 }
 
 type Path = string[];
@@ -34,19 +34,23 @@ function shown(value: unknown): string {
 const quoted = (words: readonly string[]): string => or(words.map((w) => `"${w}"`));
 const or = (words: readonly string[]): string => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} or ${words.at(-1)}`);
 
-function checkGroup(value: Record<string, unknown>, shape: Record<string, Setting>, path: Path, skip: (key: string) => boolean = () => false, tag?: string, where = ""): string[] {
+// Old group names a typo should still lead to, so "chekIns" points at the group that replaced checkIns.
+const RENAMED: Record<string, string> = { checkIns: "autonomy" };
+
+function checkGroup(value: Record<string, unknown>, shape: Record<string, Setting>, path: Path, skip: (key: string) => boolean = () => false, tag?: string, where = "", renamed: Record<string, string> = {}): string[] {
   return Object.entries(value).flatMap(([key, child]) => {
     if (key === tag) return [];
     const setting = shape[key];
     if (setting) return checkValue(child, setting, [...path, key]);
     if (skip(key)) return [];
-    return [unknownLine([...path, key], Object.keys(shape), where)];
+    return [unknownLine([...path, key], Object.keys(shape), where, renamed)];
   });
 }
 
-function unknownLine(path: Path, known: string[], where: string): string {
+function unknownLine(path: Path, known: string[], where: string, renamed: Record<string, string>): string {
   const key = path.at(-1)!;
-  const near = closest(key, known);
+  const guess = closest(key, [...known, ...Object.keys(renamed)]);
+  const near = guess && (renamed[guess] ?? guess);
   const at = (k: string) => [...path.slice(0, -1), k].join(".");
   const hint = near ? `Did you mean ${at(near)}?` : `Foreman reads ${or(known.map(at))}`;
   return `${path.join(".")} isn't a setting Foreman reads${where}. ${hint}`;
@@ -79,7 +83,6 @@ function checkValue(value: unknown, setting: Setting, path: Path): string[] {
     case "countAboveZero": return number && Number.isInteger(value) && value > 0 ? [] : must("a whole number above 0");
     case "zeroOrMore": return number && value >= 0 ? [] : must("a number, 0 or more");
     case "countZeroOrMore": return number && Number.isInteger(value) && value >= 0 ? [] : must("a whole number, 0 or more");
-    case "level": return value === 0 || value === 1 || value === 2 || value === 3 ? [] : must("0, 1, 2 or 3");
     case "overage":
       try {
         parseOverage(value);
@@ -90,7 +93,7 @@ function checkValue(value: unknown, setting: Setting, path: Path): string[] {
   }
 }
 
-// Case-insensitive edit distance, so "chekIns" and "checkins" both point at checkIns, but unrelated keys get no guess.
+// Case-insensitive edit distance, so "autonomi" and "Autonomy" both point at autonomy, but unrelated keys get no guess.
 function closest(key: string, known: string[]): string | undefined {
   const scored = known.map((k) => ({ k, d: distance(key.toLowerCase(), k.toLowerCase()) })).sort((a, b) => a.d - b.d);
   const best = scored[0];

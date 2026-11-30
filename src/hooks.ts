@@ -307,7 +307,7 @@ function shellCalls(command: string): string[][] {
 
 const CONFIG_IS_THE_USERS = "Only the user changes .foreman/config.json, with the foreman CLI or by editing it. Read it with cat or jq. If a setting should change, ask the user.";
 
-// The check-in levels and the budget in config.json are the user's limits on what Foreman does unattended, so no session may raise its own.
+// The autonomy settings and the budget in config.json are the user's limits on what Foreman does unattended, so no session may raise its own.
 export function configEdit(call: Call, cwd: string, repo: Repo): string | undefined {
   if (call.kind === "other") return undefined;
   const config = join(repo.foreman, "config.json");

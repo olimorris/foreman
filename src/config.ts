@@ -6,6 +6,17 @@ import type { MacShots, ShotsConfig, WebShots } from "./shots.ts";
 import type { Budget } from "./cost.ts";
 import { jsonStore } from "./store.ts";
 
+const FILE = ".foreman/config.json";
+
+export const MAX_RISKS = ["none", "low", "medium", "high"] as const;
+export const ASK_ABOUT = ["none", "breaking", "visible", "all"] as const;
+/** The riskiest PR Foreman merges by itself, where "none" leaves every PR to the user. */
+export type MaxRisk = (typeof MAX_RISKS)[number];
+/** Which calls the orchestrator asks the user about before making them. */
+export type AskAbout = (typeof ASK_ABOUT)[number];
+export type Merging = { maxRisk?: MaxRisk; withoutChecks?: boolean };
+export type Autonomy = { merging?: Merging; decisions?: AskAbout };
+
 export type Models = { orchestrator?: string; worker?: string; reviewer?: string };
 export type Workers = { max?: number; stallMinutes?: number; stack?: boolean };
 export type Rules = { never?: string[]; always?: string[]; protect?: string[]; breaking?: Breaking };
@@ -20,7 +31,7 @@ export type Config = {
   models?: Models;
   workers?: Workers;
   rules?: Rules;
-  checkIns?: CheckIns & { allowNoChecks?: boolean };
+  autonomy?: Autonomy;
   budget?: Budget & { prices?: Record<string, Price> };
   tests?: Tests;
   decisions?: Decisions;
@@ -37,7 +48,6 @@ export type Setting =
   | "countAboveZero"
   | "zeroOrMore"
   | "countZeroOrMore"
-  | "level"
   | "overage"
   | { oneOf: readonly string[] }
   | { group: Record<string, Setting> }
@@ -60,7 +70,7 @@ export const SETTINGS: Shape<Config> = {
   models: group<Models>({ orchestrator: "text", worker: "text", reviewer: "text" }),
   workers: group<Workers>({ max: "countAboveZero", stallMinutes: "aboveZero", stack: "yesNo" }),
   rules: group<Rules>({ never: "texts", always: "texts", protect: "texts", breaking: group<Breaking>({ means: "text", surface: "texts" }) }),
-  checkIns: group<NonNullable<Config["checkIns"]>>({ merging: "level", decisions: "level", allowNoChecks: "yesNo" }),
+  autonomy: group<Autonomy>({ merging: group<Merging>({ maxRisk: { oneOf: MAX_RISKS }, withoutChecks: "yesNo" }), decisions: { oneOf: ASK_ABOUT } }),
   budget: group<NonNullable<Config["budget"]>>({
     perTask: "aboveZero",
     plan: "aboveZero",
@@ -177,26 +187,46 @@ const MOVED: Record<string, string> = {
   prScreenshots: "screenshots.inPRs",
 };
 
-function newPlace(key: string, value: unknown): string | undefined {
-  if (key === "adr") return value === false ? 'decisions.record, set to "ledger"' : 'decisions.adr, with decisions.record set to "adr"';
-  if (key === "automerge") {
-    const old = isGroup(value) ? value : {};
-    return [
-      ...(old.allowNoChecks !== undefined ? ["checkIns.allowNoChecks"] : []),
-      ...(old.maxRisk !== undefined ? ["checkIns.merging, where 2 merges low-risk PRs, 1 up to medium and 0 up to high"] : []),
-    ].join(", and its maxRisk to ") || "checkIns";
-  }
-  return MOVED[key];
+const OLD_MERGING: Record<number, MaxRisk> = { 0: "high", 1: "medium", 2: "low", 3: "none" };
+const OLD_DECISIONS: Record<number, AskAbout> = { 0: "none", 1: "breaking", 2: "visible", 3: "all" };
+
+const setTo = (place: string, word: string | undefined, allowed: readonly string[]) => `${place}, set to ${word ? `"${word}"` : words(allowed)}`;
+const withoutChecksPlace = (value: unknown) => `autonomy.merging.withoutChecks${typeof value === "boolean" ? `, set to ${value}` : ""}`;
+const maxRiskPlace = (word: unknown) => setTo("autonomy.merging.maxRisk", MAX_RISKS.includes(word as MaxRisk) ? (word as MaxRisk) : undefined, MAX_RISKS);
+
+// checkIns gets a line per key, since each one moves to a different place under autonomy and its number becomes a word.
+function checkInsPlaces(value: unknown): [string, string][] {
+  if (!isGroup(value) || !Object.keys(value).length) return [["checkIns", "autonomy"]];
+  return Object.entries(value).map(([key, old]): [string, string] => {
+    const name = `checkIns.${key}`;
+    if (key === "merging") return [name, maxRiskPlace(OLD_MERGING[old as number])];
+    if (key === "decisions") return [name, setTo("autonomy.decisions", OLD_DECISIONS[old as number], ASK_ABOUT)];
+    if (key === "allowNoChecks") return [name, withoutChecksPlace(old)];
+    return [name, "autonomy"];
+  });
 }
 
-export const isMovedKey = (key: string): boolean => key in MOVED || key === "adr" || key === "automerge";
+function newPlaces(key: string, value: unknown): [string, string][] {
+  if (key === "checkIns") return checkInsPlaces(value);
+  if (key === "adr") return [[key, value === false ? 'decisions.record, set to "ledger"' : 'decisions.adr, with decisions.record set to "adr"']];
+  if (key === "automerge") {
+    const old = isGroup(value) ? value : {};
+    const places = [
+      ...(old.allowNoChecks !== undefined ? [withoutChecksPlace(old.allowNoChecks)] : []),
+      ...(old.maxRisk !== undefined ? [maxRiskPlace(old.maxRisk)] : []),
+    ];
+    return [[key, places.join(", and its maxRisk to ") || "autonomy.merging"]];
+  }
+  return MOVED[key] ? [[key, MOVED[key]]] : [];
+}
+
+export const isMovedKey = (key: string): boolean => key in MOVED || key === "adr" || key === "automerge" || key === "checkIns";
 
 /** One line for each top-level key Foreman no longer reads, naming where it moved. Foreman never rewrites the file itself. */
 export function movedKeyLines(config: Config): string[] {
-  return Object.entries(config as Record<string, unknown>).flatMap(([key, value]) => {
-    const place = newPlace(key, value);
-    return place ? [`.foreman/config.json still has "${key}", which Foreman no longer reads. Move it to ${place}`] : [];
-  });
+  return Object.entries(config as Record<string, unknown>).flatMap(([key, value]) =>
+    newPlaces(key, value).map(([name, place]) => `${FILE} still has "${name}", which Foreman no longer reads. Move it to ${place}`),
+  );
 }
 
 
@@ -205,78 +235,85 @@ const DEFAULT_WHEN = "when a question needs the user's answer, or the run is fin
 export const telegramWhen = (config: Config): string | undefined =>
   config.telegram ? config.telegram.when?.trim() || DEFAULT_WHEN : undefined;
 
-export type Level = 0 | 1 | 2 | 3;
-export type CheckIns = { merging?: Level; decisions?: Level };
-export type CheckInArea = keyof CheckIns;
+export const DEFAULT_AUTONOMY = { maxRisk: "none", decisions: "breaking" } as const satisfies { maxRisk: MaxRisk; decisions: AskAbout };
 
-export const DEFAULT_CHECK_INS: Required<CheckIns> = { merging: 3, decisions: 1 };
-
-const MEANINGS: Record<CheckInArea, Record<Level, string>> = {
-  merging: {
-    0: "Foreman merges PRs up to high risk",
-    1: "Foreman merges PRs up to medium risk",
-    2: "Foreman merges low-risk PRs",
-    3: "you merge every PR",
-  },
-  decisions: {
-    0: "the orchestrator never asks, and lists its calls in the PR",
-    1: "the orchestrator asks only when a call would make a breaking change or touch a protected path",
-    2: "the orchestrator also asks about reversing an accepted decision and anything that changes what a person sees or uses",
-    3: "the orchestrator asks about every call",
-  },
+const MERGING_MEANS: Record<MaxRisk, string> = {
+  none: "you merge every PR",
+  low: "Foreman merges low-risk PRs",
+  medium: "Foreman merges PRs up to medium risk",
+  high: "Foreman merges PRs up to high risk",
 };
 
-export const levelMeaning = (area: CheckInArea, level: Level): string => MEANINGS[area][level];
-
-const checkInsObject = (config: Config): CheckIns => {
-  const set = config.checkIns ?? {};
-  if (typeof set !== "object" || Array.isArray(set)) throw new Error("checkIns in .foreman/config.json must be an object, such as { \"merging\": 3, \"decisions\": 1 }");
-  return set;
+const DECISIONS_MEAN: Record<AskAbout, string> = {
+  none: "the orchestrator never asks, and lists its calls in the PR",
+  breaking: "the orchestrator asks only when a call would make a breaking change or touch a protected path",
+  visible: "the orchestrator also asks about reversing an accepted decision and anything that changes what a person sees or uses",
+  all: "the orchestrator asks about every call",
 };
 
-// Throws a line naming the setting, so a typo never quietly runs at another level.
-export function checkInLevel(config: Config, area: CheckInArea): Level {
-  const value: unknown = checkInsObject(config)[area];
-  if (value === undefined) return DEFAULT_CHECK_INS[area];
-  if (value === 0 || value === 1 || value === 2 || value === 3) return value;
-  throw new Error(`checkIns.${area} in .foreman/config.json must be 0, 1, 2 or 3, not ${JSON.stringify(value)}`);
+export const mergingMeaning = (risk: MaxRisk): string => MERGING_MEANS[risk];
+export const decisionsMeaning = (ask: AskAbout): string => DECISIONS_MEAN[ask];
+
+const words = (list: readonly string[]): string => `${list.slice(0, -1).map((w) => `"${w}"`).join(", ")} or "${list.at(-1)}"`;
+
+function objectAt(value: unknown, name: string, example: string): Record<string, unknown> {
+  if (value === undefined) return {};
+  if (isGroup(value)) return value;
+  throw new Error(`${name} in ${FILE} must be an object, such as ${example}`);
 }
 
-export const checkIns = (config: Config): Required<CheckIns> => ({ merging: checkInLevel(config, "merging"), decisions: checkInLevel(config, "decisions") });
+const autonomyObject = (config: Config) => objectAt(config.autonomy, "autonomy", '{ "merging": { "maxRisk": "none" }, "decisions": "breaking" }');
+const mergingObject = (config: Config) => objectAt(autonomyObject(config).merging, "autonomy.merging", '{ "maxRisk": "none" }');
 
-export const checkInLines = (levels: Required<CheckIns>): string[] =>
-  (["merging", "decisions"] as const).map((area) => `${area[0]!.toUpperCase()}${area.slice(1)} ${levels[area]}: ${levelMeaning(area, levels[area])}`);
+function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T, name: string): T {
+  if (value === undefined) return fallback;
+  if (allowed.includes(value as T)) return value as T;
+  throw new Error(`${name} in ${FILE} must be ${words(allowed)}, not ${JSON.stringify(value)}`);
+}
 
-// A level that can't be read runs as 3, the strictest, so a typo never lets the orchestrator decide more than the user meant.
-export function decisionsInForce(config: Config): { level: Level; error?: string } {
+// Each throws a line naming the setting, so a typo never quietly runs with more autonomy than the user meant.
+export const maxRiskOf = (config: Config): MaxRisk => oneOf(mergingObject(config).maxRisk, MAX_RISKS, DEFAULT_AUTONOMY.maxRisk, "autonomy.merging.maxRisk");
+export const askAboutOf = (config: Config): AskAbout => oneOf(autonomyObject(config).decisions, ASK_ABOUT, DEFAULT_AUTONOMY.decisions, "autonomy.decisions");
+export const withoutChecksOf = (config: Config): boolean => {
   try {
-    return { level: checkInLevel(config, "decisions") };
+    return mergingObject(config).withoutChecks === true;
+  } catch {
+    return false;
+  }
+};
+
+export const autonomy = (config: Config): { maxRisk: MaxRisk; decisions: AskAbout } => ({ maxRisk: maxRiskOf(config), decisions: askAboutOf(config) });
+
+// A setting that can't be read runs as "all", the strictest, so a typo never lets the orchestrator decide more than the user meant.
+export function decisionsInForce(config: Config): { ask: AskAbout; error?: string } {
+  try {
+    return { ask: askAboutOf(config) };
   } catch (e) {
-    return { level: 3, error: (e as Error).message };
+    return { ask: "all", error: (e as Error).message };
   }
 }
 
-const ASKS_ABOUT: Record<Level, string> = {
-  0: "Decide every call yourself, even one that makes a breaking change, reverses an accepted decision or touches a protected path, and list it in the task's PR.",
-  1: "Ask the user before a call that would make a breaking change or touch a protected path. Decide everything else yourself, including a call that reverses an accepted decision, and list it in the task's PR.",
-  2: "Ask the user before a call that would make a breaking change, reverse an accepted decision, touch a protected path, or change what a person sees or uses, such as CLI output, config, UI or an API. Decide everything else yourself and list it in the task's PR.",
-  3: "Ask the user before every call, including accepting or rejecting a proposal and answering a worker's blocked or needs-decision question.",
+const ASKS_ABOUT: Record<AskAbout, string> = {
+  none: "Decide every call yourself, even one that makes a breaking change, reverses an accepted decision or touches a protected path, and list it in the task's PR.",
+  breaking: "Ask the user before a call that would make a breaking change or touch a protected path. Decide everything else yourself, including a call that reverses an accepted decision, and list it in the task's PR.",
+  visible: "Ask the user before a call that would make a breaking change, reverse an accepted decision, touch a protected path, or change what a person sees or uses, such as CLI output, config, UI or an API. Decide everything else yourself and list it in the task's PR.",
+  all: "Ask the user before every call, including accepting or rejecting a proposal and answering a worker's blocked or needs-decision question.",
 };
 
 export function decisionsRule(config: Config): string[] {
-  const { level, error } = decisionsInForce(config);
+  const { ask, error } = decisionsInForce(config);
   return [
-    error ? `Decisions level: ${error}. Until the user fixes it, follow level 3: ${levelMeaning("decisions", 3)}.` : `Decisions level ${level}: ${levelMeaning("decisions", level)}.`,
-    ASKS_ABOUT[level],
+    error ? `When to ask: ${error}. Until the user fixes it, follow "all": ${decisionsMeaning("all")}.` : `When to ask: autonomy.decisions is "${ask}", where ${decisionsMeaning(ask)}.`,
+    ASKS_ABOUT[ask],
     ...breakingRule(config),
-    "At every level, money, lost work, merging or closing a PR, and anything that would break a never rule wait for the user. Foreman never merges a PR the reviewer marked breaking, at any merging level.",
+    "Whatever autonomy.decisions says, money, lost work, merging or closing a PR, and anything that would break a never rule wait for the user. Foreman never merges a PR the reviewer marked breaking, whatever autonomy.merging.maxRisk says.",
     "Record each question with ask, giving the task it holds up, and tell that task's worker to carry on with whatever the question doesn't block. It waits for the user's answer, with no timeout.",
-    "Only the user changes this level, by editing checkIns.decisions in .foreman/config.json. Never set it, not even a stricter one for a plan or a task.",
+    "Only the user changes autonomy.decisions, by editing .foreman/config.json. Never set it, not even to a stricter value for a plan or a task.",
   ];
 }
 
 export function decisionsBriefLine(config: Config): string {
-  const { level, error } = decisionsInForce(config);
-  const where = error ? `level 3, because ${error}, so ${levelMeaning("decisions", 3)}` : `level ${level}, where ${levelMeaning("decisions", level)}`;
-  return `- Decisions level in force: ${where}. A question you report may wait for the user, so carry on with whatever it doesn't block`;
+  const { ask, error } = decisionsInForce(config);
+  const where = error ? `"all", because ${error}, so ${decisionsMeaning("all")}` : `autonomy.decisions "${ask}", where ${decisionsMeaning(ask)}`;
+  return `- When the orchestrator asks the user: ${where}. A question you report may wait for the user, so carry on with whatever it doesn't block`;
 }

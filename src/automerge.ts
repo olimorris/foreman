@@ -1,5 +1,5 @@
 import { baseRef } from "./base.ts";
-import { checkIns, loadConfig, type Level } from "./config.ts";
+import { loadConfig, maxRiskOf, withoutChecksOf, type MaxRisk } from "./config.ts";
 import { run } from "./exec.ts";
 import { owned } from "./hooks.ts";
 import type { Repo } from "./paths.ts";
@@ -12,21 +12,18 @@ export type PrView = { state: string; base?: string; head?: string; sha?: string
 export type Risk = Verdict["risk"];
 export type Merge = { id: string; number: number; sha: string };
 
-export const allowNoChecks = (repo: Repo): boolean => loadConfig(repo).checkIns?.allowNoChecks === true;
+export const mergesWithoutChecks = (repo: Repo): boolean => withoutChecksOf(loadConfig(repo));
 
 const RISKS: Risk[] = ["low", "medium", "high"];
 
-// A bad level counts as 3, so a typo never lets Foreman merge. foreman status shows the problem.
-export function mergingLevel(repo: Repo): Level {
+// A bad value counts as "none", so a typo never lets Foreman merge. foreman status shows the problem.
+export function maxRisk(repo: Repo): MaxRisk {
   try {
-    return checkIns(loadConfig(repo)).merging;
+    return maxRiskOf(loadConfig(repo));
   } catch {
-    return 3;
+    return "none";
   }
 }
-
-// The riskiest PR Foreman merges at a merging level, or undefined at 3, where the user merges every PR.
-export const mergeLimit = (level: Level): Risk | undefined => (level === 3 ? undefined : RISKS[2 - level]);
 
 // The reviewer fills a missing risk with medium, so an old verdict without one counts as medium here too.
 export const aboveRisk = (risk: Risk | undefined, max: Risk): boolean => RISKS.indexOf(risk ?? "medium") > RISKS.indexOf(max);

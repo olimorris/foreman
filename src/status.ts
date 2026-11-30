@@ -1,5 +1,5 @@
 import { budgetOf, parseOverage, planSpending, taskCost, usd, type Budget } from "./cost.ts";
-import { checkIns, loadConfig, movedKeyLines } from "./config.ts";
+import { autonomy, loadConfig, movedKeyLines } from "./config.ts";
 import { sectionLines, statusLabel, taskTitle, type Row, type Section } from "./overview.ts";
 import { clip } from "./text.ts";
 import type { Repo } from "./paths.ts";
@@ -95,7 +95,7 @@ export function settingLines(repo: Repo): { line: string }[] {
       return [(err as Error).message];
     }
   };
-  return [...movedKeyLines(config), ...problem(() => checkIns(config)), ...problem(() => parseOverage(budgetOf(repo).overage))].map((line) => ({ line }));
+  return [...movedKeyLines(config), ...problem(() => autonomy(config)), ...problem(() => parseOverage(budgetOf(repo).overage))].map((line) => ({ line }));
 }
 
 export function statusText(repo: Repo, style: Style): string {
