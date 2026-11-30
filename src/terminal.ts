@@ -1,6 +1,7 @@
 export type Tab = { session: string; window: string; pane: string };
 
-export type Check = { name: string; ok: boolean; detail: string };
+/** One line of `foreman doctor`. Its fix prints on its own line under a failing check, so the user can copy it. An optional check only matters for some features, so it never fails the run. */
+export type Check = { name: string; ok: boolean; detail: string; fix?: string; optional?: boolean };
 
 export type Env = Record<string, string | undefined>;
 

@@ -41,11 +41,11 @@ export function telegramSetup(state = process.env.TELEGRAM_STATE_DIR ?? join(cla
 export function telegramChecks(config: Config, plugins: string[], setup: () => TelegramSetup): Check[] {
   if (!config.telegram) return [];
   if (!plugins.length) {
-    return [{ name: "telegram", ok: false, detail: `the Telegram plugin isn't installed. In Claude Code, run /plugin install ${channelPlugin(plugins)}` }];
+    return [{ name: "telegram", ok: false, detail: "the Telegram plugin isn't installed. Run this in Claude Code", fix: `/plugin install ${channelPlugin(plugins)}` }];
   }
   const { token, chats } = setup();
-  if (!token) return [{ name: "telegram", ok: false, detail: "the plugin has no bot token. In Claude Code, run /telegram:configure <token from @BotFather>" }];
-  if (!chats.length) return [{ name: "telegram", ok: false, detail: "not paired. Run foreman up, DM your bot on Telegram, then run /telegram:access pair <code> in the orchestrator's tab" }];
+  if (!token) return [{ name: "telegram", ok: false, detail: "the plugin has no bot token. Run this in Claude Code", fix: "/telegram:configure <token from @BotFather>" }];
+  if (!chats.length) return [{ name: "telegram", ok: false, detail: "not paired", fix: "run foreman up, DM your bot on Telegram, then run /telegram:access pair <code> in the orchestrator's tab" }];
   return [{ name: "telegram", ok: true, detail: `${channelPlugin(plugins)} installed and paired` }];
 }
 

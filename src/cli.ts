@@ -1,5 +1,5 @@
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { doctor } from "./doctor.ts";
+import { doctor, doctorFailed, doctorLines } from "./doctor.ts";
 import { loadConfig, movedKeyLines } from "./config.ts";
 import { printBanner } from "./banner.ts";
 import { goneText, helpText, usageError, UsageError } from "./help.ts";
@@ -73,12 +73,8 @@ async function main(argv: string[]): Promise<number> {
     case "doctor": {
       printBanner();
       const checks = doctor();
-      const failed = checks.filter((c) => !c.ok);
-      if (!failed.length) return console.log(`All ${checks.length} checks passed. Foreman is ready.`), 0;
-      const width = Math.max(...failed.map((c) => c.name.length));
-      for (const c of failed) console.log(`FAIL ${c.name.padEnd(width)}  ${c.detail}`);
-      console.log(`${checks.length - failed.length} of ${checks.length} checks passed.`);
-      return 1;
+      console.log(doctorLines(checks, styleFor()).join("\n"));
+      return doctorFailed(checks) ? 1 : 0;
     }
     case "up": {
       const handoff = process.env.FOREMAN_EXEC;

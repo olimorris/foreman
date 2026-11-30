@@ -39,7 +39,8 @@ export function versionCheck(out = run(["claude", "--version"]).stdout): Check {
   const version = out.match(/(\d+)\.(\d+)\.(\d+)/);
   const parts = version ? version.slice(1).map(Number) : [];
   const ok = parts.length === 3 && compare(parts, MIN_CLAUDE) >= 0;
-  return { name: "claude", ok, detail: ok ? parts.join(".") : `need ${MIN_CLAUDE.join(".")}+ for the messaging socket${version ? `, found ${parts.join(".")}` : ""}` };
+  if (ok) return { name: "claude version", ok, detail: parts.join(".") };
+  return { name: "claude version", ok, detail: `need ${MIN_CLAUDE.join(".")}+ for the messaging socket${version ? `, found ${parts.join(".")}` : ""}`, fix: "claude update" };
 }
 
 function compare(a: number[], b: number[]): number {

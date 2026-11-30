@@ -127,9 +127,9 @@ describe("Telegram pings", () => {
     const paired = () => ({ token: true, chats: ["1"], access: "" });
     const on = { telegram: { when: "the run is finished" } };
     expect(telegramChecks({}, [], paired)).toEqual([]);
-    expect(telegramChecks(on, [], paired)[0]).toMatchObject({ ok: false, detail: expect.stringContaining("/plugin install telegram@claude-plugins-official") });
-    expect(telegramChecks(on, ["telegram@x"], () => ({ token: false, chats: [], access: "" }))[0]).toMatchObject({ ok: false, detail: expect.stringContaining("/telegram:configure") });
-    expect(telegramChecks(on, ["telegram@x"], () => ({ token: true, chats: [], access: "" }))[0]).toMatchObject({ ok: false, detail: expect.stringContaining("/telegram:access pair") });
+    expect(telegramChecks(on, [], paired)[0]).toMatchObject({ ok: false, fix: "/plugin install telegram@claude-plugins-official" });
+    expect(telegramChecks(on, ["telegram@x"], () => ({ token: false, chats: [], access: "" }))[0]).toMatchObject({ ok: false, fix: expect.stringContaining("/telegram:configure") });
+    expect(telegramChecks(on, ["telegram@x"], () => ({ token: true, chats: [], access: "" }))[0]).toMatchObject({ ok: false, fix: expect.stringContaining("/telegram:access pair") });
     expect(telegramChecks(on, ["telegram@x"], paired)[0]).toMatchObject({ ok: true });
   });
 

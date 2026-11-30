@@ -105,12 +105,12 @@ export function herdrChecks(exec: Exec): Check[] {
   const recent = found !== undefined && versionAtLeast(found);
   const running = serverRunning(exec(["herdr", "status", "server"]).stdout);
   return [
-    {
-      name: "herdr version",
-      ok: recent,
-      detail: recent ? found!.join(".") : `need Herdr ${MIN_VERSION.join(".")}+, found ${found?.join(".") ?? "an unknown version"} - run herdr update`,
-    },
-    { name: "herdr server", ok: running, detail: running ? "running" : "not running - start Herdr with herdr, then run foreman from a Herdr pane" },
+    recent
+      ? { name: "herdr version", ok: true, detail: found!.join(".") }
+      : { name: "herdr version", ok: false, detail: `need Herdr ${MIN_VERSION.join(".")}+, found ${found?.join(".") ?? "an unknown version"}`, fix: "herdr update" },
+    running
+      ? { name: "herdr server", ok: true, detail: "running" }
+      : { name: "herdr server", ok: false, detail: "not running", fix: "start Herdr with herdr, then run foreman from a Herdr pane" },
   ];
 }
 
