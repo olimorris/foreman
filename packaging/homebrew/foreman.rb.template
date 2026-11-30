@@ -9,7 +9,7 @@ class Foreman < Formula
   depends_on "gh"
   depends_on "jq"
   depends_on :macos
-  depends_on "oven-sh/bun/bun"
+  depends_on "bun"
 
   def install
     libexec.install ".claude-plugin", "bin", "prompts", "scripts", "skills", "src"
