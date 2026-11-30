@@ -73,14 +73,14 @@ test("the AI Usage line says AI made the PR and never who merges it", () => {
   expect(packet(approve)).not.toMatch(/merges it/);
 });
 
-test("deliver writes the same line at every merging level and with a protected path", () => {
+test("deliver writes the same line at every autonomy.merging.maxRisk and with a protected path", () => {
   const { repo, commit } = setup(["T1"]);
   commit("T1");
   writeRound(repo, "T1", 1, { verdict: approve });
   updateTask(repo, "T1", { reviews: 1 });
   const usage = () => readFileSync(deliver(repo, "T1", { dryRun: true, title: "feat: greet" }).packet, "utf8");
   expect(usage()).toContain("AI made this PR.");
-  saveConfig(repo, { checkIns: { merging: 0 } });
+  saveConfig(repo, { autonomy: { merging: { maxRisk: "high" } } });
   expect(usage()).toContain("AI made this PR.");
   saveConfig(repo, { rules: { protect: ["*.txt"] } });
   expect(usage()).toContain("AI made this PR.");

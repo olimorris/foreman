@@ -404,7 +404,7 @@ export const ORCHESTRATOR_TOOLS: Tool[] = [
       push: bool("For write: false to commit without pushing or opening the PR"),
     }, ["action"]),
     (args, repo) => adr(repo, args)),
-  tool("ask", "Record a question that waits for the user: money, lost work, merging or closing a PR, a proposal that would break one of their never rules, or a call the repo's decisions level says to ask about. Returns its id, such as Q3. It waits until they answer, and the task carries on with whatever the question doesn't block. Decide everything else yourself.",
+  tool("ask", "Record a question that waits for the user: money, lost work, merging or closing a PR, a proposal that would break one of their never rules, or a call the repo's autonomy.decisions setting says to ask about. Returns its id, such as Q3. It waits until they answer, and the task carries on with whatever the question doesn't block. Decide everything else yourself.",
     schema({
       question: str("The question, as you'll ask it"),
       call: str("What you'd suggest, if you have a view"),

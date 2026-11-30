@@ -116,12 +116,12 @@ _Avoid_: health check, pre-check
 A run of your tests with every open task PR merged at once, to catch conflicts between them.
 _Avoid_: integration test, merge test
 
-**Check-in level**:
-How much Foreman does without asking you in one area, merging or decisions, from 0 (never asks) to 3 (asks about everything). Only you set it.
-_Avoid_: autonomy level, trust level, automerge (for the merging level)
+**Autonomy level**:
+How much Foreman does without asking you in one area, set in `autonomy`. For merging it's the riskiest PR Foreman merges itself, from "none" to "high". For decisions it's which calls the orchestrator asks you about, from "none" to "all". Only you set it. Not the same as the `decisions` group, which says where decisions are written down.
+_Avoid_: check-in level, trust level, automerge (for merging)
 
 **Automerge**:
-Foreman merging approved task PRs itself, within the merging level's risk, away from protected paths and never a breaking change.
+Foreman merging approved task PRs itself, within `autonomy.merging.maxRisk`, away from protected paths and never a breaking change.
 _Avoid_: auto-merge, autoland
 
 **Overage**:

@@ -132,12 +132,12 @@ describe("the always list", () => {
 describe("the never list", () => {
   const approve = JSON.stringify({ structured_output: { ...changes, verdict: "approve", issues: [] } });
 
-  async function promptWith(never?: string[], merging?: 0 | 1 | 2 | 3) {
+  async function promptWith(never?: string[], maxRisk?: "none" | "low" | "medium" | "high") {
     const repo = tempRepo();
     withTasks(repo, (ts) => ts.push({ id: "T1", status: "done", branch: "main", base: "main", worktree: repo.root, owns: ["src/"], socket: "/nonexistent.sock", createdAt: "" }));
     mkdirSync(join(repo.foreman, "tasks", "T1"), { recursive: true });
     writeFileSync(join(repo.foreman, "tasks", "T1", "brief.md"), "## Intent\n\nx\n");
-    saveConfig(repo, { budget: {}, ...(never ? { rules: { never } } : {}), ...(merging !== undefined ? { checkIns: { merging } } : {}) });
+    saveConfig(repo, { budget: {}, ...(never ? { rules: { never } } : {}), ...(maxRisk !== undefined ? { autonomy: { merging: { maxRisk } } } : {}) });
     expect(await runReview(repo, "T1", { reviewer: () => ({ code: 0, stdout: approve, stderr: "" }), say: () => {} })).toStartWith("approve");
     return readFileSync(roundFiles(roundDir(repo, "T1", 1)).prompt, "utf8");
   }
@@ -147,11 +147,11 @@ describe("the never list", () => {
     expect(prompt).toContain("- This repo's never list. A change that breaks one of these is an issue:\n  - Merge a release PR. The user cuts every release.\n");
   });
 
-  test("below merging 3, tells the reviewer that approving can merge the PR", async () => {
-    const line = "The merging level is 2, so approving can mean Foreman merges this PR once its checks pass.";
-    expect(await promptWith(["Merge a PR that changes a migration"], 2)).toContain(line);
-    expect(await promptWith(["Merge a PR that changes a migration"], 3)).not.toContain("The merging level");
-    expect(await promptWith(["Merge a PR that changes a migration"])).not.toContain("The merging level");
+  test("when Foreman can merge, tells the reviewer that approving can merge the PR", async () => {
+    const line = 'autonomy.merging.maxRisk is "low", so approving can mean Foreman merges this PR once its checks pass.';
+    expect(await promptWith(["Merge a PR that changes a migration"], "low")).toContain(line);
+    expect(await promptWith(["Merge a PR that changes a migration"], "none")).not.toContain("so approving can mean");
+    expect(await promptWith(["Merge a PR that changes a migration"])).not.toContain("so approving can mean");
   });
 
   test("adds nothing to the prompt when it's missing or empty", async () => {
@@ -176,7 +176,7 @@ describe("breaking changes", () => {
   test("the reviewer judges against the repo's definition and surface", async () => {
     const prompt = await promptWith({ means: "Any API change that isn't backwards compatible", surface: ["CLI commands and flags", "config keys"] });
     expect(prompt).toContain(`- Breaking: A breaking change in this repo means what the user said: "Any API change that isn't backwards compatible". Its public surface is CLI commands and flags, config keys.`);
-    expect(prompt).toContain("Foreman won't merge a PR you mark breaking, at any merging level.");
+    expect(prompt).toContain("Foreman won't merge a PR you mark breaking, whatever autonomy.merging.maxRisk says.");
   });
 
   test("without a definition, the reviewer judges against a user's existing setup", async () => {

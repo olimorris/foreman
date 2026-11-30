@@ -19,18 +19,18 @@ When `decisions.record` is `"ledger"` in `.foreman/config.json`, the user chose 
 A watcher line `proposed T1: D4 <title>` means a worker proposed one. T1 stays running while you decide. Read `.foreman/decisions/D4.md`, then:
 
 - **Already settled** (an accepted decision or ADR covers it, or the brief's intent answers it): call `reject` with a reason that points at the record, e.g. "ADR 35 already says one file per layer".
-- **Only a local choice**: reject with a reason telling the worker to decide inside its own paths. At decisions level 3, ask the user first, as for a cross-cutting one.
+- **Only a local choice**: reject with a reason telling the worker to decide inside its own paths. When `autonomy.decisions` is "all", ask the user first, as for a cross-cutting one.
 - **Really an edit outside the worker's paths** (it needs a file it doesn't own, and nothing other tasks rely on changes): reject it, saying it isn't a decision, and call `own` for T1 with that file. `own` tells the worker it can edit it. If another task owns the file, `own` names it, so wait for that task to finish or ask its worker to make the change.
-- **Cross-cutting**: the decisions level in your session-start context says whether you ask the user or decide it yourself:
-  - 0: decide it yourself.
-  - 1, the default: ask when accepting it would make a breaking change, by the repo's definition in your session-start context, with no backwards-compatible route, or it covers a protected path. Decide the rest, including one that reverses an accepted decision or ADR.
-  - 2: also ask when accepting it would reverse an accepted decision or ADR, or it changes what a person sees or uses, such as CLI output, config, UI or an API.
-  - 3: ask about every proposal.
+- **Cross-cutting**: `autonomy.decisions` in your session-start context says whether you ask the user or decide it yourself:
+  - "none": decide it yourself.
+  - "breaking", the default: ask when accepting it would make a breaking change, by the repo's definition in your session-start context, with no backwards-compatible route, or it covers a protected path. Decide the rest, including one that reverses an accepted decision or ADR.
+  - "visible": also ask when accepting it would reverse an accepted decision or ADR, or it changes what a person sees or uses, such as CLI output, config, UI or an API.
+  - "all": ask about every proposal.
 
   To ask, record the question with `ask`, giving the question, the `decision` D4 and your recommended answer as `call`, then ask the user. Put the question first, with the options in a line each. The worker carries on with whatever the decision doesn't block, so don't hold anything else up. Accept or reject as they say, which records their answer to the question on its own.
 
   To decide it yourself, do it now. Make the call that best serves the user's intent and the plan. To reject, give a reason the worker can act on. To accept, rewrite the title and body to the repo's ADR rules. With an `adr` skill, write the body in its format, with its sections in its order, and leave out the title line and status, since `adr` with the action `write` adds those. Call `accept` with the `decision` D4, the `title` (the decision, and what it protects), the rewritten `body` as text, and the `paths` it covers, such as `src/export/**`. Add `supersedes` with the ADR numbers it reverses, and `slug` when the repo's filenames use a style the default slug won't match.
-- **It would break one of the user's never rules**: this one waits for the user at every level, 0 included. Record the question with `ask`, giving the question and the `decision` D4, then ask them. Put the question first, with the options in a line each. Accept or reject as they say, which records their answer to the question on its own.
+- **It would break one of the user's never rules**: this one waits for the user whatever `autonomy.decisions` says, "none" included. Record the question with `ask`, giving the question and the `decision` D4, then ask them. Put the question first, with the options in a line each. Accept or reject as they say, which records their answer to the question on its own.
 
 Accepting a worker's proposal without asking records it as Foreman's call. It shows in the proposer's PR under Decisions, and in the run summary, so the user checks it when they review. Approving the PR agrees with it.
 

@@ -137,12 +137,12 @@ test("a short pane keeps the Up next rows that fit and counts the rest", () => {
   expect(render(many, 60).filter((l) => l.includes("all 4 worker slots are busy"))).toHaveLength(8);
 });
 
-test("an open PR that the merging level leaves with the user for its risk says so under Ready to merge", () => {
-  const held = { ...sample, tasks: [row(task("T5", "pr-open", { pr: 7 }), { title: "show tag colours", risk: "medium", hold: "waits for you: risk medium is above merging 2, where Foreman merges low-risk PRs" })] };
+test("an open PR that autonomy.merging.maxRisk leaves with the user for its risk says so under Ready to merge", () => {
+  const held = { ...sample, tasks: [row(task("T5", "pr-open", { pr: 7 }), { title: "show tag colours", risk: "medium", hold: 'waits for you: risk medium is above maxRisk "low", where Foreman merges low-risk PRs' })] };
   const lines = render(held, 100);
   const at = lines.findIndex((l) => l.includes("#7 risk medium"));
   expect(lines[at - 1]).toContain("READY TO MERGE");
-  expect(lines[at + 1]).toMatch(/^ +waits for you: risk medium is above merging 2, where Foreman merges low-risk PRs$/);
+  expect(lines[at + 1]).toMatch(/^ +waits for you: risk medium is above maxRisk "low", where Foreman merges low-risk PRs$/);
 });
 
 test("an open PR that touches a protected path says so under Ready to merge", () => {
@@ -171,8 +171,8 @@ test("the pane says nothing about a running watcher, and ends the spend line wit
 });
 
 test("a setting the user has to fix shows in red under the spend line", () => {
-  const settings = [{ line: "checkIns.decisions in .foreman/config.json must be 0, 1, 2 or 3, not 9" }];
+  const settings = [{ line: 'autonomy.decisions in .foreman/config.json must be "none", "breaking", "visible" or "all", not 9' }];
   const lines = render({ ...sample, settings }, 60, true);
-  expect(lines[3]).toStartWith("\x1b[31mcheckIns.decisions");
+  expect(lines[3]).toStartWith("\x1b[31mautonomy.decisions");
   for (const l of render({ ...sample, settings }, 40)) expect(l.length).toBeLessThanOrEqual(40);
 });

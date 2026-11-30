@@ -4,7 +4,7 @@ import { defaultConvention, detectAdr, type AdrConvention } from "./adr.ts";
 import type { InterviewLaunch } from "./agent.ts";
 import { agent, agentName } from "./agents/index.ts";
 import { baseRef } from "./base.ts";
-import { adrConvention, breakingOf, checkIns, DEFAULT_BREAKING, ledgerOnly, levelMeaning, loadConfig, neverRules, saveConfig, type Breaking, type Config, type Decisions, type Level } from "./config.ts";
+import { adrConvention, ASK_ABOUT, autonomy, breakingOf, DEFAULT_BREAKING, decisionsMeaning, ledgerOnly, loadConfig, MAX_RISKS, mergingMeaning, neverRules, saveConfig, type AskAbout, type Breaking, type Config, type Decisions, type MaxRisk } from "./config.ts";
 import { budgetOf, overageLine, parseOverage } from "./cost.ts";
 import { toolServer } from "./mcp.ts";
 import { defaultBase, pluginRoot, type Repo } from "./paths.ts";
@@ -15,15 +15,15 @@ import { snapshot } from "./snapshot.ts";
 export type Recording = { kind: "existing"; dir: string } | { kind: "new"; dir: string } | { kind: "ledger" };
 
 /** What the interview session proposes. The CLI writes it only once the user confirms. An overage of "" means none, and an empty breaking means the default definition. */
-export type Proposal = { merging: Level; decisions: Level; overage: string; recording: Recording; breaking: Breaking; never: string[] };
+export type Proposal = { merging: MaxRisk; decisions: AskAbout; overage: string; recording: Recording; breaking: Breaking; never: string[] };
 
 export const NEW_ADR_DIR = "docs/decisions";
 
 const proposalFile = (repo: Repo) => join(repo.foreman, "interview.json");
 
-function level(value: unknown, area: "merging" | "decisions"): Level {
-  if (value === 0 || value === 1 || value === 2 || value === 3) return value;
-  throw new Error(`${area} must be 0, 1, 2 or 3, not ${JSON.stringify(value)}`);
+function word<T extends string>(value: unknown, allowed: readonly T[], name: string): T {
+  if (allowed.includes(value as T)) return value as T;
+  throw new Error(`${name} must be ${allowed.slice(0, -1).map((w) => `"${w}"`).join(", ")} or "${allowed.at(-1)}", not ${JSON.stringify(value)}`);
 }
 
 // The tool checks everything the CLI will write, so a mistake reaches the session, which can fix it with the user.
@@ -45,7 +45,7 @@ export function parseProposal(args: Record<string, unknown>, existing: string | 
   const means = String(args.breaking ?? "").trim();
   const surface = list(args.surface, "surface");
   const breaking: Breaking = { ...(means ? { means } : {}), ...(surface.length ? { surface } : {}) };
-  return { merging: level(args.merging, "merging"), decisions: level(args.decisions, "decisions"), overage: none ? "" : overage, recording, breaking, never: list(args.never, "never") };
+  return { merging: word(args.merging, MAX_RISKS, "merging"), decisions: word(args.decisions, ASK_ABOUT, "decisions"), overage: none ? "" : overage, recording, breaking, never: list(args.never, "never") };
 }
 
 // The never list is required, so a session that forgets it can't wipe the user's rules by proposing nothing.
@@ -106,8 +106,8 @@ export function proposalLines(repo: Repo, proposal: Proposal): string[] {
   const budget = budgetOf(repo);
   const was = (changed: boolean, before: string) => (changed ? ` (was ${before})` : "");
   return [
-    `Merging ${proposal.merging}: ${levelMeaning("merging", proposal.merging)}${was(now?.merging !== proposal.merging, now ? String(now.merging) : "unreadable")}`,
-    `Decisions ${proposal.decisions}: ${levelMeaning("decisions", proposal.decisions)}${was(now?.decisions !== proposal.decisions, now ? String(now.decisions) : "unreadable")}`,
+    `Merging "${proposal.merging}": ${mergingMeaning(proposal.merging)}${was(now?.maxRisk !== proposal.merging, now ? `"${now.maxRisk}"` : "unreadable")}`,
+    `Asking "${proposal.decisions}": ${decisionsMeaning(proposal.decisions)}${was(now?.decisions !== proposal.decisions, now ? `"${now.decisions}"` : "unreadable")}`,
     `${proposal.overage ? overageLine({ perTask: budget.perTask, plan: budget.plan, overage: proposal.overage }, true) : "No overage: a task and the plan stop at their limits"}${was((budget.overage ?? "") !== proposal.overage, budget.overage || "none")}`,
     `Decisions are recorded ${recordingWords(proposal.recording)}`,
     ...breakingLines(config, proposal.breaking),
@@ -135,7 +135,7 @@ function neverLines(config: Config, proposed: string[]): string[] {
 
 function safeLevels(config: Config) {
   try {
-    return checkIns(config);
+    return autonomy(config);
   } catch {
     return undefined;
   }
@@ -144,8 +144,10 @@ function safeLevels(config: Config) {
 /** Writes the proposal into .foreman/config.json, keeping every other setting. */
 export function applyProposal(repo: Repo, proposal: Proposal, existing: () => AdrConvention | undefined = () => existingAdr(repo)): Config {
   const config = loadConfig(repo);
+  // saveConfig merges one level deep, so autonomy.merging is rebuilt here to keep withoutChecks.
+  const merging = config.autonomy?.merging && typeof config.autonomy.merging === "object" ? config.autonomy.merging : {};
   return saveConfig(repo, {
-    checkIns: { merging: proposal.merging, decisions: proposal.decisions },
+    autonomy: { merging: { ...merging, maxRisk: proposal.merging }, decisions: proposal.decisions },
     budget: { overage: proposal.overage || undefined },
     decisions: decisionsFor(repo, proposal.recording, config, existing),
     rules: {
@@ -183,8 +185,8 @@ export function interviewMessage(repo: Repo, existing: AdrConvention | undefined
     "Load the foreman:interview skill and run the interview it describes.",
     "",
     "What this repo has now:",
-    levels ? `- Merging ${levels.merging}: ${levelMeaning("merging", levels.merging)}` : "- The check-in levels in .foreman/config.json can't be read, so treat them as not set",
-    levels ? `- Decisions ${levels.decisions}: ${levelMeaning("decisions", levels.decisions)}` : "",
+    levels ? `- autonomy.merging.maxRisk "${levels.maxRisk}": ${mergingMeaning(levels.maxRisk)}` : "- The autonomy settings in .foreman/config.json can't be read, so treat them as not set",
+    levels ? `- autonomy.decisions "${levels.decisions}": ${decisionsMeaning(levels.decisions)}` : "",
     `- Budget: ${budget.perTask !== undefined ? `$${budget.perTask} per task` : "no per-task limit"}, ${budget.plan !== undefined ? `$${budget.plan} for the plan` : "no plan limit"}, ${safeOverage(budget.overage)}`,
     `- Decisions are recorded ${currentRecording(config)}`,
     existing ? `- The base branch has an ADR folder at ${existing.dir}, with titles like "${existing.title}"` : "- The base branch has no ADR folder",
@@ -233,7 +235,7 @@ export function interviewLaunch(repo: Repo, existing: AdrConvention | undefined,
 
 export function interviewCommand(launch: InterviewLaunch): string[] {
   const coder = agent();
-  if (!coder.interview) throw new Error(`${coder.name} can't run foreman interview yet. Set checkIns, budget.overage, decisions, rules.breaking and rules.never in .foreman/config.json by hand`);
+  if (!coder.interview) throw new Error(`${coder.name} can't run foreman interview yet. Set autonomy, budget.overage, decisions, rules.breaking and rules.never in .foreman/config.json by hand`);
   return coder.interview(launch);
 }
 

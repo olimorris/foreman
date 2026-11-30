@@ -1,34 +1,32 @@
 import { describe, expect, test } from "bun:test";
 import { defaultConvention } from "../src/adr.ts";
-import { adrConvention, alwaysRules, breakingOf, checkInLines, checkIns, ledgerOnly, levelMeaning, loadConfig, movedKeyLines, neverRules, protectedGlobs, saveConfig, type Config, type Level } from "../src/config.ts";
+import { adrConvention, alwaysRules, ASK_ABOUT, autonomy, breakingOf, decisionsMeaning, ledgerOnly, loadConfig, MAX_RISKS, mergingMeaning, movedKeyLines, neverRules, protectedGlobs, saveConfig, type Config } from "../src/config.ts";
 import { gatherPane } from "../src/pane.ts";
 import { STALL_MINUTES } from "../src/watch.ts";
 import { tempRepo } from "./helpers.ts";
 import { overageLine, overageUsd, parseOverage } from "../src/cost.ts";
 
-describe("check-in levels", () => {
-  test("default to merging 3 and decisions 1", () => {
-    expect(checkIns({})).toEqual({ merging: 3, decisions: 1 });
-    expect(checkIns({ checkIns: { decisions: 0 } })).toEqual({ merging: 3, decisions: 0 });
+describe("autonomy", () => {
+  test('defaults to maxRisk "none" and decisions "breaking"', () => {
+    expect(autonomy({})).toEqual({ maxRisk: "none", decisions: "breaking" });
+    expect(autonomy({ autonomy: { decisions: "none" } })).toEqual({ maxRisk: "none", decisions: "none" });
+    expect(autonomy({ autonomy: { merging: { maxRisk: "medium" } } })).toEqual({ maxRisk: "medium", decisions: "breaking" });
   });
 
-  test("every level of every area has its meaning in words", () => {
-    for (const level of [0, 1, 2, 3] as Level[]) for (const area of ["merging", "decisions"] as const) expect(levelMeaning(area, level).length).toBeGreaterThan(10);
-    expect(levelMeaning("merging", 3)).toBe("you merge every PR");
-    expect(levelMeaning("merging", 2)).toBe("Foreman merges low-risk PRs");
-    expect(levelMeaning("decisions", 0)).toBe("the orchestrator never asks, and lists its calls in the PR");
-    expect(checkInLines({ merging: 3, decisions: 1 })).toEqual([
-      "Merging 3: you merge every PR",
-      "Decisions 1: the orchestrator asks only when a call would make a breaking change or touch a protected path",
-    ]);
+  test("every word has its meaning", () => {
+    for (const risk of MAX_RISKS) expect(mergingMeaning(risk).length).toBeGreaterThan(10);
+    for (const ask of ASK_ABOUT) expect(decisionsMeaning(ask).length).toBeGreaterThan(10);
+    expect(mergingMeaning("none")).toBe("you merge every PR");
+    expect(mergingMeaning("low")).toBe("Foreman merges low-risk PRs");
+    expect(decisionsMeaning("none")).toBe("the orchestrator never asks, and lists its calls in the PR");
   });
 
-  test("refuse a bad value with a line that names the setting", () => {
-    const bad = (checkIns: unknown) => ({ checkIns }) as Config;
-    expect(() => checkIns(bad({ merging: 4 }))).toThrow("checkIns.merging in .foreman/config.json must be 0, 1, 2 or 3, not 4");
-    expect(() => checkIns(bad({ decisions: "2" }))).toThrow('checkIns.decisions in .foreman/config.json must be 0, 1, 2 or 3, not "2"');
-    expect(() => checkIns(bad({ merging: 1.5 }))).toThrow("checkIns.merging");
-    expect(() => checkIns(bad([]))).toThrow("checkIns in .foreman/config.json must be an object");
+  test("refuses a bad value with a line that names the setting and the words it takes", () => {
+    const bad = (autonomy: unknown) => ({ autonomy }) as Config;
+    expect(() => autonomy(bad({ merging: { maxRisk: "lo" } }))).toThrow('autonomy.merging.maxRisk in .foreman/config.json must be "none", "low", "medium" or "high", not "lo"');
+    expect(() => autonomy(bad({ decisions: 2 }))).toThrow('autonomy.decisions in .foreman/config.json must be "none", "breaking", "visible" or "all", not 2');
+    expect(() => autonomy(bad([]))).toThrow("autonomy in .foreman/config.json must be an object");
+    expect(() => autonomy(bad({ merging: "low" }))).toThrow("autonomy.merging in .foreman/config.json must be an object");
   });
 });
 
@@ -118,8 +116,30 @@ describe("old keys", () => {
     const lines = (config: object) => movedKeyLines(config as Config);
     expect(lines({ adr: false })).toEqual(['.foreman/config.json still has "adr", which Foreman no longer reads. Move it to decisions.record, set to "ledger"']);
     expect(lines({ adr: { dir: "docs/adr" } })[0]).toEndWith('Move it to decisions.adr, with decisions.record set to "adr"');
-    expect(lines({ automerge: { allowNoChecks: true } })[0]).toEndWith("Move it to checkIns.allowNoChecks");
-    expect(lines({ automerge: { maxRisk: "low" } })[0]).toEndWith("Move it to checkIns.merging, where 2 merges low-risk PRs, 1 up to medium and 0 up to high");
+    expect(lines({ automerge: { allowNoChecks: true } })[0]).toEndWith("Move it to autonomy.merging.withoutChecks, set to true");
+    expect(lines({ automerge: { maxRisk: "low" } })[0]).toEndWith('Move it to autonomy.merging.maxRisk, set to "low"');
+  });
+
+  test("each checkIns key names its place under autonomy and the word for its old number", () => {
+    const lines = (checkIns: unknown) => movedKeyLines({ checkIns } as Config).map((l) => l.replace(/^.*"(checkIns[^"]*)".*Move it to /, "$1 -> "));
+    expect([0, 1, 2, 3].flatMap((merging) => lines({ merging }))).toEqual([
+      'checkIns.merging -> autonomy.merging.maxRisk, set to "high"',
+      'checkIns.merging -> autonomy.merging.maxRisk, set to "medium"',
+      'checkIns.merging -> autonomy.merging.maxRisk, set to "low"',
+      'checkIns.merging -> autonomy.merging.maxRisk, set to "none"',
+    ]);
+    expect([0, 1, 2, 3].flatMap((decisions) => lines({ decisions }))).toEqual([
+      'checkIns.decisions -> autonomy.decisions, set to "none"',
+      'checkIns.decisions -> autonomy.decisions, set to "breaking"',
+      'checkIns.decisions -> autonomy.decisions, set to "visible"',
+      'checkIns.decisions -> autonomy.decisions, set to "all"',
+    ]);
+    expect(lines({ allowNoChecks: false, merging: 9 })).toEqual([
+      "checkIns.allowNoChecks -> autonomy.merging.withoutChecks, set to false",
+      'checkIns.merging -> autonomy.merging.maxRisk, set to "none", "low", "medium" or "high"',
+    ]);
+    expect(lines({})).toEqual(["checkIns -> autonomy"]);
+    expect(movedKeyLines({ checkIns: { decisions: 1 } } as Config)).toEqual(['.foreman/config.json still has "checkIns.decisions", which Foreman no longer reads. Move it to autonomy.decisions, set to "breaking"']);
   });
 
   test("the new shape gets no lines", () => {

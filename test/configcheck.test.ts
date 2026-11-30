@@ -14,7 +14,7 @@ const everySetting: Required<Config> = {
   models: { orchestrator: "opus", worker: "sonnet", reviewer: "opus" },
   workers: { max: 3, stallMinutes: 12.5, stack: false },
   rules: { never: ["Merge a release PR"], always: [], protect: ["src/**"], breaking: { means: "a flag stops working", surface: ["CLI"] } },
-  checkIns: { merging: 0, decisions: 3, allowNoChecks: true },
+  autonomy: { merging: { maxRisk: "high", withoutChecks: true }, decisions: "all" },
   budget: { perTask: 5, plan: 50, tasks: { "my-task": 2.5 }, overage: "$5", prices: { "claude-opus": { input: 15, output: 75, cacheRead: 0 } } },
   tests: { command: "bun test", minutes: 10 },
   decisions: {
@@ -49,13 +49,21 @@ describe("checking .foreman/config.json", () => {
   });
 
   test("an unknown key suggests the closest one at its level", () => {
-    expect(checkConfig({ chekIns: {} })).toEqual(["chekIns isn't a setting Foreman reads. Did you mean checkIns?"]);
+    expect(checkConfig({ autonomi: {} })).toEqual(["autonomi isn't a setting Foreman reads. Did you mean autonomy?"]);
+    expect(checkConfig({ chekIns: {} })).toEqual(["chekIns isn't a setting Foreman reads. Did you mean autonomy?"]);
+    expect(checkConfig({ checkins: {} })).toEqual(["checkins isn't a setting Foreman reads. Did you mean autonomy?"]);
+    expect(checkConfig({ autonomy: { merging: { maxrisk: "low" } } })).toEqual(["autonomy.merging.maxrisk isn't a setting Foreman reads. Did you mean autonomy.merging.maxRisk?"]);
     expect(checkConfig({ budget: { pertask: 5 } })).toEqual(["budget.pertask isn't a setting Foreman reads. Did you mean budget.perTask?"]);
     expect(checkConfig({ telegram: { xyz: 1 } })).toEqual(["telegram.xyz isn't a setting Foreman reads. Foreman reads telegram.when"]);
   });
 
   test("a wrong value names the key, the value and what's allowed", () => {
-    expect(checkConfig({ checkIns: { merging: 5 } })).toEqual(["checkIns.merging is 5, but it must be 0, 1, 2 or 3"]);
+    expect(checkConfig({ autonomy: { merging: { maxRisk: "lo" } } })).toEqual(['autonomy.merging.maxRisk is "lo", but it must be "none", "low", "medium" or "high"']);
+    expect(checkConfig({ autonomy: { merging: { maxRisk: 2, withoutChecks: "yes" }, decisions: 1 } })).toEqual([
+      'autonomy.merging.maxRisk is 2, but it must be "none", "low", "medium" or "high"',
+      'autonomy.merging.withoutChecks is "yes", but it must be true or false',
+      'autonomy.decisions is 1, but it must be "none", "breaking", "visible" or "all"',
+    ]);
     expect(checkConfig({ budget: { overage: "lots" } })).toEqual(['budget.overage is "lots", but it must be a percentage like "25%" or dollars like "$5"']);
     expect(checkConfig({ workers: { max: "two" } })).toEqual(['workers.max is "two", but it must be a whole number above 0']);
     expect(checkConfig({ workers: { max: 1.5, stallMinutes: 0 } })).toEqual(["workers.max is 1.5, but it must be a whole number above 0", "workers.stallMinutes is 0, but it must be a number above 0"]);
@@ -80,7 +88,7 @@ describe("checking .foreman/config.json", () => {
   });
 
   test("old top-level keys are left to their moved-key line", () => {
-    expect(checkConfig({ maxWorkers: 2, adr: false, automerge: {}, prScreenshots: "local" })).toEqual([]);
+    expect(checkConfig({ maxWorkers: 2, adr: false, automerge: {}, prScreenshots: "local", checkIns: { merging: 2 } })).toEqual([]);
   });
 });
 
@@ -101,8 +109,8 @@ describe("foreman doctor's config lines", () => {
   });
 
   test("each problem fails on its own line", () => {
-    expect(linesFor('{"checkIns": {"merging": 5}, "workers": {"max": "two"}}')).toEqual([
-      { name: "config", ok: false, detail: "checkIns.merging is 5, but it must be 0, 1, 2 or 3" },
+    expect(linesFor('{"autonomy": {"decisions": "some"}, "workers": {"max": "two"}}')).toEqual([
+      { name: "config", ok: false, detail: 'autonomy.decisions is "some", but it must be "none", "breaking", "visible" or "all"' },
       { name: "config", ok: false, detail: 'workers.max is "two", but it must be a whole number above 0' },
     ]);
     expect(linesFor("{")).toHaveLength(1);
@@ -110,5 +118,10 @@ describe("foreman doctor's config lines", () => {
 
   test("an old key gets only its moved-key line", () => {
     expect(linesFor('{"maxWorkers": 2}')).toEqual([{ name: "config", ok: false, detail: '.foreman/config.json still has "maxWorkers", which Foreman no longer reads. Move it to workers.max' }]);
+    expect(linesFor('{"checkIns": {"merging": 2, "decisions": 0, "allowNoChecks": true}}').map((l) => l.detail)).toEqual([
+      '.foreman/config.json still has "checkIns.merging", which Foreman no longer reads. Move it to autonomy.merging.maxRisk, set to "low"',
+      '.foreman/config.json still has "checkIns.decisions", which Foreman no longer reads. Move it to autonomy.decisions, set to "none"',
+      '.foreman/config.json still has "checkIns.allowNoChecks", which Foreman no longer reads. Move it to autonomy.merging.withoutChecks, set to true',
+    ]);
   });
 });

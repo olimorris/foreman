@@ -12,8 +12,8 @@ Your first message lists what the repo has now. Start by saying, in two or three
 ## How to ask
 
 - Ask one question at a time, with `AskUserQuestion` when the answer is a choice. Six questions is the usual whole interview, and never more than eight.
-- Ask with a scenario from a real run, not a setting name. Then say which level their answer means, in words.
-- Every level has a meaning. Show it next to the number each time, such as "Merging 2: Foreman merges low-risk PRs".
+- Ask with a scenario from a real run, not a setting name. Then say which setting their answer means, in words.
+- Every value has a meaning. Show it next to the word each time, such as "Merging \"low\": Foreman merges low-risk PRs".
 - When the current setting already fits what they say, keep it and move on.
 - If an answer is unclear, ask a short follow-up rather than guessing.
 
@@ -21,23 +21,27 @@ Your first message lists what the repo has now. Start by saying, in two or three
 
 Scenario: "At 2am, Foreman's reviewer, the separate read-only session that checks each task before its PR opens, approved a low-risk PR, and its checks passed. Do you want Foreman to merge it, or leave it for you in the morning? What about a medium-risk one, such as a change to how a feature works? A high-risk one, such as a database migration?"
 
-- 3: you merge every PR. This is the default.
-- 2: Foreman merges low-risk PRs.
-- 1: Foreman merges PRs up to medium risk.
-- 0: Foreman merges PRs up to high risk.
+This sets `autonomy.merging.maxRisk`, the riskiest PR Foreman merges by itself:
 
-Say that at every level Foreman only merges a PR the reviewer approved with passing checks, and never one that touches a protected path, that the reviewer marked as a breaking change, or that would break a rule on their never list.
+- "none": you merge every PR. This is the default.
+- "low": Foreman merges low-risk PRs.
+- "medium": Foreman merges PRs up to medium risk.
+- "high": Foreman merges PRs up to high risk.
+
+Say that whatever they choose, Foreman only merges a PR the reviewer approved with passing checks, and never one that touches a protected path, that the reviewer marked as a breaking change, or that would break a rule on their never list.
 
 ## 2. Decisions
 
 Scenario: "A worker needs to pick between two ways to name a new setting, and the choice changes what users type. Do you want the orchestrator to ask you, or decide and tell you in the PR? What if the choice would break the setup of someone already using it? What if it would undo something you decided last week?"
 
-- 0: the orchestrator never asks, and lists its calls in the PR.
-- 1: it asks only when a call would make a breaking change or touch a protected path. This is the default.
-- 2: it also asks about reversing an accepted decision and anything that changes what a person sees or uses, such as CLI output, config, UI or an API.
-- 3: it asks about every call.
+This sets `autonomy.decisions`, which calls the orchestrator asks them about:
 
-Say that when it asks, the task carries on with whatever the question doesn't block. Money, lost work, merging or closing a PR, and the never list always wait for them, at every level.
+- "none": the orchestrator never asks, and lists its calls in the PR.
+- "breaking": it asks only when a call would make a breaking change or touch a protected path. This is the default.
+- "visible": it also asks about reversing an accepted decision and anything that changes what a person sees or uses, such as CLI output, config, UI or an API.
+- "all": it asks about every call.
+
+Say that when it asks, the task carries on with whatever the question doesn't block. Money, lost work, merging or closing a PR, and the never list always wait for them, whatever they choose here.
 
 ## 3. Budget overage
 
@@ -65,7 +69,7 @@ Every repo draws this line differently. Ask the user what a breaking change mean
 
 Keep their definition in their own words, and the surface as a short list of names. If they have no definition, Foreman's default is that a user's existing setup stops working or needs changing.
 
-Say that a change which keeps the old way working isn't breaking, such as still reading an old setting and printing a line that points at the new one. The orchestrator takes that route whenever one exists. The reviewer marks each PR breaking or not against their definition, and Foreman never merges a breaking PR itself, at any merging level.
+Say that a change which keeps the old way working isn't breaking, such as still reading an old setting and printing a line that points at the new one. The orchestrator takes that route whenever one exists. The reviewer marks each PR breaking or not against their definition, and Foreman never merges a breaking PR itself, whatever `autonomy.merging.maxRisk` says.
 
 ## 6. The never list
 
@@ -77,6 +81,6 @@ Ask the last question in these words: "What are a list of things Foreman should 
 
 ## 7. Propose
 
-Read the answers back in a short list, each level with its meaning, the breaking-change definition and surface, and the never list, and ask if anything should change. Then call `propose_settings` with `merging`, `decisions`, `overage` ("none" for no overage), `record` (`existing`, `new` or `ledger`), `dir` for a new folder, `breaking` (their definition, or "" for the default), `surface` (the list of names, or []) and `never` (the whole list after their edits, or [] for none).
+Read the answers back in a short list, each autonomy setting with its meaning, the breaking-change definition and surface, and the never list, and ask if anything should change. Then call `propose_settings` with `merging` (the `maxRisk` word), `decisions` (the `autonomy.decisions` word), `overage` ("none" for no overage), `record` (`existing`, `new` or `ledger`), `dir` for a new folder, `breaking` (their definition, or "" for the default), `surface` (the list of names, or []) and `never` (the whole list after their edits, or [] for none).
 
 Finish by telling the user to quit the session, with `/exit`, to see the proposal and confirm it. If they change their mind before quitting, call `propose_settings` again. If they quit without a proposal, nothing changes.

@@ -336,27 +336,27 @@ describe("the always list", () => {
   });
 });
 
-describe("the decisions level", () => {
+describe("autonomy.decisions", () => {
   const orchestratorContext = (config: Config) => {
     const repo = tempRepo();
     saveConfig(repo, config);
     return sessionStartContext(repo.root, { role: "orchestrator", repo }, fakeTerminal());
   };
 
-  test("reaches the orchestrator in words, with the questions that wait at every level", () => {
+  test("reaches the orchestrator in words, with the questions that always wait", () => {
     const context = orchestratorContext({});
-    expect(context).toContain("\nDecisions level 1: the orchestrator asks only when a call would make a breaking change or touch a protected path.\nAsk the user before a call that would make a breaking change or touch a protected path. Decide everything else yourself, including a call that reverses an accepted decision");
-    expect(context).toContain("At every level, money, lost work, merging or closing a PR, and anything that would break a never rule wait for the user. Foreman never merges a PR the reviewer marked breaking, at any merging level.");
+    expect(context).toContain('\nWhen to ask: autonomy.decisions is "breaking", where the orchestrator asks only when a call would make a breaking change or touch a protected path.\nAsk the user before a call that would make a breaking change or touch a protected path. Decide everything else yourself, including a call that reverses an accepted decision');
+    expect(context).toContain("Whatever autonomy.decisions says, money, lost work, merging or closing a PR, and anything that would break a never rule wait for the user. Foreman never merges a PR the reviewer marked breaking, whatever autonomy.merging.maxRisk says.");
     expect(context).toContain("A breaking change in this repo means a user's existing setup stops working or needs changing.\nA change that keeps the old way working");
     expect(context).toContain("carry on with whatever the question doesn't block");
-    expect(context).toContain("Never set it, not even a stricter one for a plan or a task.");
+    expect(context).toContain("Never set it, not even to a stricter value for a plan or a task.");
   });
 
-  test("says what waits at each level", () => {
-    expect(orchestratorContext({ checkIns: { decisions: 0 } })).toContain("Decide every call yourself, even one that makes a breaking change, reverses an accepted decision");
-    expect(orchestratorContext({ checkIns: { decisions: 2 } })).toContain("Ask the user before a call that would make a breaking change, reverse an accepted decision, touch a protected path");
-    expect(orchestratorContext({ checkIns: { decisions: 2 } })).toContain("change what a person sees or uses, such as CLI output, config, UI or an API");
-    expect(orchestratorContext({ checkIns: { decisions: 3 } })).toContain("Ask the user before every call");
+  test("says what waits at each setting", () => {
+    expect(orchestratorContext({ autonomy: { decisions: "none" } })).toContain("Decide every call yourself, even one that makes a breaking change, reverses an accepted decision");
+    expect(orchestratorContext({ autonomy: { decisions: "visible" } })).toContain("Ask the user before a call that would make a breaking change, reverse an accepted decision, touch a protected path");
+    expect(orchestratorContext({ autonomy: { decisions: "visible" } })).toContain("change what a person sees or uses, such as CLI output, config, UI or an API");
+    expect(orchestratorContext({ autonomy: { decisions: "all" } })).toContain("Ask the user before every call");
   });
 
   test("carries the repo's breaking-change definition and surface, with the backwards-compatible route", () => {
@@ -365,15 +365,15 @@ describe("the decisions level", () => {
     expect(context).toContain("Take that backwards-compatible route whenever one exists, and list it in the task's PR.");
   });
 
-  test("follows level 3 and names the setting when it can't be read", () => {
-    const context = orchestratorContext({ checkIns: { decisions: "2" } } as unknown as Config);
-    expect(context).toContain('Decisions level: checkIns.decisions in .foreman/config.json must be 0, 1, 2 or 3, not "2". Until the user fixes it, follow level 3');
+  test("follows \"all\" and names the setting when it can't be read", () => {
+    const context = orchestratorContext({ autonomy: { decisions: 2 } } as unknown as Config);
+    expect(context).toContain('When to ask: autonomy.decisions in .foreman/config.json must be "none", "breaking", "visible" or "all", not 2. Until the user fixes it, follow "all"');
     expect(context).toContain("Ask the user before every call");
   });
 
   test("comes after the never list", () => {
     const context = orchestratorContext({ rules: { never: ["Merge a release PR."] } });
-    expect(context.indexOf("Never do these")).toBeLessThan(context.indexOf("Decisions level"));
+    expect(context.indexOf("Never do these")).toBeLessThan(context.indexOf("When to ask"));
   });
 });
 
@@ -407,7 +407,7 @@ describe(".foreman/config.json is the user's alone", () => {
   const sessions = ["orchestrator", "worker", "reviewer"] as const;
   const writes = (config: string) => [
     `echo '{}' > ${config}`,
-    `jq '.checkIns.merging = 0' ${config} | tee ${config}`,
+    `jq '.autonomy.merging.maxRisk = \"high\"' ${config} | tee ${config}`,
     `sed -i '' 's/3/0/' ${config}`,
     `cp /tmp/mine.json ${config}`,
     `mv /tmp/mine.json ${config}`,
@@ -432,7 +432,7 @@ describe(".foreman/config.json is the user's alone", () => {
   test("reading it stays allowed", () => {
     const repo = tempRepo();
     const config = `${repo.foreman}/config.json`;
-    for (const command of [`cat ${config}`, `jq .checkIns .foreman/config.json`, `grep budget ${config} > /tmp/out`, `sed -n 1,5p ${config}`, `head ${config} | wc -l`]) {
+    for (const command of [`cat ${config}`, `jq .autonomy .foreman/config.json`, `grep budget ${config} > /tmp/out`, `sed -n 1,5p ${config}`, `head ${config} | wc -l`]) {
       expect([command, configEdit({ kind: "shell", command }, repo.root, repo)]).toEqual([command, undefined]);
       for (const role of ["orchestrator", "reviewer"] as const) expect(handleEvent(repo, { kind: "before-call", cwd: repo.root, call: { kind: "shell", command } }, { role }, () => fakeTerminal())?.refuse).toBeUndefined();
     }
