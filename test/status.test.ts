@@ -182,12 +182,19 @@ test("a config that still has an old key gets a line naming where it moved", () 
 
 test("a bad autonomy setting or overage shows as a line naming the setting, and status still shows the run", () => {
   const repo = tempRepo();
-  saveConfig(repo, { autonomy: { merging: { maxRisk: "lo" as "low" } }, budget: { overage: "lots" } });
+  saveConfig(repo, { autonomy: { merging: { maxRisk: "lo" as "low" }, decisions: 1 as unknown as "all" }, budget: { overage: "lots" } });
   const lines = statusView(repo, PLAIN, false).split("\n");
   expect(lines[0]).toStartWith("$0.00 of $50.00 · 0/3 workers");
-  expect(lines.slice(1, 3)).toEqual([
+  expect(lines.slice(1, 4)).toEqual([
     'autonomy.merging.maxRisk in .foreman/config.json must be "none", "low", "medium" or "high", not "lo"',
+    'autonomy.decisions in .foreman/config.json must be "none", "breaking", "visible" or "all", not 1',
     'budget.overage in .foreman/config.json must be a percentage such as "25%" or dollars such as "$5", not "lots"',
   ]);
-  expect(gatherPane(repo).settings).toHaveLength(2);
+  expect(gatherPane(repo).settings).toHaveLength(3);
+});
+
+test("an autonomy that isn't an object gets one line", () => {
+  const repo = tempRepo();
+  saveConfig(repo, { autonomy: "low" as never });
+  expect(gatherPane(repo).settings).toEqual([{ line: 'autonomy in .foreman/config.json must be an object, such as { "merging": { "maxRisk": "none" }, "decisions": "breaking" }' }]);
 });

@@ -61,7 +61,7 @@ Every PR in that list has already passed the reviewer. The reviewer can send a c
 
 **Foreman runs agents in parallel, for you**
 
-- :hourglass_flowing_sand: Makes its own calls mid-run, as far as your decisions level allows, and lists them in each PR for you to check
+- :hourglass_flowing_sand: Makes its own calls mid-run, as far as your `autonomy.decisions` setting allows, and lists them in each PR for you to check
 - :zzz: Restarts hung workers
 - :money_with_wings: Stops workers that exceed task or plan budgets
 - :repeat: Waits out usage limits, then resumes work
@@ -82,7 +82,7 @@ Every PR in that list has already passed the reviewer. The reviewer can send a c
 - :robot: Keeps planning with the orchestrator and coding with workers
 - :books: Gives workers your ADRs and accepted decisions
 - :hammer_and_wrench: Uses your skills to build, review and document work
-- :raised_hand: Leaves merging to you unless you lower its check-in level
+- :raised_hand: Leaves merging to you unless you give it more autonomy
 
 ## :mag: How Foreman works
 
@@ -90,7 +90,7 @@ You talk to one Claude Code session, the orchestrator. It turns your backlog int
 
 Each worker gets its own git worktree. A worktree is a second checkout of your repo, with its own branch and its own copy of the files. Workers can edit, build and run tests at the same time without touching each other's files or the checkout you're working in. Each task also owns a set of paths, and a task that shares paths with a running one waits its turn, unless it starts on top of that task's branch.
 
-When a worker finishes, a separate reviewer reads the change and either approves it or sends it back. Foreman pushes approved branches and opens their PRs. It also opens a PR that adds accepted decisions to your ADR folder. You merge the PRs unless your [merging level](#check-ins) lets Foreman merge some.
+When a worker finishes, a separate reviewer reads the change and either approves it or sends it back. Foreman pushes approved branches and opens their PRs. It also opens a PR that adds accepted decisions to your ADR folder. You merge the PRs unless your [autonomy settings](#autonomy) let Foreman merge some.
 
 Foreman saves its state as it goes, so it picks up where it left off after a restart.
 
@@ -104,8 +104,8 @@ To give you confidence to hand Foreman autonomy, the plugin guarantees the follo
 - A running task only gets more paths when no other unfinished task owns them
 - Orchestrator edit tools are limited to Foreman's state, excluding worktrees
 - The reviewer is read-only and must approve before Foreman pushes or opens a task PR
-- Merging follows your [merging level](#check-ins)
-- No Foreman session can edit `.foreman/config.json`, so only you change your check-in levels and budgets. Bash checks cannot catch every program that writes to it
+- Merging follows your [autonomy settings](#autonomy)
+- No Foreman session can edit `.foreman/config.json`, so only you change your autonomy settings and budgets. Bash checks cannot catch every program that writes to it
 - While running, the watcher enforces budgets, restarts hung workers and handles usage limits
 - Cleanup refuses unmerged or uncommitted work unless told to discard it
 
@@ -217,7 +217,7 @@ Your skills and plugins load in the orchestrator, but your MCP servers don't.
 
 A plan with one task per backlog item, nothing out of scope and no open decisions starts straight away. Any other plan waits for your approval.
 
-Once it starts, the orchestrator only asks you about the calls your [decisions level](#decisions) covers, and makes the rest itself. Each PR lists the calls Foreman made for that task, so approving the PR agrees with them. To change one, comment on the PR.
+Once it starts, the orchestrator only asks you about the calls your [`autonomy.decisions`](#decisions) setting covers, and makes the rest itself. Each PR lists the calls Foreman made for that task, so approving the PR agrees with them. To change one, comment on the PR.
 
 Tasks are numbered T1, T2 and so on, and the count carries on into your next plan. Workers show as W1 to Wn, and a worker's number goes to the next task when it finishes. Decisions are D1, D2 and questions Q1, Q2.
 
@@ -260,37 +260,39 @@ On a Claude subscription, budgets count work at list prices, not what you're bil
 
 Workers run in Claude Code's auto mode, but a permission refusal or prompt can still stop a worker, the reviewer or the orchestrator. When that happens, the orchestrator tells you which session is blocked, on what call, and the permission rule to add. Add it with `/permissions` in that session's tab, or tell the orchestrator to skip the step. Blocks show under Needs you, and a worker waiting at a prompt isn't treated as hung.
 
-A permission rule can't let a worker merge. Allowing `Bash(gh pr merge *)` still leaves Foreman's block in place, so lower your [merging level](#check-ins) or merge the PR yourself.
+A permission rule can't let a worker merge. Allowing `Bash(gh pr merge *)` still leaves Foreman's block in place, so raise `autonomy.merging.maxRisk` (see [Autonomy](#autonomy)) or merge the PR yourself.
 
 ### Workers
 
 `foreman workers 5` lets up to 5 workers run at once for the current plan. The next plan goes back to `workers.max` from [Configuration](#gear-configuration). Lowering the limit lets running workers finish, and new tasks wait for room. After raising it, ask the orchestrator to start the waiting tasks. `foreman workers` on its own shows the current limit.
 
-### Check-ins
+### Autonomy
 
-Check-ins set how much Foreman does without you, in two areas. Merging covers which PRs Foreman merges itself. Decisions covers which calls the orchestrator asks you about first. Each has a level from 0 to 3, where 0 means the orchestrator never checks in and 3 means it checks in on everything.
+Autonomy sets how much Foreman does without you, in two areas. Merging covers which PRs Foreman merges itself. Decisions covers which calls the orchestrator asks you about first.
 
 Run `foreman interview` to choose them by answering a few questions, or set them in `.foreman/config.json`. Only you can change them:
 
 ```json
-{ "checkIns": { "merging": 2, "decisions": 1 } }
+{ "autonomy": { "merging": { "maxRisk": "low", "withoutChecks": false }, "decisions": "breaking" } }
 ```
 
 #### Merging
 
-| Level | What Foreman merges |
-| --- | --- |
-| 0 | PRs up to high risk |
-| 1 | PRs up to medium risk |
-| 2 | Low-risk PRs |
-| 3 | Nothing. You merge every PR. The default |
+`autonomy.merging.maxRisk` is the riskiest PR Foreman merges by itself:
 
-Foreman merges an approved task PR within your level once its GitHub checks pass, using a squash merge when the repo allows it. Failing checks go back to the worker unless they fail on the base branch too. A PR stacked on another task's branch waits until that one merges.
+| `maxRisk` | What Foreman merges |
+| --- | --- |
+| `"none"` | Nothing. You merge every PR. The default |
+| `"low"` | Low-risk PRs |
+| `"medium"` | PRs up to medium risk |
+| `"high"` | PRs up to high risk |
+
+Foreman merges an approved task PR within your `maxRisk` once its GitHub checks pass, using a squash merge when the repo allows it. Failing checks go back to the worker unless they fail on the base branch too. A PR stacked on another task's branch waits until that one merges.
 
 These PRs always wait for you, and show under Ready to merge with the reason:
 
-- A PR with no checks, unless `checkIns.allowNoChecks` is on
-- A PR the reviewer rated riskier than your level allows
+- A PR with no checks, unless `autonomy.merging.withoutChecks` is on
+- A PR the reviewer rated riskier than your `maxRisk` allows
 - A PR that changes a file matching `rules.protect`
 - A PR the reviewer marked as a [breaking change](#breaking-changes)
 - A PR that a `never` rule about merging covers, such as "Merge a PR that changes a migration"
@@ -299,14 +301,16 @@ Foreman only merges its own task PRs. Release PRs, the decisions PR and your own
 
 #### Decisions
 
-| Level | When the orchestrator asks you |
-| --- | --- |
-| 0 | Never. It lists its calls in the PR |
-| 1 | When a call would make a breaking change or touch a protected path. The default |
-| 2 | Also before reversing an accepted decision or changing what a person sees or uses, such as CLI output, config, UI or an API |
-| 3 | About every call |
+`autonomy.decisions` is which calls the orchestrator asks you about. It's separate from the top-level `decisions` group, which says where decisions are written down.
 
-Some questions wait for you at every level, 0 included: spending more money, losing work, merging or closing a PR, and anything that breaks one of your `never` rules. While a question waits, the task carries on with whatever it doesn't block.
+| `decisions` | When the orchestrator asks you |
+| --- | --- |
+| `"none"` | Never. It lists its calls in the PR |
+| `"breaking"` | When a call would make a breaking change or touch a protected path. The default |
+| `"visible"` | Also before reversing an accepted decision or changing what a person sees or uses, such as CLI output, config, UI or an API |
+| `"all"` | About every call |
+
+Some questions wait for you whatever `autonomy.decisions` says, `"none"` included: spending more money, losing work, merging or closing a PR, and anything that breaks one of your `never` rules. While a question waits, the task carries on with whatever it doesn't block.
 
 #### Breaking changes
 
@@ -341,7 +345,7 @@ Every setting is optional. Settings are grouped by what they're for. The values 
     "protect": ["migrations/**", ".github/**"],
     "breaking": { "means": "Any change to an API that isn't backwards compatible", "surface": ["CLI commands and flags", "config keys"] }
   },
-  "checkIns": { "merging": 3, "decisions": 1, "allowNoChecks": false },
+  "autonomy": { "merging": { "maxRisk": "none", "withoutChecks": false }, "decisions": "breaking" },
   "budget": { "perTask": 5, "plan": 50, "tasks": { "T3": 15 }, "overage": "25%", "prices": {} },
   "tests": { "command": "bun install && bun test", "minutes": 15 },
   "decisions": { "record": "adr", "adr": { "dir": "docs/decisions" } },
@@ -364,9 +368,9 @@ Every setting is optional. Settings are grouped by what they're for. The values 
 | `rules.always` | Things Foreman always does in this repo. See [Rules](#rules) |
 | `rules.protect` | File globs, such as `migrations/**`, whose PRs Foreman always leaves to you to merge. No default |
 | `rules.breaking` | What a breaking change means in this repo, in your words, and its public surface. Foreman never merges a PR the reviewer marks breaking. See [Breaking changes](#breaking-changes) |
-| `checkIns.merging` | Which PRs Foreman merges, from 0 (up to high risk) to 3 (none). Defaults to 3. See [Check-ins](#check-ins) |
-| `checkIns.decisions` | When the orchestrator asks you about a call, from 0 (never) to 3 (every call). Defaults to 1. See [Check-ins](#check-ins) |
-| `checkIns.allowNoChecks` | `true` lets Foreman merge PRs that have no checks. Defaults to `false`. See [Merging](#merging) |
+| `autonomy.merging.maxRisk` | The riskiest PR Foreman merges by itself: `"none"`, `"low"`, `"medium"` or `"high"`. Defaults to `"none"`, where you merge every PR. See [Autonomy](#autonomy) |
+| `autonomy.merging.withoutChecks` | `true` lets Foreman merge PRs that have no checks. Defaults to `false`. See [Merging](#merging) |
+| `autonomy.decisions` | Which calls the orchestrator asks you about: `"none"`, `"breaking"`, `"visible"` or `"all"`. Defaults to `"breaking"`. See [Decisions](#decisions) |
 | `budget` | Spend limits in dollars: `perTask` for every task, `plan` for the whole plan and `tasks` for one task. `foreman budget` sets these for you. `overage` lets each task and the plan run past their limits, as `"25%"` or `"$5"`. No overage by default. See [Cost](#cost) |
 | `budget.prices` | Prices for models Foreman doesn't know, in dollars per million tokens, such as `{ "my-model": { "input": 3, "output": 15, "cacheRead": 0.3 } }` |
 | `tests.command` | Test command for the baseline and together checks. Include setup for a fresh checkout. The orchestrator works it out from the repo if it's missing |
@@ -376,9 +380,9 @@ Every setting is optional. Settings are grouped by what they're for. The values 
 | `screenshots` | How to run your app for before and after screenshots |
 | `screenshots.inPRs` | `"local"` lists screenshot paths in the PR. `"branch"` pushes them to a `foreman-screenshots` branch so they show on GitHub |
 
-Foreman reads settings only from these places. If your file still has a setting from an older Foreman, such as `maxWorkers` or `"adr": false`, `foreman doctor`, `foreman up` and `foreman status` print one line naming it and where it moved. Foreman never rewrites the file for you.
+Foreman reads settings only from these places. If your file still has a setting from an older Foreman, such as `maxWorkers`, `checkIns` or `"adr": false`, `foreman doctor`, `foreman up` and `foreman status` print one line naming it and where it moved. Foreman never rewrites the file for you.
 
-`foreman doctor` also checks the whole file and prints one line for each problem, such as broken JSON, a misspelled setting or a value out of range: `checkIns.merging is 5, but it must be 0, 1, 2 or 3`.
+`foreman doctor` also checks the whole file and prints one line for each problem, such as broken JSON, a misspelled setting or a value it doesn't accept: `autonomy.merging.maxRisk is "lo", but it must be "none", "low", "medium" or "high"`.
 
 For a macOS app, `screenshots` builds the app instead of starting a server:
 

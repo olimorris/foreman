@@ -26,6 +26,6 @@ Don't nitpick. Raise only what the user would want fixed before merging.
 - `approve` when nothing needs fixing. `changes` otherwise.
 - `summary`: one sentence the orchestrator can show the user.
 - `risk`: low, medium or high for merging this, with one line in `risk_note` saying why.
-- `breaking`: true when the change is breaking by the repo's definition, false otherwise, with one line in `breaking_note` saying why. Foreman never merges a PR you mark breaking, at any merging level, so it waits for the user.
+- `breaking`: true when the change is breaking by the repo's definition, false otherwise, with one line in `breaking_note` saying why. Foreman never merges a PR you mark breaking, whatever the user's `autonomy.merging.maxRisk` says, so it waits for the user.
 - `decisions_touched`: the ADRs and decisions, such as D4, that the change relies on or proposes.
 - `pr`: only when the prompt asks for a PR draft and you approve. Write the title and description the way the user's `pull-request` skill says. Foreman adds its own sections below your description, so don't repeat them.
