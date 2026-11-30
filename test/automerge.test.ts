@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { must } from "../src/exec.ts";
 import { checksOf, maxRisk, mergeMethod, mergesWithoutChecks, protectedHits, type Check, type Risk } from "../src/automerge.ts";
 import { protectedLines } from "../src/brief.ts";
 import { saveConfig, type MaxRisk } from "../src/config.ts";
@@ -6,7 +9,7 @@ import { loadPlan, parsePlan, savePlan, updatePlan } from "../src/plan.ts";
 import type { Repo } from "../src/paths.ts";
 import { withTasks, type Task } from "../src/state.ts";
 import { decide, type Suite } from "../src/outlook.ts";
-import { scan, type Clock, type Cursor, type PrState, type Probes, type TrackedPr } from "../src/watch.ts";
+import { repoCi, scan, type Clock, type Cursor, type PrState, type Probes, type TrackedPr } from "../src/watch.ts";
 import { tempRepo } from "./helpers.ts";
 
 const task = (id: string, extra: Partial<Task> = {}): Task => ({
@@ -19,14 +22,14 @@ const open = (extra: Partial<PrState> = {}): PrState => ({ state: "OPEN", commen
 const tracked: TrackedPr[] = [{ key: "T1", number: 41, base: "main" }];
 const start: Cursor = { events: {}, main: "aaa" };
 
-type Opts = { suites?: Suite[]; now?: number; maxRisk?: MaxRisk; approved?: boolean; noChecks?: boolean; risk?: Risk | null; breaking?: string; protect?: string[]; changed?: string[] | null | (() => string[]) };
+type Opts = { suites?: Suite[]; ci?: boolean; now?: number; maxRisk?: MaxRisk; approved?: boolean; noChecks?: boolean; risk?: Risk | null; breaking?: string; protect?: string[]; changed?: string[] | null | (() => string[]) };
 
 // risk null stands for an old verdict written before the reviewer gave one.
 function probes(pr: PrState, opts: Opts = {}): Probes {
   const verdict = { verdict: opts.approved === false ? ("changes" as const) : ("approve" as const), ...(opts.risk === null ? {} : { risk: opts.risk ?? "low" }), ...(opts.breaking ? { breaking: true, breaking_note: opts.breaking } : {}) };
   const changed = () => (typeof opts.changed === "function" ? opts.changed() : opts.changed === null ? undefined : opts.changed ?? []);
   const rules = { maxRisk: opts.maxRisk ?? "low", verdict, withoutChecks: opts.noChecks ?? false, protect: opts.protect ?? [], changed, now: opts.now ?? Date.now() };
-  return { events: () => [], mainSha: () => "aaa", alive: () => true, pr: () => pr, suites: () => opts.suites, outlook: (task, view) => decide(task, view, rules) };
+  return { events: () => [], mainSha: () => "aaa", alive: () => true, pr: () => pr, suites: () => opts.suites, ci: () => opts.ci, outlook: (task, view) => decide(task, view, rules) };
 }
 
 describe("merging approved PRs", () => {
@@ -97,6 +100,29 @@ describe("merging approved PRs", () => {
     expect(seen).toMatchObject({ merge: [], reasons: [] });
     const r = scan([task("T1")], seen.cursor, probes(open({ checks: [] }), { now: later, noChecks: true }), tracked, at(later));
     expect(r).toMatchObject({ merge: [{ id: "T1", number: 41, sha: "abc" }], reasons: [] });
+  });
+
+  test("in a repo with no CI, an approved PR with no checks merges after the wait for its checks, with withoutChecks off", () => {
+    const seen = scan([task("T1")], start, probes(open({ checks: [] }), { now: 0, ci: false }), tracked, at(0));
+    expect(seen).toMatchObject({ merge: [], reasons: [] });
+    const r = scan([task("T1")], seen.cursor, probes(open({ checks: [] }), { now: later, ci: false }), tracked, at(later));
+    expect(r).toMatchObject({ merge: [{ id: "T1", number: 41, sha: "abc" }], reasons: [] });
+    expect(r.cursor.prs!["41"]!.ci).toBe(false);
+  });
+
+  test("in a repo with CI, a PR with no checks still waits for the user, and one whose checks haven't registered yet waits for them", () => {
+    const seen = scan([task("T1")], start, probes(open({ checks: [] }), { now: 0, ci: true }), tracked, at(0));
+    expect(seen).toMatchObject({ merge: [], reasons: [] });
+    expect(scan([task("T1")], seen.cursor, probes(open({ checks: [] }), { now: later, ci: true }), tracked, at(later))).toMatchObject({ merge: [], reasons: ["no-checks T1 #41"] });
+    expect(scan([task("T1")], seen.cursor, probes(open({ checks: [] }), { now: later, ci: true, noChecks: true }), tracked, at(later)).merge).toEqual([{ id: "T1", number: 41, sha: "abc" }]);
+  });
+
+  test("a PR with checks, or with checks on their way, never asks whether the repo has CI", () => {
+    let asked = 0;
+    scan([task("T1")], start, { ...probes(open()), ci: () => (asked++, false) }, tracked);
+    const actions: Suite[] = [{ app: "github-actions", status: "queued", runs: 0 }];
+    scan([task("T1")], start, { ...probes(open({ checks: [] }), { suites: actions }), ci: () => (asked++, false) }, tracked);
+    expect(asked).toBe(0);
   });
 
   test("pending checks wait without waking the orchestrator", () => {
@@ -304,5 +330,42 @@ describe("protected paths", () => {
   test("every brief lists them, saying the PR then stays with the user", () => {
     expect(protectedLines({})).toEqual([]);
     expect(protectedLines({ rules: { protect: ["migrations/**", ".github/**"] } })).toEqual(["- Protected paths: `migrations/**`, `.github/**`. You can edit these, but a PR that touches one never automerges and stays with the user"]);
+  });
+});
+
+describe("telling whether a repo has CI", () => {
+  const commit = (repo: Repo, file: string, text: string) => {
+    mkdirSync(dirname(join(repo.root, file)), { recursive: true });
+    writeFileSync(join(repo.root, file), text);
+    must(["git", "-C", repo.root, "add", "."]);
+    must(["git", "-C", repo.root, "commit", "-qm", file]);
+  };
+
+  test("a workflow on the base that runs on pull requests means CI, without asking GitHub", () => {
+    const repo = tempRepo();
+    commit(repo, ".github/workflows/test.yml", "on:\n  pull_request:\n");
+    let asked = 0;
+    expect(repoCi(repo, "main", new Map(), () => (asked++, false))).toBe(true);
+    expect(asked).toBe(0);
+  });
+
+  test("with only release workflows, recent merged PRs decide, and the answer is asked once per base commit", () => {
+    const repo = tempRepo();
+    commit(repo, ".github/workflows/release.yml", "on:\n  push:\n    branches: [main]\n");
+    const cache = new Map<string, boolean>();
+    let asked = 0;
+    const merged = () => (asked++, false);
+    expect(repoCi(repo, "main", cache, merged)).toBe(false);
+    expect(repoCi(repo, "main", cache, merged)).toBe(false);
+    expect(asked).toBe(1);
+    commit(repo, "src/a.ts", "");
+    expect(repoCi(repo, "main", cache, () => true)).toBe(true);
+  });
+
+  test("when GitHub can't say, the answer is unknown and asked again next time", () => {
+    const repo = tempRepo();
+    const cache = new Map<string, boolean>();
+    expect(repoCi(repo, "main", cache, () => undefined)).toBeUndefined();
+    expect(repoCi(repo, "main", cache, () => false)).toBe(false);
   });
 });
