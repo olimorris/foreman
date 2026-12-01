@@ -312,7 +312,7 @@ These PRs always wait for you, and show under Ready to merge with the reason:
 - A PR the reviewer marked as a [breaking change](#breaking-changes)
 - A PR that a `never` rule about merging covers, such as "Merge a PR that changes a migration"
 
-Foreman only merges its own task PRs. Release PRs, the decisions PR and your own PRs stay with you.
+Foreman only merges its own task PRs and its own decisions PR, which only adds records to your decisions folder. Release PRs and your own PRs stay with you.
 
 #### Decisions
 

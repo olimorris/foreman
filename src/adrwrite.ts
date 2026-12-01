@@ -105,11 +105,12 @@ export function writeAdrs(repo: Repo, opts: WriteOptions): AdrBatch {
       writeFileSync(join(wt, f.file), f.content);
     }
     must(["git", "-C", wt, "add", "-A"]);
-    must(["git", "-C", wt, "commit", "-q", "-m", `docs: record decisions ${decisions.map((d) => d.id).join(", ")}`]);
+    const title = prTitle(decisions, recorded);
+    must(["git", "-C", wt, "commit", "-q", "-m", title]);
     let pr: number | undefined;
     if (opts.push) {
       must(["git", "-C", wt, "push", "-q", "-u", "origin", branch]);
-      const url = must(["gh", "pr", "create", "--base", opts.base, "--head", branch, "--title", prTitle(decisions), "--body", prBody(decisions, recorded)], { cwd: wt }).trim();
+      const url = must(["gh", "pr", "create", "--base", opts.base, "--head", branch, "--title", title, "--body", prBody(decisions, recorded)], { cwd: wt }).trim();
       pr = Number(url.match(/\/pull\/(\d+)/)?.[1]) || undefined;
     }
     for (const d of decisions) updateDecision(repo, d.id, { adr: { ...recorded[d.id]!, pr } });
@@ -120,7 +121,29 @@ export function writeAdrs(repo: Repo, opts: WriteOptions): AdrBatch {
   }
 }
 
-const prTitle = (ds: Decision[]) => (ds.length === 1 ? `docs: record decision "${ds[0]!.title}"` : `docs: record ${ds.length} decisions`);
+export const TITLE_LIMIT = 60;
+// A leading "While" or "If" reads badly after "on", and the clause after it names the topic.
+const LEADING = /^(while|when|if|since|because|although|whenever|once)\s+/i;
+const TRAILING = new Set(["the", "a", "an", "of", "to", "and", "or", "but", "for", "in", "on", "with", "is", "are", "so", "that", "as", "at", "by", "from"]);
+
+// Cuts a decision's title to a topic of at most `room` characters, at a word boundary and not on a dangling "the" or "of".
+export function topicOf(title: string, room: number): string {
+  let text = title.trim().replace(LEADING, "").split(/[,;:]/)[0]!.trim();
+  if (/^[A-Z][a-z]*(\s|$)/.test(text)) text = text[0]!.toLowerCase() + text.slice(1);
+  if (text.length > room) text = text.slice(0, room + 1).replace(/\s+\S*$/, "");
+  const words = text.split(/\s+/).filter(Boolean);
+  while (words.length > 1 && TRAILING.has(words.at(-1)!.toLowerCase())) words.pop();
+  return words.join(" ").slice(0, room).replace(/[\s.,;:!?"'()-]+$/, "");
+}
+
+// Short, since the title becomes the squash commit on the base branch. The full titles go in the description.
+export function prTitle(ds: Decision[], recorded: Recorded): string {
+  const numbers = ds.map((d) => recorded[d.id]!.number);
+  if (ds.length > 1) return `docs: record ADRs ${numbers[0]} to ${numbers.at(-1)}`;
+  const head = `docs: record ADR ${numbers[0]}`;
+  const topic = topicOf(ds[0]!.title, TITLE_LIMIT - head.length - " on ".length);
+  return topic ? `${head} on ${topic}` : head;
+}
 
 function prBody(ds: Decision[], recorded: Recorded): string {
   return [

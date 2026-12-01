@@ -17,7 +17,7 @@ import { taskDir } from "./paths.ts";
 import { inFlight, loadTasks, type Task } from "./state.ts";
 import { next, tabOpen, transition, type Event } from "./lifecycle.ts";
 import { checksOf, mergePr, repoMergeMethod, type Check, type Merge, type MergeMethod } from "./automerge.ts";
-import { checksComing, hasCi, outlook, tooRiskyText, type Outlook, type Suite } from "./outlook.ts";
+import { checksComing, decisionsHoldLine, decisionsOutlook, hasCi, outlook, tooRiskyText, type DecisionsOutlook, type Outlook, type Suite } from "./outlook.ts";
 import { blockLine, syncBlocks, type PermissionBlock } from "./permissions.ts";
 import { busy, commandName, isWorker, pidAlive, processesIn, sample, tidy, unstoppableLine, type CpuSample, type Proc } from "./procs.ts";
 import { andList, clip } from "./text.ts";
@@ -43,6 +43,7 @@ export type Probes = {
   processes?(task: Task): Proc[];
   limit?(task: Task): LimitHit | undefined;
   outlook?(task: Task, pr: PrState): Outlook;
+  decisions?(pr: PrState, number: number): DecisionsOutlook;
   blocks?(): PermissionBlock[];
   spend?(tasks: Task[]): Spend;
   deliveredAt?(task: Task): number | undefined;
@@ -114,14 +115,18 @@ export function scan(tasks: Task[], cursor: Cursor, probes: Probes, prs: Tracked
     const seenAt = seen?.sha === polled.sha && seen?.seenAt !== undefined ? seen.seenAt : (clock?.now ?? Date.now());
     const task = tasks.find((t) => t.id === key);
     // Only a task PR with no checks asks, so PRs with checks cost no extra gh call.
-    const bare = !!task && !polled.checks?.length && !!polled.sha;
+    const bare = (!!task || key === "decisions") && !polled.checks?.length && !!polled.sha;
     const coming = bare ? checksComing(probes.suites?.(polled.sha!)) : undefined;
-    const ci = bare && !coming ? probes.ci?.(polled.base ?? task!.base) : undefined;
+    const ci = bare && !coming ? (polled.base ?? task?.base) ? probes.ci?.((polled.base ?? task?.base)!) : undefined : undefined;
     const now: PrState = { ...polled, seenAt, ...(coming === undefined ? {} : { checksComing: coming }), ...(ci === undefined ? {} : { ci }) };
     if (seen && now.comments > seen.comments) reasons.push(`pr-comments ${key} #${number} (+${now.comments - seen.comments})`);
     if (now.state === "MERGED" && seen?.state !== "MERGED") reasons.push(base && now.base && now.base !== base ? `merged-early ${key} #${number} into ${now.base}` : `merged ${key} #${number}`);
     if (now.state === "CLOSED" && seen?.state !== "CLOSED") reasons.push(`closed ${key} #${number}${stackedOnto(tasks, key)}`);
     next.prs![`${number}`] = now;
+    if (key === "decisions" && probes.decisions && now.sha) {
+      decisionsPass(next, number, now, probes.decisions(now, number), clock?.now ?? Date.now(), reasons, merge);
+      continue;
+    }
     if (!task || !probes.outlook || !now.sha) continue;
     forgetBefore(next, number, probes.deliveredAt?.(task));
     const o = probes.outlook(task, now);
@@ -165,6 +170,16 @@ export function scan(tasks: Task[], cursor: Cursor, probes: Probes, prs: Tracked
   const stop = checkBudget(probes.spend?.(tasks), next, reasons);
   const { pause, resume, notice } = waitOutLimit(tasks, next, working, reasons, clock?.now);
   return { reasons, cursor: next, closed, nudge, restart, pause, resume, merge, stop, sync: syncNow, notice };
+}
+
+// The decisions PR has no worker to send a failure back to, so anything that stops the merge goes to the orchestrator for the user.
+function decisionsPass(cursor: Cursor, number: number, pr: PrState, o: DecisionsOutlook, at: number, reasons: string[], merge: Merge[]): void {
+  if (o.state === "merge") {
+    delete cursor.reported![`${number}`];
+    const refused = cursor.refusedAt![`${number}`];
+    if (refused === undefined || at - refused >= MERGE_RETRY_MS) merge.push({ id: "decisions", number, sha: pr.sha! });
+  } else if (o.state === "user") report(cursor, number, `decisions-waits decisions #${number}: ${decisionsHoldLine(o.hold)}`, at, reasons);
+  else if (o.state === "failing") report(cursor, number, `decisions-waits decisions #${number}: check ${o.failing.join(", ")} failed`, at, reasons);
 }
 
 // Each failure reaches the orchestrator once, however many polls see it, until its reason changes.
@@ -373,6 +388,18 @@ function ghPr(root: string, number: number): PrState | undefined {
   };
 }
 
+function ghFiles(root: string, number: number): string[] | undefined {
+  const r = run(["gh", "pr", "view", String(number), "--json", "files"], { cwd: root });
+  if (r.code !== 0) return undefined;
+  try {
+    const files = (JSON.parse(r.stdout) as { files?: { path: string }[] }).files ?? [];
+    // gh lists at most 100 files, so a full list may be missing some.
+    return files.length >= 100 ? undefined : files.map((f) => f.path);
+  } catch {
+    return undefined;
+  }
+}
+
 function ghSuites(root: string, sha: string): Suite[] | undefined {
   const r = run(["gh", "api", `repos/{owner}/{repo}/commits/${sha}/check-suites?per_page=100`], { cwd: root });
   if (r.code !== 0) return undefined;
@@ -443,6 +470,7 @@ export async function watchFor(repo: Repo, base: string, term: Terminal, { signa
     lastActivity: (task) => history(repo, task).lastReply(),
     limit: (task) => history(repo, task).limit(),
     outlook: (task, pr) => outlook(repo, task, pr),
+    decisions: (pr, number) => decisionsOutlook(repo, base, pr, () => ghFiles(repo.root, number)),
     deliveredAt: (task) => lastDelivered(repo, task.id),
     spend: (tasks) => ({ costs: tasks.map((t) => taskCost(repo, t)), plan: planSpend(repo, loadTasks(repo)), budget: budgetOf(repo) }),
   };
