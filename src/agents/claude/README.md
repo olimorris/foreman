@@ -46,6 +46,14 @@ Checked against Claude Code 2.1.332, with a throwaway interactive session in a s
 
 ### Permissions
 
+- Edit and Write permission rules, as Claude Code documents them at https://code.claude.com/docs/en/permissions (checked 2026-12-01), and how `pathrules.ts` reads them:
+  - The rules come from `permissions.ask` and `permissions.deny` in `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR/settings.json`), the repo's `.claude/settings.json` and `.claude/settings.local.json`. Deny beats ask and ask beats allow, across every file. The local file is gitignored, so it exists only in the main checkout, and a worktree session loads it from there.
+  - Only `Edit(path)` takes a path for editing. `Edit` covers every tool that edits files. A path on `Write`, `MultiEdit` or `NotebookEdit` is accepted but never matched, so only the bare tool name counts for those. A `Read(path)` deny rule also refuses edits to that path. A bare `Edit` rule, or `Edit(*)`, covers every path.
+  - Paths are gitignore patterns. `//path` is absolute from the filesystem root, `~/path` is from home, `/path` is from the settings source's anchor and `path` or `./path` is from the session's folder. The anchor is the primary working directory (the worker's worktree) for project and local settings, and `~/.claude` for user settings, so `/docs/**` in user settings means `~/.claude/docs/**`.
+  - A bare file name such as `project.yml` or `*.yml` matches at any depth. A pattern with a `/` in the middle, such as `src/gen/**` or `/src/**`, matches only at its anchor. A deny or ask `name/**` with a single folder name matches a folder called `name` at any depth. A pattern that matches a folder covers everything in it.
+  - A `!` pattern in a deny or ask list carves paths out of the relative rules before it in the same file, and can't reach a rule anchored with `/`, `~/` or `//`.
+  - Not checked: managed settings, `--settings` files, symlinks and Windows paths. We matched against the documentation only and haven't driven a real Claude Code session against each pattern shape.
+
 - Without `--allowedTools "Bash(foreman *)"`, the orchestrator has to ask before every `foreman` call. In `-p` mode that left the Stop guard and the blocked tool calls going round in a loop until the block budget ran out.
 - Workers inherit the user's global instructions. A rule like "never run git commit" overrides the worker's brief.
 - Auto mode's classifier blocked a worker's `git commit` even with `--allowedTools "Bash(git commit *)"`. Two things got in the way. In code mode the classifier judges the whole script before any allow rule is checked. And a chained command such as `git add && git commit && git log` only skips the classifier when every part matches an allow rule. What worked: launch workers with code mode off (`--settings '{"env":{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"0"}}'`) and grant the commit in the worker's first prompt, which the classifier counts as the user's intent.

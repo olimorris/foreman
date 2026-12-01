@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { findDecision, propose } from "../src/ledger.ts";
@@ -11,6 +11,8 @@ import { appendEvent } from "../src/events.ts";
 import { transition } from "../src/lifecycle.ts";
 import { ensureForeman } from "../src/paths.ts";
 import { findTask } from "../src/state.ts";
+import { statusText } from "../src/status.ts";
+import { PLAIN } from "../src/style.ts";
 import { ORCHESTRATOR_TOOLS } from "../src/tools/orchestrator.ts";
 import type { Role } from "../src/tools/tool.ts";
 import { toolServer } from "../src/mcp.ts";
@@ -198,6 +200,65 @@ test("spawn takes the brief as text and starts the worker with it", async () => 
   expect(t.owns).toEqual(["src/tags/", "docs/tags.md"]);
   expect(readFileSync(join(repo.foreman, "tasks", "T5", "brief.md"), "utf8")).toEndWith(brief);
   expect(term.labels).toEqual(["W1 · T5: add tags"]);
+});
+
+const askRules = (repo: Repo, permissions: object) => {
+  mkdirSync(join(repo.root, ".claude"), { recursive: true });
+  writeFileSync(join(repo.root, ".claude", "settings.local.json"), JSON.stringify({ permissions }));
+};
+
+describe("owned paths the user's permissions ask about or refuse", () => {
+  test("spawning a task that owns project.yml warns, and status lists it under Needs you until unblock", async () => {
+    const repo = crew({});
+    askRules(repo, { ask: ["Edit(project.yml)"] });
+    const { ok } = server(repo);
+    const out = await ok("spawn", { task: "T5", title: "feat: add tags", brief: "## Intent\nx\n\n## Spec\ny\n", owns: "project.yml src/tags/" });
+    expect(out).toContain("T5 owns `project.yml`, and `Edit(project.yml)` in .claude/settings.local.json makes its worker ask before every edit to it");
+    expect(out).toContain("Ask the user now, as a question");
+    expect(out).not.toContain("src/tags/`");
+    const status = statusText(repo, PLAIN);
+    expect(status).toMatch(/Needs you[\s\S]*T5[\s\S]*will ask for a permission/);
+    expect(status).toContain("will be asked before editing `project.yml`");
+    expect(await ok("unblock", { task: "T5" })).toContain("closed:");
+    expect(statusText(repo, PLAIN)).not.toContain("Needs you");
+  });
+
+  test("a deny rule says the worker can never edit the path", async () => {
+    const repo = crew({});
+    askRules(repo, { deny: ["Edit(project.yml)"] });
+    const { ok } = server(repo);
+    const out = await ok("spawn", { task: "T5", title: "feat: add tags", brief: "## Intent\nx\n\n## Spec\ny\n", owns: "project.yml" });
+    expect(out).toContain("so its worker can never edit it. Give that change to the user or drop it from the task.");
+    expect(statusText(repo, PLAIN)).toContain("can never edit `project.yml`");
+  });
+
+  test("next warns about the paths each planned task starts with", async () => {
+    const repo = crew({});
+    askRules(repo, { ask: ["Edit(src/T1/**)"] });
+    const { ok } = server(repo);
+    await ok("plan", { text: PLAN_TEXT });
+    await ok("plan", { approve: true });
+    const out = await ok("next");
+    expect(out).toContain("spawned T1:");
+    expect(out).toContain("T1 owns `src/T1/`, and `Edit(src/T1/**)` in .claude/settings.local.json");
+  });
+
+  test("own warns about the added path only", async () => {
+    const repo = crew();
+    askRules(repo, { ask: ["Edit(Package.swift)"] });
+    const { ok } = server(repo);
+    const out = await ok("own", { task: "T1", paths: "Package.swift docs/a.md" });
+    expect(out).toStartWith("T1 now owns Package.swift docs/a.md, and its worker has been told\n");
+    expect(out).toContain("T1 owns `Package.swift`");
+    expect(out).not.toContain("docs/a.md`");
+  });
+
+  test("a path no rule matches adds nothing to the result", async () => {
+    const repo = crew();
+    askRules(repo, { ask: ["Edit(project.yml)"] });
+    const { ok } = server(repo);
+    expect(await ok("own", { task: "T1", paths: "docs/a.md" })).toBe("T1 now owns docs/a.md, and its worker has been told");
+  });
 });
 
 test("spawn refuses an id that would write outside the task folders", async () => {
