@@ -189,7 +189,7 @@ test("outlook reads autonomy.merging, the verdict, the config and the changed fi
 describe("the decisions PR outlook", () => {
   const dpr = (extra: Partial<PrView> = {}): PrView => ({ state: "OPEN", base: "main", head: "foreman/decisions-202611301200", sha: "abc", checks: [pass], ...extra });
   const folders = ["docs/decisions", "docs/decisions/README.md", "docs/decisions/superseded"];
-  const drules = (extra: Partial<DecisionsRules> = {}): DecisionsRules => ({ maxRisk: "low", base: "main", withoutChecks: false, protect: [], folders, changed: () => ["docs/decisions/0207-a.md", "docs/decisions/superseded/0002-b.md", "docs/decisions/README.md"], now: 0, ...extra });
+  const drules = (extra: Partial<DecisionsRules> = {}): DecisionsRules => ({ maxRisk: "low", base: "main", withoutChecks: false, protect: [], never: [], folders, changed: () => ["docs/decisions/0207-a.md", "docs/decisions/superseded/0002-b.md", "docs/decisions/README.md"], now: 0, ...extra });
 
   test("merges at maxRisk low once its checks pass", () => {
     expect(decideDecisions(dpr(), drules())).toEqual({ state: "merge" });
@@ -218,6 +218,12 @@ describe("the decisions PR outlook", () => {
 
   test("respects rules.protect", () => {
     expect(decideDecisions(dpr(), drules({ protect: ["docs/decisions/superseded/**"] }))).toEqual({ state: "user", hold: { protected: ["docs/decisions/superseded/0002-b.md"] } });
+  });
+
+  test("waits for the user when a never rule may cover merging or decisions, since no reviewer reads it", () => {
+    expect(decideDecisions(dpr(), drules({ never: ["Merge a PR that changes a migration"] }))).toEqual({ state: "user", hold: { never: ["Merge a PR that changes a migration"] } });
+    expect(decideDecisions(dpr(), drules({ never: ["Edit the docs by hand"] }))).toEqual({ state: "user", hold: { never: ["Edit the docs by hand"] } });
+    expect(decideDecisions(dpr(), drules({ never: ["Add a dependency"] }))).toEqual({ state: "merge" });
   });
 
   test("with no checks, a repo with CI waits and one with no CI merges", () => {

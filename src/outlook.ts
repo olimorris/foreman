@@ -1,6 +1,6 @@
 import { detectAdr } from "./adr.ts";
 import { aboveRisk, changedFiles, latestVerdict, maxRisk, mergesWithoutChecks, protectedHits, type LatestVerdict, type PrView, type Risk } from "./automerge.ts";
-import { adrConvention, loadConfig, mergingMeaning, protectedGlobs, type MaxRisk } from "./config.ts";
+import { adrConvention, loadConfig, mergingMeaning, neverRules, protectedGlobs, type MaxRisk } from "./config.ts";
 import type { Repo } from "./paths.ts";
 import type { Task } from "./state.ts";
 
@@ -115,7 +115,7 @@ export function holdLine(hold: Hold): string {
 }
 
 // An empty outside list means the changed files couldn't be checked against the decisions folder.
-export type DecisionsHold = { outside: string[] } | { base: string; expected: string } | { protected: string[] } | { noChecks: true };
+export type DecisionsHold = { outside: string[] } | { base: string; expected: string } | { protected: string[] } | { never: string[] } | { noChecks: true };
 
 export type DecisionsOutlook =
   | { state: "merge" }
@@ -129,6 +129,7 @@ export type DecisionsRules = {
   base: string;
   withoutChecks: boolean;
   protect: string[];
+  never: string[];
   // The folder, its README and its superseded folder, or undefined when the repo's ADR folder is unknown.
   folders?: string[];
   changed(): string[] | undefined;
@@ -143,7 +144,7 @@ export function decisionsOutlook(repo: Repo, base: string, pr?: PrView, files?: 
   const config = loadConfig(repo);
   const conv = adrConvention(config) ?? detectAdr(repo.root);
   const folders = conv ? [conv.dir, ...(conv.readme ? [conv.readme] : []), ...(conv.supersededDir ? [conv.supersededDir] : [])] : undefined;
-  return decideDecisions(pr, { maxRisk: risk, base, withoutChecks: mergesWithoutChecks(repo), protect: protectedGlobs(config), folders, changed: files ?? (() => undefined), now: Date.now() });
+  return decideDecisions(pr, { maxRisk: risk, base, withoutChecks: mergesWithoutChecks(repo), protect: protectedGlobs(config), never: neverRules(config), folders, changed: files ?? (() => undefined), now: Date.now() });
 }
 
 // Any risk level lets the watcher merge it, since the PR only adds records, but "none" means the user merges everything.
@@ -160,7 +161,12 @@ export function decideDecisions(pr: PrView | undefined, rules: DecisionsRules): 
   return { state: "merge" };
 }
 
+// The decisions PR has no reviewer to read the never list, so a rule that may cover merging or decisions holds it for the user.
+export const NEVER_COVERS_DECISIONS = /merg|\bdocs?\b|\badrs?\b|decision/i;
+
 function decisionsHold(pr: PrView, rules: DecisionsRules): DecisionsHold | undefined {
+  const never = rules.never.filter((r) => NEVER_COVERS_DECISIONS.test(r));
+  if (never.length) return { never };
   if (pr.base !== rules.base) return { base: pr.base ?? "an unknown branch", expected: rules.base };
   const changed = rules.changed();
   if (!changed || !rules.folders) return { outside: [] };
@@ -173,6 +179,7 @@ function decisionsHold(pr: PrView, rules: DecisionsRules): DecisionsHold | undef
 export function decisionsHoldLine(hold: DecisionsHold): string {
   if ("base" in hold) return `it targets ${hold.base}, not the base branch ${hold.expected}`;
   if ("noChecks" in hold) return "no checks ran on it though the repo has CI, and autonomy.merging.withoutChecks is off";
+  if ("never" in hold) return `a never rule may cover it and nothing can check it without a reviewer: ${hold.never.join("; ")}`;
   if ("protected" in hold) return `it touches protected paths ${hold.protected.join(", ")}`;
   if (!hold.outside.length) return "its changed files couldn't be checked against the decisions folder";
   return `it changes files outside the decisions folder: ${hold.outside.slice(0, 5).join(", ")}${hold.outside.length > 5 ? ` and ${hold.outside.length - 5} more` : ""}`;
