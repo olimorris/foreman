@@ -59,8 +59,11 @@ export function decide(task: Task, pr: PrView | undefined, rules: Rules): Outloo
 
 // An empty list looks the same in a repo whose CI hasn't registered its checks yet and in one with no CI, so the head's check suites tell them apart.
 function checksMayStart(pr: PrView, now: number): boolean {
-  if (pr.checksComing !== undefined) return pr.checksComing;
-  return pr.seenAt !== undefined && now - pr.seenAt < CHECKS_GRACE_MS;
+  if (pr.checksComing) return true;
+  const fresh = pr.seenAt !== undefined && now - pr.seenAt < CHECKS_GRACE_MS;
+  // Apps like claude register an idle suite seconds before Actions registers its own, so idle suites alone don't end the wait in a repo with CI.
+  if (pr.checksComing === false) return pr.ci === true && fresh;
+  return fresh;
 }
 
 export type Suite = { app: string; status: string; runs: number };
