@@ -95,6 +95,15 @@ describe("the merge outlook", () => {
     expect(decide(task(), pr({ checks: [], seenAt: now, checksComing: false }), rules({ now, withoutChecks: true }))).toEqual({ state: "merge" });
   });
 
+  test("a fresh PR in a repo with CI keeps waiting when only idle app suites are registered, until the grace ends", () => {
+    const now = 10 * 60_000;
+    const idle = { checks: [], checksComing: false, ci: true };
+    expect(decide(task(), pr({ ...idle, seenAt: now - 10_000 }), rules({ now }))).toEqual({ state: "checks" });
+    expect(decide(task(), pr({ ...idle, seenAt: now - 10_000 }), rules({ now, withoutChecks: true }))).toEqual({ state: "checks" });
+    expect(decide(task(), pr({ ...idle, seenAt: now - 5 * 60_000 }), rules({ now }))).toEqual({ state: "user", hold: { noChecks: true } });
+    expect(decide(task(), pr({ ...idle, seenAt: now - 10_000, ci: false }), rules({ now }))).toEqual({ state: "merge" });
+  });
+
   test("in a repo with no CI, an approved PR with no checks merges once the wait for its checks ends, with withoutChecks off", () => {
     const now = 10 * 60_000;
     expect(decide(task(), pr({ checks: [], seenAt: now - 5 * 60_000, ci: false }), rules({ now }))).toEqual({ state: "merge" });
@@ -222,6 +231,13 @@ describe("the decisions PR outlook", () => {
 
   test("merges whatever the repo's never list says, since it only adds records", () => {
     expect(decideDecisions(dpr(), drules())).toEqual({ state: "merge" });
+  });
+
+  test("a fresh decisions PR in a repo with CI waits while only idle app suites are registered", () => {
+    const now = 10 * 60_000;
+    const idle = { checks: [], checksComing: false, ci: true };
+    expect(decideDecisions(dpr({ ...idle, seenAt: now - 10_000 }), drules({ now }))).toEqual({ state: "checks" });
+    expect(decideDecisions(dpr({ ...idle, seenAt: now - 5 * 60_000 }), drules({ now }))).toEqual({ state: "user", hold: { noChecks: true } });
   });
 
   test("with no checks, a repo with CI waits and one with no CI merges", () => {
