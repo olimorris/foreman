@@ -32,7 +32,10 @@ export function stillCounts(b: PermissionBlock, task?: Task): boolean {
 
 // A worker whose call was refused carries on with other work, so it's the label that says the task needs the user.
 export function permissionLabel(blocks: PermissionBlock[]): string {
-  return blocks.some((b) => b.kind === "prompt") ? "waiting at a permission prompt" : "needs a permission";
+  if (blocks.some((b) => b.kind === "prompt")) return "waiting at a permission prompt";
+  if (blocks.every((b) => b.kind === "will-ask")) return "will ask for a permission";
+  if (blocks.every((b) => b.kind === "will-refuse")) return "owns a path it can't edit";
+  return "needs a permission";
 }
 
 export function groupView<X extends { task: Task; hold?: string }>(items: X[], blocks: PermissionBlock[], waiting: WaitingTask[] = []): View<X & Entry> {

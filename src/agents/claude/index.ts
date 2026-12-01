@@ -7,6 +7,7 @@ import { history, limitHit } from "./history.ts";
 import { command, interviewCommand, reviewCommand } from "./launch.ts";
 import { send } from "./messages.ts";
 import { checkModel, modelName } from "./models.ts";
+import { pathFindings } from "./pathrules.ts";
 import { permissionWords, reviewerBlocks, settledInTranscript } from "./permissions.ts";
 import { pingContext, telegramChecks, telegramPlugins, telegramSetup } from "./telegram.ts";
 import { trust } from "./trust.ts";
@@ -31,6 +32,7 @@ export const claude: Agent = {
   readEvent,
   writeReply,
   permissionWords,
+  pathPermissions: pathFindings,
   pingContext: (when) => pingContext(when),
   trust: (dir, trusted) => trust(dir, trusted),
 };

@@ -4,6 +4,7 @@
 - Claude Code blocks you from running the `foreman` CLI.
 - A Stop hook blocks you from ending a turn while a task is in flight and no `watch` task is running.
 - Claude Code refuses a call outright in a worker's auto mode, and in the reviewer's `claude -p`, which can't ask. A `permission` line reads like `permission T5: W2 on T5 was blocked from running \`gh pr merge 41\` by auto mode. To allow it, add \`Bash(gh pr merge *)\` in /permissions in that worker's tab, or tell me to skip it.`
+- The rules a result names come from `permissions.ask` and `permissions.deny` in `~/.claude/settings.json`, and the repo's `.claude/settings.json` and `.claude/settings.local.json`. Workers in `.foreman/worktrees/<id>` load them too. Deny beats ask and ask beats allow, so no allow rule gets a worker past one, and restarting a worker waiting at such a prompt doesn't help.
 - When one of your own calls is refused, the rule to add goes in /permissions in this tab.
 - When Telegram pings are on and the user's words for when to ping cover being blocked or needing them, send the `permission` line there too.
 - The user's own skills load as `user-skills:<name>`, such as `user-skills:adr`.

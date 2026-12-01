@@ -12,7 +12,8 @@ export type Role = "worker" | "reviewer" | "orchestrator";
 export type Who = { role: Role; task?: string; worker?: string };
 
 // prompt: the session waits at a permission prompt. judged: the agent's own safety check refused the call. denied: refused because the session can't ask, as in a review.
-export type BlockKind = "prompt" | "judged" | "denied";
+// will-ask and will-refuse: a path the task owns that the user's permissions make the worker ask about, or never let it edit, found before the worker got there.
+export type BlockKind = "prompt" | "judged" | "denied" | "will-ask" | "will-refuse";
 
 // What the call does, so a block reads "running" or "editing" whatever the agent calls its tools.
 export type Action = "run" | "edit" | "read" | "search" | "fetch" | "use";
@@ -95,6 +96,8 @@ export function whoOf(b: Who): string {
 // The one line the orchestrator passes on to the user, naming the rule that would let the call through.
 export function blockLine(b: PermissionBlock): string {
   const who = whoOf(b);
+  if (b.kind === "will-ask") return `${who} will be asked before ${doing(b)}, by \`${b.rule}\` in ${b.reason}. Ask the user now, before the worker reaches that edit.`;
+  if (b.kind === "will-refuse") return `${who} can never edit \`${b.target}\`, since \`${b.rule}\` in ${b.reason} refuses it. Give that change to the user or drop it.`;
   const tab = b.role === "orchestrator" ? "this tab" : "that worker's tab";
   const words = agent().permissionWords(b);
   if (b.kind === "prompt") return `${who} is waiting at a permission prompt to ${doing(b, false)}. Answer it in ${tab}, or ${words.allow}.`;
@@ -104,6 +107,8 @@ export function blockLine(b: PermissionBlock): string {
 
 // A shorter form for status and the pane, which already name the task. The pane is narrow, so it shows each part on its own line.
 export function blockParts(b: PermissionBlock): string[] {
+  if (b.kind === "will-ask") return [`will be asked before ${doing(b)}`, `\`${b.rule}\` in ${b.reason}`];
+  if (b.kind === "will-refuse") return [`can never edit \`${b.target}\``, `\`${b.rule}\` in ${b.reason} refuses it`];
   if (b.kind === "prompt") return [`waiting at a permission prompt to ${doing(b, false)}`];
   const by = agent().permissionWords(b).by;
   return [`blocked from ${doing(b)}${by ? ` by ${by}` : ""}`, `allow it with ${b.rule}`];

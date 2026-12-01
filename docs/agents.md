@@ -68,6 +68,8 @@ Contract tasks go first. They're small tasks that set up a type, API or schema t
 
 When a worker needs a file outside its owned paths, the orchestrator gives it that file with the `own` tool. The worker can edit it straight away. `own` refuses a file another unfinished task owns and names that task, so two tasks still never edit the same files.
 
+When `spawn`, `next` or `own` gives a task paths, Foreman checks them against the permission rules a worker will load, before the worker reaches them. In Claude Code that means the `Edit` rules (and bare `Write`, plus `Read` deny rules) under `permissions.ask` and `permissions.deny` in `~/.claude/settings.json`, and in the repo's `.claude/settings.json` and `.claude/settings.local.json`. A glob or a folder counts when a file in it matches. A path matching an ask rule means the worker will wait at a permission prompt every time it edits it, and no allow rule gets past that, so the tool's result names the path, the rule and the settings file, and the orchestrator asks the user straight away. A path matching a deny rule means the worker can never edit it, so the orchestrator gives that change to the user or drops it. Either way the task shows under "Needs you" in `foreman status` and the pane, for example "will ask for a permission", until it finishes or the orchestrator closes it with `unblock` once the user has dealt with it. Foreman only names the rule. It never changes or suggests changes to anyone's permission settings.
+
 ## Decisions
 
 A decision is a rule that affects more than one task, like the shape of an API. Decisions are named D1, D2 and so on.

@@ -24,6 +24,7 @@ import { onModel, spawn } from "../spawn.ts";
 import { findTask, loadTasks } from "../state.ts";
 import { canHear, transition } from "../lifecycle.ts";
 import { restartedLine, restartWorker, resume, resumedLine, stopWorker } from "../stop.ts";
+import { warnAboutOwned } from "../ownedpaths.ts";
 import { needsOrchestrator, sync } from "../sync.ts";
 import { teardown } from "../teardown.ts";
 import type { Terminal } from "../terminal.ts";
@@ -127,6 +128,7 @@ function next(repo: Repo, args: Args, term: Terminal): string {
   for (const t of start) {
     const task = spawn(repo, { id: t.id, title: t.title, model: t.model, brief: planBrief(repo, t.id), owns: t.owns, base: defaultBase(repo), session, stackedOn: t.stackedOn }, term);
     out.push(`spawned ${t.id}: ${t.title}${t.stackedOn ? ` (on top of ${t.stackedOn}'s branch, which isn't merged yet)` : ""}${onModel(task)}`);
+    out.push(...warnAboutOwned(repo, task, task.owns));
   }
   for (const w of waiting) out.push(`waiting ${w.id}: ${w.reason}`);
   const left = p.tasks.filter((t) => !loadTasks(repo).some((x) => x.id === t.id)).length;
@@ -147,7 +149,7 @@ function spawnTool(repo: Repo, args: Args, term: Terminal): string {
   writeFileSync(brief, args.brief as string);
   const task = spawn(repo, { id, title: text(args, "title"), model: text(args, "model"), brief, owns: list(args, "owns"), base: text(args, "base") ?? defaultBase(repo), session }, term);
   const on = task.stackedOn ? `, on top of ${task.stackedOn}'s branch, which isn't merged yet` : "";
-  return `spawned ${task.id}: ${task.worktree} on ${task.branch}${on}, ${term.name} tab ${task.tab?.window}${onModel(task)}`;
+  return lines([`spawned ${task.id}: ${task.worktree} on ${task.branch}${on}, ${term.name} tab ${task.tab?.window}${onModel(task)}`, ...warnAboutOwned(repo, task, task.owns)]);
 }
 
 function askTool(repo: Repo, args: Args): string {
@@ -180,10 +182,11 @@ function ownTool(repo: Repo, args: Args, term: Terminal): string {
   const paths = list(args, "paths");
   const task = transition(repo, id, { type: "owned", paths });
   const owned = paths.map((p) => `\`${p}\``).join(", ");
-  if (!canHear(task)) return `${id} now owns ${paths.join(" ")}. Its worker isn't running, so tell it when it resumes`;
+  const warnings = warnAboutOwned(repo, task, paths);
+  if (!canHear(task)) return lines([`${id} now owns ${paths.join(" ")}. Its worker isn't running, so tell it when it resumes`, ...warnings]);
   sendToTask(repo, task, `You now own ${owned} as well, so you can edit ${paths.length === 1 ? "it" : "them"} for this task.`, term);
   transition(repo, id, { type: "messaged" });
-  return `${id} now owns ${paths.join(" ")}, and its worker has been told`;
+  return lines([`${id} now owns ${paths.join(" ")}, and its worker has been told`, ...warnings]);
 }
 
 function noteTool(repo: Repo, args: Args, term: Terminal): string {
@@ -343,7 +346,7 @@ export const ORCHESTRATOR_TOOLS: Tool[] = [
       if (r.failed.length) throw new Error(out);
       return out || `${id} has no processes left over from old runs`;
     }),
-  tool("unblock", "Close a task's permission blocks once the user has allowed the call or told you to skip it, so the task leaves Needs you.",
+  tool("unblock", "Close a task's permission blocks once the user has allowed the call, answered the prompt or told you to skip it, so the task leaves Needs you. That includes a path its worker will be asked about, or can never edit, once the user has dealt with it.",
     schema({ task: TASK }, ["task"]),
     (args, repo) => {
       const id = args.task as string;

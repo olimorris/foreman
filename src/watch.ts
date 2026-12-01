@@ -150,7 +150,8 @@ export function scan(tasks: Task[], cursor: Cursor, probes: Probes, prs: Tracked
 
   // The orchestrator already knows about its own blocks, so only the crew's wake it, once each.
   const told = new Set(cursor.blocks ?? []);
-  for (const b of blocks) if (b.role !== "orchestrator" && !told.has(b.id)) reasons.push(`permission ${b.task}: ${blockLine(b)}`);
+  // A path the worker will be asked about was already in the result of the call that gave the task its paths.
+  for (const b of blocks) if (b.role !== "orchestrator" && b.kind !== "will-ask" && b.kind !== "will-refuse" && !told.has(b.id)) reasons.push(`permission ${b.task}: ${blockLine(b)}`);
   next.blocks = blocks.map((b) => b.id);
 
   const sha = probes.mainSha();

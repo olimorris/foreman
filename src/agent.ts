@@ -136,6 +136,15 @@ export type History = {
   exists(session: string): boolean;
 };
 
+/** An owned path as a task was given it, with the repo files it stands for. */
+export type OwnedPath = { path: string; files: string[] };
+
+/** What the agent needs to check a task's owned paths against the permission settings its worker will load. */
+export type PathCheck = { root: string; worktree: string; home: string; owned: OwnedPath[] };
+
+/** An owned path the agent's permissions make a worker ask about or refuse. `file` is the matching file when the owned path is a glob or folder. */
+export type PathFinding = { owned: string; file?: string; outcome: "ask" | "deny"; rule: string; settings: string };
+
 export type Agent = {
   name: string;
   /** Binaries that must be on PATH for this agent. */
@@ -169,6 +178,8 @@ export type Agent = {
   permissionWords(block: Pick<PermissionBlock, "kind" | "rule"> & Who): { by?: string; allow: string };
   /** Lines for the orchestrator's session-start context when pings are on, in the user's words for when to ping. */
   pingContext?(when: string): string[];
+  /** Which owned paths a worker will be asked about or never allowed to edit, by the permission settings it loads. Optional for agents without such settings. */
+  pathPermissions?(check: PathCheck): PathFinding[];
   /** Marks a worktree as trusted so the agent doesn't stop the session to ask. Optional for agents that never ask. */
   trust?(dir: string, trusted: boolean): void;
 };

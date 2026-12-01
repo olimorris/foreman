@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-  blockLine, eventBlock, loadBlocks, openBlocks, recordBlocks, syncBlocks, unblock,
+  blockLine, blockParts, eventBlock, loadBlocks, openBlocks, recordBlocks, syncBlocks, unblock,
   type BlockSources, type PermissionBlock,
 } from "../src/permissions.ts";
 import type { Task } from "../src/state.ts";
@@ -63,4 +63,24 @@ test("blocks recorded before the kinds were renamed still read as refusals", () 
   const repo = tempRepo();
   recordBlocks(repo, [{ ...block(), kind: "auto-mode" as never }]);
   expect(loadBlocks(repo)[0]!.kind).toBe("judged");
+});
+
+describe("a path the worker will be asked about or refused, found before it started", () => {
+  const ahead = (kind: "will-ask" | "will-refuse") => block({ kind, tool: "Edit", action: "edit", target: "project.yml", rule: "Edit(project.yml)", reason: ".claude/settings.local.json" });
+
+  test("the line and the status words name the path, the rule and the file", () => {
+    expect(blockLine(ahead("will-ask"))).toBe("W2 on T5 will be asked before editing `project.yml`, by `Edit(project.yml)` in .claude/settings.local.json. Ask the user now, before the worker reaches that edit.");
+    expect(blockParts(ahead("will-ask"))).toEqual(["will be asked before editing `project.yml`", "`Edit(project.yml)` in .claude/settings.local.json"]);
+    expect(blockLine(ahead("will-refuse"))).toContain("can never edit `project.yml`");
+    expect(blockParts(ahead("will-refuse"))[0]).toBe("can never edit `project.yml`");
+  });
+
+  test("no transcript call settles one, so only unblock or the task finishing closes it", () => {
+    const repo = tempRepo();
+    const task: Task = { id: "T5", status: "running", branch: "", base: "main", worktree: "/w/T5", owns: [], socket: "", createdAt: "" };
+    recordBlocks(repo, [ahead("will-ask")]);
+    const src: BlockSources = { worker: () => [], reviewer: () => [], settled: () => false };
+    expect(syncBlocks(repo, [task], src)).toHaveLength(1);
+    expect(syncBlocks(repo, [{ ...task, status: "pr-open" }], src)).toEqual([]);
+  });
 });
