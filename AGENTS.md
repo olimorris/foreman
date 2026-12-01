@@ -14,6 +14,28 @@ Foreman is a Claude Code plugin: one orchestrator session runs worker sessions i
 - `bun run test` and `bun run typecheck` are the gate. `bun run test` runs the test files in parallel, about four times faster than a bare `bun test`, which runs them one at a time. GitHub Actions fails every job on a billing error for now, so CI tells you nothing.
 - Tests drive pure functions with `tempRepo()` and `fakeTerminal()` from `test/helpers.ts`, never real tabs or `claude` sessions. Code the watcher calls takes its outside world as probes, like `scan` in `src/watch.ts`.
 
+## Skills
+
+- The project skills in `.claude/skills` are pinned in `skills-lock.json`. Reach for each one at the moment below, including when you work without the user.
+- `hook-development`: before you add or change a hook in `src/agents/claude/hooks.json`, or the code in `src/hooks.ts` that answers it.
+- `plugin-structure`: before you change `.claude-plugin/plugin.json`, add a plugin component, or change how a path resolves from `${CLAUDE_PLUGIN_ROOT}`.
+- `cli-for-agents`: before you add or change a `foreman` command, a flag, `--help` text or an error message. The orchestrator and workers run these commands, so each one has to work without a prompt and fail with a next step.
+- `typescript-magician`: when a type gets hard, such as a generic, an `any` to remove, a type guard or a compiler error you can't read.
+- These skills come from [mattpocock/skills](https://github.com/mattpocock/skills) or Anthropic and may not be installed. Use them when they are:
+  - `mcp-builder`: before you add or change a tool in `src/tools/` or how `src/mcp.ts` serves it.
+  - `codebase-design`: before you create a new folder under `src/`, so it gets a small interface that hides a lot.
+  - `improve-codebase-architecture`: at the moments in "Keep src from sprawling".
+
+## Keep src from sprawling
+
+- Most of Foreman sits in one flat `src/` folder of about 60 files. That makes it hard to see where code belongs, so don't make it worse.
+- New code goes in a folder that names its job, like `src/agents/`, `src/terminals/` and `src/tools/`. Don't add a new file at the top of `src/`.
+- If no folder fits, create one in the same PR and say why in the description.
+- Split a file by job, not by size. A long file that does one job is fine, and a dozen tiny files with one function each is worse than one.
+- Moving existing files is its own PR. Don't move files in a PR that does something else.
+- Run `improve-codebase-architecture` when a change would create a new folder under `src/`, or when a file you're changing already does more than one job.
+- It reports and proposes. Put what it finds in your summary and leave the changes for their own PR.
+
 ## Rules
 
 - Every new line in a task's `events.jsonl` wakes the orchestrator. Log Foreman's own steps with `logRun` instead.

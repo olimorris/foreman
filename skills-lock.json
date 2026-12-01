@@ -1,0 +1,37 @@
+{
+  "version": 2,
+  "skills": {
+    "cli-for-agents": {
+      "source": "cursor/plugins",
+      "commit": "49bee94fc8ff73daa26479d9e228131f4ade5d49",
+      "sourceType": "github",
+      "skillPath": "cli-for-agent/skills/cli-for-agents/SKILL.md",
+      "computedHash": "5df9f6410070f67a43a2ee7f7b424ec490bfdb581996c9aaa4cb2acb2c2b51d6",
+      "installMode": "copy"
+    },
+    "hook-development": {
+      "source": "anthropics/claude-plugins-official",
+      "commit": "d9e78ca5fbf5333a08959c6a0f0ae8cdda83c938",
+      "sourceType": "github",
+      "skillPath": "plugins/plugin-dev/skills/hook-development/SKILL.md",
+      "computedHash": "d63ebf171e14ada4500893bcf24f13c1ade6a0bd907415a67c16e55579b7bbdb",
+      "installMode": "copy"
+    },
+    "plugin-structure": {
+      "source": "anthropics/claude-plugins-official",
+      "commit": "d9e78ca5fbf5333a08959c6a0f0ae8cdda83c938",
+      "sourceType": "github",
+      "skillPath": "plugins/plugin-dev/skills/plugin-structure/SKILL.md",
+      "computedHash": "d85fc528f00e83f306c50bfc4c92541c85e00a0bfc603039f36ff5dc349bc015",
+      "installMode": "copy"
+    },
+    "typescript-magician": {
+      "source": "mcollina/skills",
+      "commit": "c75d70dbfbe991d8cec42aeda0b64ff14fbb9ac7",
+      "sourceType": "github",
+      "skillPath": "skills/typescript-magician/SKILL.md",
+      "computedHash": "61c5ae79e5591227fa87a34e7866d3ba9080414ca0f518054e7803b5914790b9",
+      "installMode": "copy"
+    }
+  }
+}
