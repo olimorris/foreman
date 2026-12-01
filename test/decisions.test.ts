@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { writeAdrs } from "../src/adrwrite.ts";
+import { prTitle, writeAdrs } from "../src/adrwrite.ts";
 import { saveConfig } from "../src/config.ts";
 import { accept, overlaps, recipients, reject, writeIndex } from "../src/decisions.ts";
 import { must, run } from "../src/exec.ts";
-import { decisionsDir, findDecision, propose, recordPath } from "../src/ledger.ts";
+import { decisionsDir, findDecision, propose, recordPath, type Decision } from "../src/ledger.ts";
 import type { Repo } from "../src/paths.ts";
 import { withTasks, type Task } from "../src/state.ts";
 import { fakeTerminal, tempRepo } from "./helpers.ts";
@@ -122,5 +122,29 @@ describe("a ledger from before ids lost their dash", () => {
     expect(() => accept(repo, "D-51", {}, fakeTerminal())).toThrow("D-51 is already accepted");
     expect(reject(repo, "d50", "not needed", fakeTerminal()).decision).toMatchObject({ id: "D-50", status: "rejected" });
     expect(() => findDecision(repo, "D5")).toThrow("no decision D5");
+  });
+});
+
+describe("the decisions PR title", () => {
+  const d = (id: string, title: string) => ({ id, title }) as Decision;
+  const rec = (...ids: string[]) => Object.fromEntries(ids.map((id, i) => [id, { number: 206 + i, file: "" }]));
+
+  test("one decision names its ADR and a topic cut from its title", () => {
+    const title = prTitle([d("D1", "Frame updates follow the scrub")], rec("D1"));
+    expect(title).toBe("docs: record ADR 206 on frame updates follow the scrub");
+  });
+
+  test("a long title is cut at a word, within 60 characters, with no dangling word", () => {
+    const long = "While the user scrubs the ruler, the frame shown follows every pointer move but the thumbnails wait";
+    const title = prTitle([d("D1", long)], rec("D1"));
+    expect(title).toBe("docs: record ADR 206 on the user scrubs the ruler");
+    expect(title.length).toBeLessThanOrEqual(60);
+    const cut = prTitle([d("D1", "Workers share one enormous configuration directory across every single task")], rec("D1"));
+    expect(cut.length).toBeLessThanOrEqual(60);
+    expect(cut).toBe("docs: record ADR 206 on workers share one enormous");
+  });
+
+  test("several decisions give the range of their numbers", () => {
+    expect(prTitle([d("D1", "A"), d("D2", "B"), d("D3", "C"), d("D4", "D")], rec("D1", "D2", "D3", "D4"))).toBe("docs: record ADRs 206 to 209");
   });
 });

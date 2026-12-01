@@ -4,6 +4,7 @@ import type { Task } from "../src/state.ts";
 import type { Proc } from "../src/procs.ts";
 import { applyPass, MERGE_RETRY_MS, scan, type Clock, type Cursor, type Effects, type PrState, type Probes } from "../src/watch.ts";
 import type { PermissionBlock } from "../src/permissions.ts";
+import type { DecisionsOutlook } from "../src/outlook.ts";
 
 process.env.TZ = "UTC";
 
@@ -447,5 +448,29 @@ describe("a whole pass", () => {
     const r = scan(tasks, start, p, [], { now: Date.parse("2026-11-25T14:01:00Z"), stallMs: 20 * 60_000 });
     applyPass(r, tasks, effects, Date.parse("2026-11-25T14:01:00Z"));
     expect(calls).toEqual(["pause T1: usage limit, resets 15:45"]);
+  });
+});
+
+describe("the decisions PR", () => {
+  const prs = [{ key: "decisions", number: 41 }];
+  const github = (outlook: DecisionsOutlook): Probes => ({ ...probes({}), pr: () => ({ state: "OPEN", comments: 0, sha: "abc" }), decisions: () => outlook });
+
+  test("is merged once the outlook says merge, and the merge goes through the usual refusal handling", () => {
+    const r = scan([], { ...empty, main: "aaa" }, github({ state: "merge" }), prs);
+    expect(r.merge).toEqual([{ id: "decisions", number: 41, sha: "abc" }]);
+  });
+
+  test("says why it waits once, in one line", () => {
+    const o: DecisionsOutlook = { state: "user", hold: { outside: ["src/a.ts"] } };
+    const first = scan([], { ...empty, main: "aaa" }, github(o), prs);
+    expect(first.merge).toEqual([]);
+    expect(first.reasons).toEqual(["decisions-waits decisions #41: it changes files outside the decisions folder: src/a.ts"]);
+    expect(scan([], first.cursor, github(o), prs).reasons).toEqual([]);
+  });
+
+  test("a failing check is reported by name and nothing merges", () => {
+    const r = scan([], { ...empty, main: "aaa" }, github({ state: "failing", failing: ["test"] }), prs);
+    expect(r.reasons).toEqual(["decisions-waits decisions #41: check test failed"]);
+    expect(r.merge).toEqual([]);
   });
 });

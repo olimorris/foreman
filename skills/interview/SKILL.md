@@ -24,11 +24,11 @@ Scenario: "At 2am, Foreman's reviewer, the separate read-only session that check
 This sets `autonomy.merging.maxRisk`, the riskiest PR Foreman merges by itself:
 
 - "none": you merge every PR. This is the default.
-- "low": Foreman merges low-risk PRs.
+- "low": Foreman merges low-risk PRs, and the decisions PR that records accepted decisions.
 - "medium": Foreman merges PRs up to medium risk.
 - "high": Foreman merges PRs up to high risk.
 
-Say that whatever they choose, Foreman only merges a PR the reviewer approved with passing checks, and never one that touches a protected path, that the reviewer marked as a breaking change, or that would break a rule on their never list.
+Say that whatever they choose, Foreman only merges a PR the reviewer approved with passing checks (the decisions PR needs no verdict, only that it changes nothing outside the decisions folder), and never one that touches a protected path, that the reviewer marked as a breaking change, or that would break a rule on their never list.
 
 ## 2. Decisions
 

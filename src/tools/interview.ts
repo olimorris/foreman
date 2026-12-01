@@ -8,7 +8,7 @@ export const INTERVIEW_TOOLS: Tool[] = [
     inputSchema: {
       type: "object",
       properties: {
-        merging: { type: "string", description: "One of none, low, medium or high, for autonomy.merging.maxRisk, the riskiest PR Foreman merges by itself. none: the user merges every PR. low: Foreman merges low-risk PRs. medium: up to medium risk. high: up to high risk" },
+        merging: { type: "string", description: "One of none, low, medium or high, for autonomy.merging.maxRisk, the riskiest PR Foreman merges by itself. none: the user merges every PR. low: Foreman merges low-risk PRs and the decisions PR. medium: up to medium risk. high: up to high risk" },
         decisions: { type: "string", description: "One of none, breaking, visible or all, for autonomy.decisions, which calls the orchestrator asks the user about. none: it never asks. breaking: it asks when a call would make a breaking change or touch a protected path. visible: it also asks about reversing an accepted decision and anything a person sees or uses. all: it asks about every call" },
         overage: { type: "string", description: "How far each task and the plan may run past their limits, as a percentage such as \"25%\" or dollars such as \"$5\", or \"none\"" },
         record: { type: "string", description: "Where accepted decisions go: existing (the ADR folder the repo already has), new (a new ADR folder) or ledger (only Foreman's ledger, no ADR files and no decisions PR)" },

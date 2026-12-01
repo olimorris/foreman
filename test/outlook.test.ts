@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Check, PrView } from "../src/automerge.ts";
 import { saveConfig } from "../src/config.ts";
 import { must } from "../src/exec.ts";
-import { checksComing, decide, hasCi, holdLine, outlook, runsOnPrs, type Rules } from "../src/outlook.ts";
+import { checksComing, decide, decideDecisions, decisionsHoldLine, hasCi, holdLine, outlook, runsOnPrs, type DecisionsRules, type Rules } from "../src/outlook.ts";
 import { parsePlan, savePlan } from "../src/plan.ts";
 import type { Task } from "../src/state.ts";
 import { tempRepo, writeRound } from "./helpers.ts";
@@ -184,4 +184,56 @@ test("outlook reads autonomy.merging, the verdict, the config and the changed fi
   expect(outlook(repo, delivered, pr({ sha: "foreman/T1", checks: [] }))).toEqual({ state: "user", hold: { protected: ["migrations/1.sql"] } });
   saveConfig(repo, { rules: { protect: [] } });
   expect(outlook(repo, delivered, pr({ sha: "foreman/T1", checks: [] }))).toEqual({ state: "merge" });
+});
+
+describe("the decisions PR outlook", () => {
+  const dpr = (extra: Partial<PrView> = {}): PrView => ({ state: "OPEN", base: "main", head: "foreman/decisions-202611301200", sha: "abc", checks: [pass], ...extra });
+  const folders = ["docs/decisions", "docs/decisions/README.md", "docs/decisions/superseded"];
+  const drules = (extra: Partial<DecisionsRules> = {}): DecisionsRules => ({ maxRisk: "low", base: "main", withoutChecks: false, protect: [], never: [], folders, changed: () => ["docs/decisions/0207-a.md", "docs/decisions/superseded/0002-b.md", "docs/decisions/README.md"], now: 0, ...extra });
+
+  test("merges at maxRisk low once its checks pass", () => {
+    expect(decideDecisions(dpr(), drules())).toEqual({ state: "merge" });
+    expect(decideDecisions(dpr(), drules({ maxRisk: "high" }))).toEqual({ state: "merge" });
+  });
+
+  test("never merges at maxRisk none", () => {
+    expect(decideDecisions(dpr(), drules({ maxRisk: "none" }))).toEqual({ state: "ineligible" });
+  });
+
+  test("waits for the user when it changes a file outside the decisions folder", () => {
+    expect(decideDecisions(dpr(), drules({ changed: () => ["docs/decisions/0207-a.md", "src/a.ts"] }))).toEqual({ state: "user", hold: { outside: ["src/a.ts"] } });
+    expect(decideDecisions(dpr(), drules({ changed: () => ["docs/decisions-extra/x.md"] }))).toEqual({ state: "user", hold: { outside: ["docs/decisions-extra/x.md"] } });
+    expect(decideDecisions(dpr(), drules({ changed: () => undefined }))).toEqual({ state: "user", hold: { outside: [] } });
+    expect(decideDecisions(dpr(), drules({ folders: undefined }))).toEqual({ state: "user", hold: { outside: [] } });
+  });
+
+  test("waits for the user when it doesn't target the base branch", () => {
+    expect(decideDecisions(dpr({ base: "foreman/T1" }), drules())).toEqual({ state: "user", hold: { base: "foreman/T1", expected: "main" } });
+  });
+
+  test("a failing check stops the merge and names the check, and pending checks wait", () => {
+    expect(decideDecisions(dpr({ checks: [pass, { name: "lint", state: "fail" }] }), drules())).toEqual({ state: "failing", failing: ["lint"] });
+    expect(decideDecisions(dpr({ checks: [{ name: "lint", state: "pending" }] }), drules())).toEqual({ state: "checks" });
+  });
+
+  test("respects rules.protect", () => {
+    expect(decideDecisions(dpr(), drules({ protect: ["docs/decisions/superseded/**"] }))).toEqual({ state: "user", hold: { protected: ["docs/decisions/superseded/0002-b.md"] } });
+  });
+
+  test("waits for the user when a never rule may cover merging or decisions, since no reviewer reads it", () => {
+    expect(decideDecisions(dpr(), drules({ never: ["Merge a PR that changes a migration"] }))).toEqual({ state: "user", hold: { never: ["Merge a PR that changes a migration"] } });
+    expect(decideDecisions(dpr(), drules({ never: ["Edit the docs by hand"] }))).toEqual({ state: "user", hold: { never: ["Edit the docs by hand"] } });
+    expect(decideDecisions(dpr(), drules({ never: ["Add a dependency"] }))).toEqual({ state: "merge" });
+  });
+
+  test("with no checks, a repo with CI waits and one with no CI merges", () => {
+    expect(decideDecisions(dpr({ checks: [], ci: true }), drules())).toEqual({ state: "user", hold: { noChecks: true } });
+    expect(decideDecisions(dpr({ checks: [], ci: false }), drules())).toEqual({ state: "merge" });
+    expect(decideDecisions(dpr({ checks: [], ci: true }), drules({ withoutChecks: true }))).toEqual({ state: "merge" });
+  });
+
+  test("says why in one line", () => {
+    expect(decisionsHoldLine({ outside: ["src/a.ts"] })).toBe("it changes files outside the decisions folder: src/a.ts");
+    expect(decisionsHoldLine({ base: "dev", expected: "main" })).toBe("it targets dev, not the base branch main");
+  });
 });
