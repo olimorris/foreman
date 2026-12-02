@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { defaultConvention } from "../src/adr.ts";
-import { adrConvention, alwaysRules, ASK_ABOUT, autonomy, breakingOf, decisionsMeaning, ledgerOnly, loadConfig, MAX_RISKS, mergingMeaning, movedKeyLines, neverRules, protectedGlobs, saveConfig, type Config } from "../src/config.ts";
+import { adrConvention, alwaysRules, ASK_ABOUT, autonomy, breakingOf, decisionsMeaning, ledgerOnly, loadConfig, MAX_RISKS, mergingMeaning, movedKeyLines, withoutChecksLines, neverRules, protectedGlobs, saveConfig, type Config } from "../src/config.ts";
 import { gatherPane } from "../src/pane.ts";
 import { STALL_MINUTES } from "../src/watch.ts";
 import { tempRepo } from "./helpers.ts";
@@ -116,7 +116,7 @@ describe("old keys", () => {
     const lines = (config: object) => movedKeyLines(config as Config);
     expect(lines({ adr: false })).toEqual(['.foreman/config.json still has "adr", which Foreman no longer reads. Move it to decisions.record, set to "ledger"']);
     expect(lines({ adr: { dir: "docs/adr" } })[0]).toEndWith('Move it to decisions.adr, with decisions.record set to "adr"');
-    expect(lines({ automerge: { allowNoChecks: true } })[0]).toEndWith("Move it to autonomy.merging.withoutChecks, set to true");
+    expect(lines({ automerge: { allowNoChecks: true } })[0]).toEndWith("which Foreman no longer reads. Remove allowNoChecks. A PR without passing required checks always waits for you");
     expect(lines({ automerge: { maxRisk: "low" } })[0]).toEndWith('Move it to autonomy.merging.maxRisk, set to "low"');
   });
 
@@ -135,11 +135,17 @@ describe("old keys", () => {
       'checkIns.decisions -> autonomy.decisions, set to "all"',
     ]);
     expect(lines({ allowNoChecks: false, merging: 9 })).toEqual([
-      "checkIns.allowNoChecks -> autonomy.merging.withoutChecks, set to false",
+      '.foreman/config.json still has "checkIns.allowNoChecks", which Foreman no longer reads. Remove allowNoChecks. A PR without passing required checks always waits for you',
       'checkIns.merging -> autonomy.merging.maxRisk, set to "none", "low", "medium" or "high"',
     ]);
     expect(lines({})).toEqual(["checkIns -> autonomy"]);
     expect(movedKeyLines({ checkIns: { decisions: 1 } } as Config)).toEqual(['.foreman/config.json still has "checkIns.decisions", which Foreman no longer reads. Move it to autonomy.decisions, set to "breaking"']);
+  });
+
+  test("withoutChecks set to true gets a line saying it has no effect, and the old default stays quiet", () => {
+    expect(withoutChecksLines({ autonomy: { merging: { maxRisk: "low", withoutChecks: true } } })).toEqual(["autonomy.merging.withoutChecks in .foreman/config.json no longer has any effect. A PR without passing required checks always waits for you, so you can remove it"]);
+    expect(withoutChecksLines({ autonomy: { merging: { withoutChecks: false } } })).toEqual([]);
+    expect(withoutChecksLines({ autonomy: "low" } as never)).toEqual([]);
   });
 
   test("the new shape gets no lines", () => {

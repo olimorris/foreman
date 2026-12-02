@@ -121,8 +121,16 @@ How much Foreman does without asking you in one area, set in `autonomy`. For mer
 _Avoid_: check-in level, trust level, automerge (for merging)
 
 **Automerge**:
-Foreman merging approved task PRs itself, within `autonomy.merging.maxRisk`, away from protected paths and never a breaking change.
+Foreman merging approved task PRs itself, within `autonomy.merging.maxRisk`, once the merge gate allows it, away from protected paths and never a breaking change.
 _Avoid_: auto-merge, autoland
+
+**Merge gate**:
+The check every PR passes before Foreman merges it. It allows the PR, or holds it with its reasons, such as a required check that hasn't run. A held PR waits for you.
+_Avoid_: merge check, merge policy
+
+**Required check**:
+A status check GitHub requires on the base branch, in its rulesets or branch protection. A check that runs without being required isn't one.
+_Avoid_: CI (for the check itself), mandatory check
 
 **Overage**:
 How far a task may run past its budget limit before Foreman stops it, as a percentage or in dollars. The plan's limit has none.

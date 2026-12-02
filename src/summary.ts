@@ -5,6 +5,7 @@ import { lastDone, type TaskEvent } from "./events.ts";
 import { loadDecisions, type Decision } from "./ledger.ts";
 import type { Repo } from "./paths.ts";
 import { loadPlan, type Plan } from "./plan.ts";
+import { gateLines, outlook } from "./outlook.ts";
 import { loadQuestions, type Question } from "./questions.ts";
 import { latest, type Verdict } from "./rounds.ts";
 import { loadTasks, type Task } from "./state.ts";
@@ -12,13 +13,15 @@ import { isFinished, isMerged } from "./lifecycle.ts";
 import { run } from "./exec.ts";
 import { loadTogether, renderTogether, staleness, type Together } from "./together.ts";
 import { andList } from "./text.ts";
+import { heldDecisions, seenPr, type HeldDecisions } from "./watch.ts";
 
-export type Ready = { task: Task; title: string; verdict?: Verdict; done?: TaskEvent; blocks: string[] };
+export type Ready = { task: Task; title: string; verdict?: Verdict; done?: TaskEvent; blocks: string[]; gate?: string[] };
 export type Away = { question: Question } | { decision: Decision };
 export type Unfinished = { id: string; title: string; reason: string };
 export type SummaryInput = {
   title: string; ready: Ready[]; merged: string[]; unfinished: Unfinished[];
   calls: string[]; away: Away[]; asking: Question[]; cut: string[]; open: Decision[]; spent: number; limit?: number;
+  heldDecisions?: HeldDecisions[];
   together?: { result: Together; stale: string[] };
 };
 
@@ -49,11 +52,13 @@ function why(r: Ready, parent?: Ready): string {
 
 export function renderSummary(s: SummaryInput): string {
   const ordered = reviewOrder(s.ready);
+  const held = s.ready.filter((r) => r.gate?.length).length;
+  const gated = held ? ` ${held} held, so Foreman won't merge ${held > 1 ? "them" : "it"}.` : "";
   const stuck = s.unfinished.length ? ` ${s.unfinished.length} task(s) not finished.` : "";
   return [
     `# Run summary: ${s.title}`,
     "",
-    `${s.ready.length} PR(s) ready, ${usd(s.spent)} spent${s.limit !== undefined ? ` of ${usd(s.limit)}` : ""}.${stuck}`,
+    `${s.ready.length} PR(s) ready, ${usd(s.spent)} spent${s.limit !== undefined ? ` of ${usd(s.limit)}` : ""}.${gated}${stuck}`,
     "",
     "## Review in this order",
     "",
@@ -61,6 +66,7 @@ export function renderSummary(s: SummaryInput): string {
       `${i + 1}. **${r.task.pr ? `#${r.task.pr} ` : ""}${r.title}** (${r.task.id})${why(r, ordered.find((p) => p.task.id === r.task.stackedOn))}`,
       ...(r.done?.test?.length ? ["   - Test:", ...r.done.test.map((t) => `     - ${t}`)] : ["   - Test: the worker gave no steps"]),
       ...(r.done?.assumptions ?? []).map((a) => `   - Check: ${a}`),
+      ...(r.gate ?? []).map((g) => `   - ${g.replace(/^held/, "Held")}`),
       `   - Risk: ${r.verdict?.risk ?? "not reviewed"}${r.verdict?.risk_note ? `. ${r.verdict.risk_note}` : ""}`,
     ]) : ["Nothing is ready yet."]),
     "",
@@ -69,10 +75,11 @@ export function renderSummary(s: SummaryInput): string {
     ...(s.unfinished.length ? ["## Not finished", "", ...s.unfinished.map((u) => `- **${u.title}** (${u.id}): ${u.reason}`), ""] : []),
     ...(s.calls.length ? ["## Calls Foreman made for you", "", ...s.calls.map((c) => `- ${c}`), ""] : []),
     ...(s.away.length ? ["## Calls Foreman made during the run", "", ...s.away.map(awayCall), ""] : []),
-    ...(s.open.length || s.asking.length || s.cut.length
+    ...(s.open.length || s.asking.length || s.cut.length || s.heldDecisions?.length
       ? [
         "## Still open", "",
         ...s.asking.map((q) => `- ${q.id}${q.task ? ` (${q.task})` : ""}: ${q.question} Waiting for your answer.`),
+        ...(s.heldDecisions ?? []).map((d) => `- The decisions PR #${d.number} is ${d.gate.join(", and ")}`),
         ...s.open.map((d) => `- ${d.id}: ${d.title}. Proposed by ${d.by} and not decided yet.`),
         ...s.cut.map((c) => `- Out of scope: ${c}`), "",
       ]
@@ -106,7 +113,8 @@ export function gather(repo: Repo, plan: Plan | undefined): SummaryInput {
     const verdict = latest(repo, task)?.verdict;
     if (task.pr || (task.status === "done" && verdict?.verdict === "approve")) {
       const blocks = plan?.tasks.filter((p) => p.deps.includes(task.id) && !merged.includes(p.id)).map((p) => p.id) ?? [];
-      ready.push({ task, title: titleOf(task.id), verdict, done: lastDone(repo, task.id), blocks });
+      const gate = task.pr ? gateLines(outlook(repo, task, seenPr(repo, task.pr))) : [];
+      ready.push({ task, title: titleOf(task.id), verdict, done: lastDone(repo, task.id), blocks, ...(gate.length ? { gate } : {}) });
     } else unfinished.push({ id: task.id, title: titleOf(task.id), reason: `${UNFINISHED[task.status] ?? task.status}${task.workerClosed ? ", worker closed" : ""}` });
   }
   for (const p of plan?.tasks ?? []) if (!tasks.some((t) => t.id === p.id)) unfinished.push({ id: p.id, title: p.title, reason: "not started" });
@@ -125,7 +133,7 @@ export function gather(repo: Repo, plan: Plan | undefined): SummaryInput {
       ...decisions.filter((d) => d.decidedBy && d.status === "accepted").map((decision) => ({ decision })),
       ...questions.filter((q) => q.by === "foreman").map((question) => ({ question })),
     ],
-    open: decisions.filter((d) => d.status === "proposed"), spent, limit: budgetOf(repo).plan,
+    open: decisions.filter((d) => d.status === "proposed"), spent, limit: budgetOf(repo).plan, heldDecisions: heldDecisions(repo),
     ...(result && prs.length ? { together: { result, stale: staleness(result, prs) } } : {}),
   };
 }

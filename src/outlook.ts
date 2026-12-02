@@ -1,24 +1,26 @@
 import { detectAdr } from "./adr.ts";
-import { aboveRisk, changedFiles, latestVerdict, maxRisk, mergesWithoutChecks, protectedHits, type LatestVerdict, type PrView, type Risk } from "./automerge.ts";
+import { aboveRisk, changedFiles, latestVerdict, maxRisk, protectedHits, type LatestVerdict, type PrView, type Risk } from "./automerge.ts";
+import { baselineFailures, type BaselineFailures } from "./baseline.ts";
 import { adrConvention, loadConfig, mergingMeaning, protectedGlobs, type MaxRisk } from "./config.ts";
+import { mergeGate, reasonText, type Reason } from "./merging/gate.ts";
 import type { Repo } from "./paths.ts";
 import type { Task } from "./state.ts";
 
 // An empty protected list means the changed files couldn't be listed.
-export type Hold = { breaking: string } | { tooRisky: Risk; maxRisk: Risk } | { protected: string[] } | { noChecks: true };
+export type Hold = { breaking: string } | { tooRisky: Risk; maxRisk: Risk } | { protected: string[] };
 
-// A hold on a PR still waiting for its checks says it goes to the user once they pass.
+// gate is why the merge gate holds the PR, whatever else holds it. A hold on a PR still waiting for its checks says it goes to the user once they pass.
 export type Outlook =
   | { state: "merge" }
-  | { state: "checks"; hold?: Hold }
-  | { state: "failing"; failing: string[]; hold?: Hold }
-  | { state: "user"; hold: Hold }
+  | { state: "checks"; hold?: Hold; gate?: Reason[] }
+  | { state: "failing"; failing: string[]; hold?: Hold; gate?: Reason[] }
+  | { state: "user"; hold?: Hold; gate?: Reason[] }
   | { state: "ineligible" };
 
 export type Rules = {
   maxRisk: MaxRisk;
   verdict?: LatestVerdict;
-  withoutChecks: boolean;
+  baseline?: BaselineFailures;
   protect: string[];
   changed(base: string, head: string): string[] | undefined;
   now: number;
@@ -32,7 +34,7 @@ export function outlook(repo: Repo, task: Task, pr?: PrView): Outlook {
   const risk = maxRisk(repo);
   if (risk === "none") return { state: "ineligible" };
   const rules: Rules = {
-    maxRisk: risk, verdict: latestVerdict(repo, task), withoutChecks: mergesWithoutChecks(repo),
+    maxRisk: risk, verdict: latestVerdict(repo, task), baseline: baselineFailures(repo, task.base),
     protect: protectedGlobs(loadConfig(repo)), changed: (base, head) => changedFiles(repo, base, head), now: Date.now(),
   };
   return decide(task, pr, rules);
@@ -46,18 +48,20 @@ export function decide(task: Task, pr: PrView | undefined, rules: Rules): Outloo
   const held = hold ? { hold } : {};
   if (!pr) return { state: "checks", ...held };
   const checks = pr.checks ?? [];
+  const gate = mergeGate({ required: pr.required, checks, baseline: rules.baseline, changed: () => rules.changed(pr.base!, pr.sha!) });
+  if (gate.verdict === "allow") return hold ? { state: "user", hold } : { state: "merge" };
+  const why = { ...held, gate: gate.reasons };
   // Failing checks still go back to the worker first, so the user isn't handed a PR that a worker could fix.
   const failing = checks.filter((c) => c.state === "fail").map((c) => c.name);
-  if (failing.length) return { state: "failing", failing, ...held };
-  if (checks.some((c) => c.state === "pending")) return { state: "checks", ...held };
-  if (hold) return { state: "user", hold };
-  if (!checks.length && checksMayStart(pr, rules.now)) return { state: "checks" };
-  // In a repo with CI, an empty list means CI didn't run, but in one without CI maxRisk alone decides.
-  if (!checks.length && !rules.withoutChecks && pr.ci !== false) return { state: "user", hold: { noChecks: true } };
-  return { state: "merge" };
+  if (failing.length) return { state: "failing", failing, ...why };
+  if (checks.some((c) => c.state === "pending")) return { state: "checks", ...why };
+  if (!hold && onlyMissing(gate.reasons) && checksMayStart(pr, rules.now)) return { state: "checks", ...why };
+  return { state: "user", ...why };
 }
 
-// An empty list looks the same in a repo whose CI hasn't registered its checks yet and in one with no CI, so the head's check suites tell them apart.
+const onlyMissing = (reasons: Reason[]): boolean => reasons.every((r) => r.why === "missing-checks");
+
+// A required check that hasn't registered yet looks the same as one that never will, so the head's check suites tell them apart.
 function checksMayStart(pr: PrView, now: number): boolean {
   if (pr.checksComing) return true;
   const fresh = pr.seenAt !== undefined && now - pr.seenAt < CHECKS_GRACE_MS;
@@ -105,6 +109,9 @@ function holdOf(task: Task, pr: PrView | undefined, rules: Rules): Hold | undefi
 
 export const holdOn = (o: Outlook): Hold | undefined => ("hold" in o ? o.hold : undefined);
 
+// What status, the pane and the summary say under a PR the merge gate holds, a line per reason.
+export const gateLines = (o: Outlook | DecisionsOutlook): string[] => ("gate" in o ? (o.gate ?? []).map((r) => `held: ${reasonText(r)}`) : []);
+
 // The watcher's too-risky line ends with it too.
 export const tooRiskyText = (hold: { tooRisky: Risk; maxRisk: Risk }): string => `risk ${hold.tooRisky} is above maxRisk "${hold.maxRisk}", where ${mergingMeaning(hold.maxRisk)}`;
 
@@ -112,25 +119,24 @@ export const tooRiskyText = (hold: { tooRisky: Risk; maxRisk: Risk }): string =>
 export function holdLine(hold: Hold): string {
   if ("breaking" in hold) return `waits for you: it's a breaking change, ${hold.breaking}`;
   if ("tooRisky" in hold) return `waits for you: ${tooRiskyText(hold)}`;
-  if ("noChecks" in hold) return "waits for you: no checks ran on it though the repo has CI, and autonomy.merging.withoutChecks is off";
   if (!hold.protected.length) return "waits for you: it may touch a protected path, as its changed files couldn't be listed";
   return `waits for you: touches protected paths ${hold.protected.join(", ")}`;
 }
 
 // An empty outside list means the changed files couldn't be checked against the decisions folder.
-export type DecisionsHold = { outside: string[] } | { base: string; expected: string } | { protected: string[] } | { noChecks: true };
+export type DecisionsHold = { outside: string[] } | { base: string; expected: string } | { protected: string[] };
 
 export type DecisionsOutlook =
   | { state: "merge" }
-  | { state: "checks" }
-  | { state: "failing"; failing: string[] }
-  | { state: "user"; hold: DecisionsHold }
+  | { state: "checks"; gate: Reason[] }
+  | { state: "failing"; failing: string[]; gate: Reason[] }
+  | { state: "user"; hold?: DecisionsHold; gate?: Reason[] }
   | { state: "ineligible" };
 
 export type DecisionsRules = {
   maxRisk: MaxRisk;
   base: string;
-  withoutChecks: boolean;
+  baseline?: BaselineFailures;
   protect: string[];
   // The folder, its README and its superseded folder, or undefined when the repo's ADR folder is unknown.
   folders?: string[];
@@ -146,26 +152,28 @@ export function decisionsOutlook(repo: Repo, base: string, pr?: PrView, files?: 
   const config = loadConfig(repo);
   const conv = adrConvention(config) ?? detectAdr(repo.root);
   const folders = conv ? [conv.dir, ...(conv.readme ? [conv.readme] : []), ...(conv.supersededDir ? [conv.supersededDir] : [])] : undefined;
-  return decideDecisions(pr, { maxRisk: risk, base, withoutChecks: mergesWithoutChecks(repo), protect: protectedGlobs(config), folders, changed: files ?? (() => undefined), now: Date.now() });
+  return decideDecisions(pr, { maxRisk: risk, base, baseline: baselineFailures(repo, base), protect: protectedGlobs(config), folders, changed: files ?? (() => undefined), now: Date.now() });
 }
 
 // Any risk level lets the watcher merge it, since the PR only adds records, but "none" means the user merges everything.
 export function decideDecisions(pr: PrView | undefined, rules: DecisionsRules): DecisionsOutlook {
   if (rules.maxRisk === "none" || !pr || pr.state !== "OPEN" || pr.draft || !pr.sha) return { state: "ineligible" };
-  const hold = decisionsHold(pr, rules);
-  if (hold) return { state: "user", hold };
+  const changed = rules.changed();
+  const hold = decisionsHold(pr, rules, changed);
   const checks = pr.checks ?? [];
+  const gate = mergeGate({ required: pr.required, checks, baseline: rules.baseline, changed: () => changed });
+  if (gate.verdict === "allow") return hold ? { state: "user", hold } : { state: "merge" };
+  const why = { gate: gate.reasons };
+  if (hold) return { state: "user", hold, ...why };
   const failing = checks.filter((c) => c.state === "fail").map((c) => c.name);
-  if (failing.length) return { state: "failing", failing };
-  if (checks.some((c) => c.state === "pending")) return { state: "checks" };
-  if (!checks.length && checksMayStart(pr, rules.now)) return { state: "checks" };
-  if (!checks.length && !rules.withoutChecks && pr.ci !== false) return { state: "user", hold: { noChecks: true } };
-  return { state: "merge" };
+  if (failing.length) return { state: "failing", failing, ...why };
+  if (checks.some((c) => c.state === "pending")) return { state: "checks", ...why };
+  if (onlyMissing(gate.reasons) && checksMayStart(pr, rules.now)) return { state: "checks", ...why };
+  return { state: "user", ...why };
 }
 
-function decisionsHold(pr: PrView, rules: DecisionsRules): DecisionsHold | undefined {
+function decisionsHold(pr: PrView, rules: DecisionsRules, changed: string[] | undefined): DecisionsHold | undefined {
   if (pr.base !== rules.base) return { base: pr.base ?? "an unknown branch", expected: rules.base };
-  const changed = rules.changed();
   if (!changed || !rules.folders) return { outside: [] };
   const outside = changed.filter((f) => !inDecisionsFolders(f, rules.folders!));
   if (outside.length) return { outside };
@@ -175,7 +183,6 @@ function decisionsHold(pr: PrView, rules: DecisionsRules): DecisionsHold | undef
 
 export function decisionsHoldLine(hold: DecisionsHold): string {
   if ("base" in hold) return `it targets ${hold.base}, not the base branch ${hold.expected}`;
-  if ("noChecks" in hold) return "no checks ran on it though the repo has CI, and autonomy.merging.withoutChecks is off";
   if ("protected" in hold) return `it touches protected paths ${hold.protected.join(", ")}`;
   if (!hold.outside.length) return "its changed files couldn't be checked against the decisions folder";
   return `it changes files outside the decisions folder: ${hold.outside.slice(0, 5).join(", ")}${hold.outside.length > 5 ? ` and ${hold.outside.length - 5} more` : ""}`;

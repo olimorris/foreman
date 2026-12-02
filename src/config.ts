@@ -191,33 +191,36 @@ const OLD_MERGING: Record<number, MaxRisk> = { 0: "high", 1: "medium", 2: "low",
 const OLD_DECISIONS: Record<number, AskAbout> = { 0: "none", 1: "breaking", 2: "visible", 3: "all" };
 
 const setTo = (place: string, word: string | undefined, allowed: readonly string[]) => `${place}, set to ${word ? `"${word}"` : words(allowed)}`;
-const withoutChecksPlace = (value: unknown) => `autonomy.merging.withoutChecks${typeof value === "boolean" ? `, set to ${value}` : ""}`;
+const WITHOUT_CHECKS = "A PR without passing required checks always waits for you";
 const maxRiskPlace = (word: unknown) => setTo("autonomy.merging.maxRisk", MAX_RISKS.includes(word as MaxRisk) ? (word as MaxRisk) : undefined, MAX_RISKS);
+
+const moveTo = (place: string) => `Move it to ${place}`;
+const REMOVE_ALLOW_NO_CHECKS = `Remove allowNoChecks. ${WITHOUT_CHECKS}`;
 
 // checkIns gets a line per key, since each one moves to a different place under autonomy and its number becomes a word.
 function checkInsPlaces(value: unknown): [string, string][] {
-  if (!isGroup(value) || !Object.keys(value).length) return [["checkIns", "autonomy"]];
+  if (!isGroup(value) || !Object.keys(value).length) return [["checkIns", moveTo("autonomy")]];
   return Object.entries(value).map(([key, old]): [string, string] => {
     const name = `checkIns.${key}`;
-    if (key === "merging") return [name, maxRiskPlace(OLD_MERGING[old as number])];
-    if (key === "decisions") return [name, setTo("autonomy.decisions", OLD_DECISIONS[old as number], ASK_ABOUT)];
-    if (key === "allowNoChecks") return [name, withoutChecksPlace(old)];
-    return [name, "autonomy"];
+    if (key === "merging") return [name, moveTo(maxRiskPlace(OLD_MERGING[old as number]))];
+    if (key === "decisions") return [name, moveTo(setTo("autonomy.decisions", OLD_DECISIONS[old as number], ASK_ABOUT))];
+    if (key === "allowNoChecks") return [name, REMOVE_ALLOW_NO_CHECKS];
+    return [name, moveTo("autonomy")];
   });
 }
 
-function newPlaces(key: string, value: unknown): [string, string][] {
+function whatToDo(key: string, value: unknown): [string, string][] {
   if (key === "checkIns") return checkInsPlaces(value);
-  if (key === "adr") return [[key, value === false ? 'decisions.record, set to "ledger"' : 'decisions.adr, with decisions.record set to "adr"']];
+  if (key === "adr") return [[key, moveTo(value === false ? 'decisions.record, set to "ledger"' : 'decisions.adr, with decisions.record set to "adr"')]];
   if (key === "automerge") {
     const old = isGroup(value) ? value : {};
-    const places = [
-      ...(old.allowNoChecks !== undefined ? [withoutChecksPlace(old.allowNoChecks)] : []),
-      ...(old.maxRisk !== undefined ? [maxRiskPlace(old.maxRisk)] : []),
+    const steps = [
+      ...(old.maxRisk !== undefined || old.allowNoChecks === undefined ? [moveTo(old.maxRisk !== undefined ? maxRiskPlace(old.maxRisk) : "autonomy.merging")] : []),
+      ...(old.allowNoChecks !== undefined ? [REMOVE_ALLOW_NO_CHECKS] : []),
     ];
-    return [[key, places.join(", and its maxRisk to ") || "autonomy.merging"]];
+    return [[key, steps.join(". ")]];
   }
-  return MOVED[key] ? [[key, MOVED[key]]] : [];
+  return MOVED[key] ? [[key, moveTo(MOVED[key])]] : [];
 }
 
 export const isMovedKey = (key: string): boolean => key in MOVED || key === "adr" || key === "automerge" || key === "checkIns";
@@ -225,7 +228,7 @@ export const isMovedKey = (key: string): boolean => key in MOVED || key === "adr
 /** One line for each top-level key Foreman no longer reads, naming where it moved. Foreman never rewrites the file itself. */
 export function movedKeyLines(config: Config): string[] {
   return Object.entries(config as Record<string, unknown>).flatMap(([key, value]) =>
-    newPlaces(key, value).map(([name, place]) => `${FILE} still has "${name}", which Foreman no longer reads. Move it to ${place}`),
+    whatToDo(key, value).map(([name, step]) => `${FILE} still has "${name}", which Foreman no longer reads. ${step}`),
   );
 }
 
@@ -274,13 +277,12 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback
 // Each throws a line naming the setting, so a typo never quietly runs with more autonomy than the user meant.
 export const maxRiskOf = (config: Config): MaxRisk => oneOf(mergingObject(config).maxRisk, MAX_RISKS, DEFAULT_AUTONOMY.maxRisk, "autonomy.merging.maxRisk");
 export const askAboutOf = (config: Config): AskAbout => oneOf(autonomyObject(config).decisions, ASK_ABOUT, DEFAULT_AUTONOMY.decisions, "autonomy.decisions");
-export const withoutChecksOf = (config: Config): boolean => {
-  try {
-    return mergingObject(config).withoutChecks === true;
-  } catch {
-    return false;
-  }
-};
+// Only true ever changed anything, so a config that spells out the old default stays quiet.
+export function withoutChecksLines(config: Config): string[] {
+  const merging = isGroup(config.autonomy) ? config.autonomy.merging : undefined;
+  if (!isGroup(merging) || merging.withoutChecks !== true) return [];
+  return [`autonomy.merging.withoutChecks in ${FILE} no longer has any effect. ${WITHOUT_CHECKS}, so you can remove it`];
+}
 
 export const autonomy = (config: Config): { maxRisk: MaxRisk; decisions: AskAbout } => ({ maxRisk: maxRiskOf(config), decisions: askAboutOf(config) });
 

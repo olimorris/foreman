@@ -109,3 +109,9 @@ test("foreman status and the pane put the same tasks in the same sections", () =
   expect(status.find((l) => l.startsWith("  T8"))).toContain("waiting at a permission prompt");
   expect(pane.find((l) => l.startsWith(" T8"))).toMatch(/\[Blocked\]$/);
 });
+
+test("an open PR the merge gate holds is under Needs you, and one held for its risk stays under Ready to merge", () => {
+  const view = groupView([{ task: task("T1", "pr-open"), gate: ["held: check test failed"] }, { task: task("T2", "pr-open"), hold: "waits for you: risk high" }, { task: task("T3", "pr-open"), gate: [] }, { task: task("T4", "merged"), gate: ["held: check test failed"] }], []);
+  expect(ids(view.needsYou)).toEqual(["T1"]);
+  expect(ids(view.readyToMerge)).toEqual(["T2", "T3"]);
+});

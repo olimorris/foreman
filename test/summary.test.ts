@@ -55,3 +55,12 @@ test("the terminal copy shows headings, bold and code as colour instead of Markd
     "\x1b[1;33mRun summary: Notes\x1b[0m\n1. \x1b[1m#2 add tags\x1b[0m (T1)\n- Run \x1b[36mforeman budget\x1b[0m",
   );
 });
+
+test("the summary lists why the merge gate holds a PR, and counts the held ones", () => {
+  const md = renderSummary({
+    title: "Notes", merged: [], calls: [], away: [], asking: [], cut: [], spent: 1, open: [], unfinished: [],
+    ready: [ready("T1", 2, "low", [], { gate: ["held: check test is pending", "held: required check lint hasn't run on it"] }), ready("T2", 3, "low")],
+  });
+  expect(md).toContain("2 PR(s) ready, $1.00 spent. 1 held, so Foreman won't merge it.");
+  expect(md).toContain("   - Held: check test is pending\n   - Held: required check lint hasn't run on it\n   - Risk: low");
+});

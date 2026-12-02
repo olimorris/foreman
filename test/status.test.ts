@@ -7,13 +7,14 @@ import { planSpend, resetBudget } from "../src/cost.ts";
 import { recordSession, sessionsFile } from "../src/sessions.ts";
 import { transcriptDir } from "../src/agents/claude/history.ts";
 import { budgetOverview } from "../src/overview.ts";
-import { gatherPane, spendByTask } from "../src/pane.ts";
-import { gather } from "../src/summary.ts";
+import { gatherPane, renderPane, spendByTask } from "../src/pane.ts";
+import { gather, renderSummary } from "../src/summary.ts";
+import { propose, updateDecision } from "../src/ledger.ts";
 import { loadPlan, parsePlan, planPath, savePlan } from "../src/plan.ts";
 import { loadTasks } from "../src/state.ts";
 import { ensureForeman } from "../src/paths.ts";
 import { saveLimit } from "../src/limits.ts";
-import { statusView } from "../src/status.ts";
+import { statusView, statusText } from "../src/status.ts";
 import { PLAIN } from "../src/style.ts";
 import { tempRepo, writeRound } from "./helpers.ts";
 import { recordBlocks } from "../src/permissions.ts";
@@ -197,4 +198,58 @@ test("an autonomy that isn't an object gets one line", () => {
   const repo = tempRepo();
   saveConfig(repo, { autonomy: "low" as never });
   expect(gatherPane(repo).settings).toEqual([{ line: 'autonomy in .foreman/config.json must be an object, such as { "merging": { "maxRisk": "none" }, "decisions": "breaking" }' }]);
+});
+
+test("a PR on a repo with no required checks shows its reason under Needs you in status, in the pane and in the summary", () => {
+  const repo = tempRepo();
+  ensureForeman(repo);
+  writeFileSync(join(repo.foreman, "tasks.json"), JSON.stringify({ tasks: [task("T1", "pr-open", { pr: 41, reviews: 1 })] }));
+  writeRound(repo, "T1", 1, { verdict: { verdict: "approve", summary: "", issues: [], risk: "low", risk_note: "", decisions_touched: [] } });
+  mkdirSync(join(repo.foreman, "baseline"), { recursive: true });
+  writeFileSync(join(repo.foreman, "baseline", "result.json"), JSON.stringify({ base: "main", sha: "abc", command: "true", startedAt: "", finishedAt: "", runs: [{ code: 0, timedOut: false, tail: "" }], notes: [] }));
+  writeFileSync(join(repo.foreman, "watch.cursor"), JSON.stringify({ events: {}, prs: { "41": { state: "OPEN", comments: 0, base: "main", head: "foreman/T1", sha: "abc", checks: [], required: [] } } }));
+  saveConfig(repo, { autonomy: { merging: { maxRisk: "high" } } });
+  const held = "held: the base branch has no required checks on GitHub";
+  const lines = statusView(repo, PLAIN, true).split("\n");
+  const at = lines.findIndex((l) => l.startsWith("  T1"));
+  expect(lines[at - 1]).toBe("Needs you");
+  expect(lines[at + 1]!.trim()).toBe(held);
+  expect(lines).not.toContain("Ready to merge");
+  expect(gatherPane(repo).view.needsYou[0]!.gate).toEqual([held]);
+  expect(gather(repo, undefined).ready[0]!.gate).toEqual([held]);
+});
+
+test("status says when the repo has no required checks, and that withoutChecks has no effect", () => {
+  const repo = tempRepo();
+  saveConfig(repo, { autonomy: { merging: { maxRisk: "low", withoutChecks: true } } });
+  const text = statusText(repo, PLAIN, () => []);
+  expect(text).toContain("main has no required checks on GitHub, so Foreman merges nothing");
+  expect(text).toContain("autonomy.merging.withoutChecks in .foreman/config.json no longer has any effect");
+  expect(statusText(repo, PLAIN, () => ["test"])).not.toContain("required checks on GitHub");
+});
+
+test("a decisions PR the merge gate holds shows its reasons under Needs you in status and the pane, and in the summary", () => {
+  const repo = tempRepo();
+  ensureForeman(repo);
+  const d = propose(repo, { title: "Tags are lowercase", body: "One spelling", paths: [], supersedes: [], by: "T1" });
+  updateDecision(repo, d.id, { status: "accepted", adr: { number: 1, file: "docs/decisions/0001-tags.md", pr: 50 } });
+  const held = "held: the base branch has no required checks on GitHub";
+  const seen = (state: string) => writeFileSync(join(repo.foreman, "watch.cursor"), JSON.stringify({ events: {}, prs: { "50": { state, comments: 0, sha: "abc", gate: [held] } } }));
+  seen("OPEN");
+  saveConfig(repo, { autonomy: { merging: { maxRisk: "low" } } });
+  const lines = statusView(repo, PLAIN, true).split("\n");
+  const at = lines.findIndex((l) => l.includes("The decisions PR"));
+  expect(lines[at - 1]).toBe("Needs you");
+  expect(lines[at]).toContain("PR open #50");
+  expect(lines[at + 1]!.trim()).toBe(held);
+  const pane = renderPane(gatherPane(repo), 100);
+  const row = pane.findIndex((l) => l.includes("The decisions PR"));
+  expect(pane[row - 1]).toBe("NEEDS YOU");
+  expect(pane[row + 1]!.trim()).toBe(held);
+  expect(renderSummary(gather(repo, undefined))).toContain("- The decisions PR #50 is held: the base branch has no required checks on GitHub");
+  seen("MERGED");
+  expect(statusView(repo, PLAIN, true)).not.toContain("The decisions PR");
+  seen("OPEN");
+  saveConfig(repo, { autonomy: { merging: { maxRisk: "none" } } });
+  expect(statusView(repo, PLAIN, true)).not.toContain("The decisions PR");
 });

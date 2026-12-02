@@ -1,6 +1,7 @@
 import type { Launch } from "./agent.ts";
 import { agent, agentName } from "./agents/index.ts";
-import { loadConfig } from "./config.ts";
+import { loadConfig, movedKeyLines, withoutChecksLines } from "./config.ts";
+import { mergingWarnings, requiredChecks, type ReadRequired } from "./merging/required.ts";
 import { history, loadSessions, sessionsFile } from "./sessions.ts";
 import { checkModel } from "./brief.ts";
 import { existsSync } from "node:fs";
@@ -13,6 +14,12 @@ import { toolServer } from "./mcp.ts";
 
 export function opensStatusPane(repo: Repo, noStatusPaneFlag = false): boolean {
   return !noStatusPaneFlag && loadConfig(repo).statusPane !== false;
+}
+
+// What foreman up says about the settings before it starts the orchestrator.
+export function startLines(repo: Repo, read: ReadRequired = requiredChecks): string[] {
+  const config = loadConfig(repo);
+  return [...movedKeyLines(config), ...withoutChecksLines(config), ...mergingWarnings(repo, read)];
 }
 
 // A bad name would otherwise only fail inside the new session, after its tab has already opened.
