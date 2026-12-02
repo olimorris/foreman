@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { agent } from "./agents/index.ts";
 import { hiddenLines, stripHidden } from "./backlog/hidden.ts";
+import { readOriginal } from "./backlog/source.ts";
 import { loadConfig } from "./config.ts";
 import { overlaps } from "./decisions.ts";
 import type { Repo } from "./paths.ts";
@@ -12,7 +13,7 @@ import { loadTasks, type Task } from "./state.ts";
 import { fileStore } from "./store.ts";
 import { usageError } from "./help.ts";
 
-export type PlanTask = { id: string; title: string; owns: string[]; deps: string[]; contract: boolean; model?: string; category?: string; brief: string };
+export type PlanTask = { id: string; title: string; owns: string[]; deps: string[]; contract: boolean; model?: string; category?: string; brief: string; source?: string; original?: string };
 // startedAt is the first approval and stays when an edited plan is approved again, so the plan's budget keeps counting its own tasks.
 // hidden holds what was taken out of the text, or flagged in it, by task id, with "" for the lines above the first task.
 export type HiddenByTask = Record<string, string[]>;
@@ -58,6 +59,7 @@ export function parsePlan(md: string): Plan {
     const word = (name: string) => field(name).trim().replace(/^`|`$/g, "");
     const model = word("Model");
     const category = word("Category").toLowerCase();
+    const source = word("Source");
     return {
       id: m[1]!,
       title: m[2]!.trim(),
@@ -66,10 +68,26 @@ export function parsePlan(md: string): Plan {
       contract: /^(yes|true)$/i.test(field("Contract").trim()),
       ...(model ? { model } : {}),
       ...(category ? { category } : {}),
+      ...(source ? { source } : {}),
       brief: fieldsEnd < 0 ? "" : body.slice(fieldsEnd).replace(/^### /gm, "## ").trim() + "\n",
     };
   });
   return { title, ...(deadline ? { deadline } : {}), ...(calls.length ? { calls } : {}), ...(cut.length ? { cut } : {}), tasks };
+}
+
+/** Copies each task's original request out of its source file, or says why it can't. */
+export function withOriginals(root: string, plan: Plan): { plan: Plan; errors: string[] } {
+  const errors: string[] = [];
+  const tasks = plan.tasks.map((t) => {
+    if (!t.source) return t;
+    try {
+      return { ...t, original: readOriginal(root, t.source) };
+    } catch (err) {
+      errors.push(`${t.id}: ${(err as Error).message}`);
+      return t;
+    }
+  });
+  return { plan: { ...plan, tasks }, errors };
 }
 
 export function validatePlan(plan: Plan): string[] {
@@ -244,7 +262,9 @@ function reusedIds(repo: Repo, plan: Plan): string[] {
   return plan.tasks.map((t) => t.id).filter((id) => used.has(id) && !own.has(id));
 }
 
-export function savePlan(repo: Repo, plan: Plan): void {
+export function savePlan(repo: Repo, given: Plan): void {
+  const { plan, errors } = withOriginals(repo.root, given);
+  if (errors.length) throw new Error(errors.join("\n"));
   const reused = reusedIds(repo, plan);
   if (reused.length) throw new Error(`${reused.join(", ")} ${reused.length > 1 ? "are" : "is"} already used by earlier tasks. Give the plan's tasks new ids`);
   mkdirSync(join(repo.foreman, "plan"), { recursive: true });
