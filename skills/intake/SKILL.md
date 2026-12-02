@@ -65,6 +65,7 @@ Out of scope:
 - Depends on: none
 - Contract: yes
 - Category: feature
+- Source: backlog.md#<the heading the item sits under>
 
 ### Intent
 <The user's words for this item. Nothing they didn't ask for.>
@@ -78,6 +79,8 @@ Out of scope:
 ### Screens
 - <name>: <route or launch arguments>
 ```
+
+`Source` names the file in the repo and the heading of the user's item, like `backlog.md#Add tags`. `plan` copies the text under that heading, with hidden text stripped, and every worker and reviewer gets it unedited next to the brief, so never retype it. Give every task a `Source` when its item is in a file. Do not paste the item into the plan to stand in for it. When an item comes from somewhere else, such as an issue, save its text to a file in the repo first and name that, without committing it.
 
 Add `- Model: <name>` to a task's fields only when you chose a smaller model for it. Leave out `Calls:` or `Out of scope:` when there are none. Both appear again in the run summary at the end. Each task's `###` sections become its brief, so follow the dispatch skill's rules for Intent, Spec and Screens.
 

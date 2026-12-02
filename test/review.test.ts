@@ -105,6 +105,31 @@ describe("sendFeedback", () => {
   });
 });
 
+describe("the original request in the reviewer's prompt", () => {
+  const approve = JSON.stringify({ structured_output: { ...changes, verdict: "approve", issues: [] } });
+  const promptFor = async (original?: string) => {
+    const repo = tempRepo();
+    withTasks(repo, (ts) => ts.push({ id: "T1", status: "done", branch: "main", base: "main", worktree: repo.root, owns: ["src/"], socket: "/nonexistent.sock", createdAt: "" }));
+    mkdirSync(join(repo.foreman, "tasks", "T1"), { recursive: true });
+    writeFileSync(join(repo.foreman, "tasks", "T1", "brief.md"), "## Intent\n\nx\n");
+    if (original) writeFileSync(join(repo.foreman, "tasks", "T1", "original.md"), original);
+    saveConfig(repo, { budget: {} });
+    await runReview(repo, "T1", { reviewer: () => ({ code: 0, stdout: approve, stderr: "" }), say: () => {} });
+    return readFileSync(roundFiles(roundDir(repo, "T1", 1)).prompt, "utf8");
+  };
+
+  test("holds the original text byte for byte and asks for conflicts to be flagged", async () => {
+    const original = "Notes need  tags.\r\n\tKeep my spacing, \"quotes\".";
+    const prompt = await promptFor(original + "\n\n");
+    expect(prompt).toContain("## Original request\n\n" + original + "\n");
+    expect(prompt).toContain("A conflict between the two is an issue");
+  });
+
+  test("is left out when the task has none", async () => {
+    expect(await promptFor()).not.toContain("Original request");
+  });
+});
+
 describe("the always list", () => {
   const approve = JSON.stringify({ structured_output: { ...changes, verdict: "approve", issues: [] } });
 

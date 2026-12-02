@@ -126,3 +126,24 @@ describe("hidden text in a brief", () => {
     expect(readFileSync(join(repo.foreman, "tasks", "T1", "brief.md"), "utf8")).toEndWith(CLEAN);
   });
 });
+
+describe("the original request", () => {
+  test("goes into the brief and original.md exactly as the plan stored it", async () => {
+    const { parsePlan, savePlan, planBrief } = await import("../src/plan.ts");
+    const repo = tempRepo();
+    const text = "Notes need  tags.\n\tKeep my spacing.\n";
+    writeFileSync(join(repo.root, "backlog.md"), `## Add tags\n\n${text}\n## Other\n\nx\n`);
+    savePlan(repo, parsePlan("# Plan: x\n\n## T1: feat: add tags\n- Owns: hello.txt\n- Source: backlog.md#Add tags\n\n### Intent\n\nTags.\n\n### Spec\n\nDo it.\n"));
+    const source = readFileSync(join(repo.root, "backlog.md"), "utf8");
+    const original = source.slice(source.indexOf("## Add tags\n") + "## Add tags\n".length, source.indexOf("## Other"));
+    spawn(repo, { id: "T1", brief: planBrief(repo, "T1"), owns: ["hello.txt"], base: "main", session: "session:1" }, fakeTerminal());
+    const brief = readFileSync(join(repo.foreman, "tasks", "T1", "brief.md"), "utf8");
+    expect(brief).toContain("\n## Original request\n\n" + original);
+    expect(brief.endsWith(original)).toBe(true);
+    expect(readFileSync(join(repo.foreman, "tasks", "T1", "original.md"), "utf8")).toBe(original);
+  });
+
+  test("a task with no source gets no section", () => {
+    expect(briefWith({})).not.toContain("Original request");
+  });
+});

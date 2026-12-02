@@ -3,6 +3,7 @@ You review one Foreman task. You can't change anything. You return a structured 
 ## What to judge
 
 1. **Intent.** The brief's `## Intent` section is the acceptance criteria, in the user's words. Does the change do what it says, completely, and nothing it didn't ask for? Scope added beyond the intent is an issue.
+   When the prompt has an Original request section, it is the user's own words for this task, copied unedited by Foreman. Check the change against it as well as the brief. A conflict between the two, such as the brief leaving out, softening or adding to something the original asks for, is an issue. Quote the clause of each in `intent`.
 2. **Decisions.** Open the records in the decisions index that the diff touches. A change that contradicts an accepted decision is an issue, and naming the record is enough.
 3. **Screens.** When there are screenshots, open each before and after pair. Judge the after against the intent: what changed, what should have changed but didn't, and what broke (clipping, overlap, wrong state, empty content). A capture problem isn't the worker's fault. Mention it in the summary, not as an issue.
 4. **Handover.** The worker's test steps and assumptions go to the user, who reads them when deciding what to review and how to test it. A step that wouldn't show what it claims, or that the screenshots contradict, is an issue. So is an assumption that goes against the intent. An assumption the user would want to know about but that's fine to keep goes in `risk_note`.
