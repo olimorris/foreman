@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { saveConfig, type Config } from "../src/config.ts";
 import type { Call } from "../src/agent.ts";
 import { areaLock, bashWriteTargets, configEdit, crewDenied, crewDeniedIn, handleEvent, hookWho, mergeOrPush, mergeOrPushIn, owned, recordEventBlock, sessionStartContext, stopDecision, STOP_BLOCK_BUDGET, type LockContext } from "../src/hooks.ts";
+import { create } from "../src/lifecycle.ts";
 import { openBlocks } from "../src/permissions.ts";
 import type { Task } from "../src/state.ts";
 import { fakeTerminal, tempRepo } from "./helpers.ts";
@@ -357,6 +358,15 @@ describe("workers and the reviewer can't mark PRs ready, write through gh api or
   test("the orchestrator's calls are left to its own checks", () => {
     expect(lock(bash("gh pr ready 12", "/r"), { role: "orchestrator", repo })).toBeUndefined();
   });
+});
+
+test("the reviewer gets no session-start context and is never kept from stopping, even with tasks in flight and no watch", () => {
+  const repo = tempRepo();
+  create(repo, { ...task, worktree: repo.root });
+  for (const kind of ["session-start", "turn-end"] as const) {
+    expect(handleEvent(repo, { kind, cwd: repo.root }, { role: "reviewer" }, () => fakeTerminal())).toBeUndefined();
+    expect(handleEvent(repo, { kind, cwd: repo.root }, { role: "orchestrator" }, () => fakeTerminal())).toBeDefined();
+  }
 });
 
 test("owned treats a trailing slash as everything under it", () => {

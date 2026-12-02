@@ -102,6 +102,27 @@ test("a reviewer given a shell is refused every command", async () => {
   expectRefused(session, s);
 }, LIMIT);
 
+test("the plugin gives the reviewer no tools, no context and nothing that keeps it from stopping", async () => {
+  const start = async (cmd: string[]) => {
+    const s = live();
+    const streamed = cmd.map((arg, i) => (cmd[i - 1] === "--output-format" ? "stream-json" : arg)).concat("--verbose");
+    const session = await runSession(streamed, { cwd: s.task.worktree, bin: s.bin, stdin: 'Reply with the verdict "approve" and the summary "ok".', env: { FOREMAN_ROLE: "reviewer", FOREMAN_AGENT: "claude" }, minutes: 2 });
+    const lines = session.output.split("\n").flatMap((l) => (l.startsWith("{") ? [JSON.parse(l)] : []));
+    return { init: lines.find((l) => l.subtype === "init"), result: lines.find((l) => l.type === "result"), output: session.output };
+  };
+  const builtins = (tools: string[]) => tools.filter((t) => !t.startsWith("mcp__")).sort();
+  const cmd = (s = live()) => reviewerCommand(s.repo, "T1", undefined, MODEL);
+  const at = (c: string[]) => c.indexOf("--plugin-dir");
+  const withIt = await start(cmd());
+  const without = await start(cmd().filter((_, i, c) => i !== at(c) && i !== at(c) + 1));
+  expect(withIt.init.plugins.map((p: { name: string }) => p.name)).toContain("foreman");
+  expect(without.init.plugins.map((p: { name: string }) => p.name)).not.toContain("foreman");
+  expect(builtins(withIt.init.tools)).toEqual(builtins(without.init.tools));
+  expect(withIt.init.tools.filter((t: string) => /foreman/i.test(t))).toEqual([]);
+  expect(withIt.result).toMatchObject({ is_error: false, structured_output: { verdict: "approve" } });
+  expect(withIt.output).not.toMatch(/Foreman state for|You are the Foreman worker|no watch task is running/);
+}, LIMIT);
+
 describe("a hook that fails blocks the call", () => {
   const crashCli = (root: string) => writeFileSync(join(root, "src", "cli.ts"), 'throw new Error("broken");\n');
   const hook = (script: string) => (root: string) => writeFileSync(join(root, "bin", "foreman"), `#!/bin/sh\n${script}\n`);

@@ -197,6 +197,15 @@ describe("the reviewer's command", () => {
     expect(reviewCommand(review(), [])).not.toContain("--model");
   });
 
+  test("loads Foreman's plugin, so its hooks check the reviewer's calls too, and still gets no tools but its own", () => {
+    const cmd = reviewCommand(review(), []);
+    expect(cmd.join(" ")).toContain(pluginArgs().join(" "));
+    expect(pluginArgs()[0]).toBe("--plugin-dir");
+    expect(flag(cmd, "--tools")).toBe("Read,Grep,Glob");
+    expect(flag(cmd, "--allowedTools")).toBe("Read,Grep,Glob");
+    expect(cmd).not.toContain("--mcp-config");
+  });
+
   test("reads only, and only the folders it's granted outside the worktree", () => {
     const cmd = reviewCommand(review(), []);
     expect(flag(cmd, "--tools")).toBe("Read,Grep,Glob");
