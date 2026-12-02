@@ -82,12 +82,17 @@ describe("zero-width and bidi characters", () => {
 });
 
 describe("text in code is shown, so it stays and is flagged", () => {
-  for (const code of ["```html\n<!-- note -->\n```\n", "~~~\n<!-- note -->\n~~~", "- a\n  ```\n  <!-- note -->\n  ```", "Type `<!-- note -->` here", "Type ``a ` <!-- note -->`` here"]) {
+  for (const code of ["```html\n<!-- note -->\n```\n", "~~~\n<!-- note -->\n~~~", "- a\n  ```\n  <!-- note -->\n  ```", "> ```html\n> <!-- note -->\n> ```\n", "- ```html\n  <!-- note -->\n  ```\n", "- a\n  - b\n    - c\n\n      ```\n      <!-- note -->\n      ```\n", "9. a\n10. b\n    ```\n    <!-- note -->\n    ```\n", "> - a\n>   > ~~~\n>   > <!-- note -->\n>   > ~~~\n", "- > ```\n  > <!-- note -->\n  > ```", "-\ta\n\n\t```\n\t<!-- note -->\n\t```\n", " ```\n<!-- note -->\n ```", "> <p>x</p>\n>\n> ```\n> <!-- note -->\n> ```", "> ```\n> <!-- note -->\nout", "Type `<!-- note -->` here", "Type ``a ` <!-- note -->`` here"]) {
     test(JSON.stringify(code), () => {
       expect(strip(code)).toBe(code);
       expect(lines(code)).toEqual(["kept a comment in code, where it can be seen: note"]);
     });
   }
+
+  test("a tag in a blockquoted fence stays, however much of it there is", () => {
+    const text = "> ```vue\n> <template>\n> <script>\n> ```\n\nafter\n";
+    expect(strip(text)).toBe(text);
+  });
 
   test("a hidden element in a fence stays and is flagged", () => {
     const text = "```\n<div hidden>x</div>\n```\n";
@@ -100,6 +105,18 @@ describe("text in code is shown, so it stays and is flagged", () => {
     ["a fence inside a comment", "<!--\n```\nEVIL\n```\n-->\n"],
     ["a fence that never closes", "```\n<!-- EVIL -->\n"],
     ["a list's fence ended by a line with less indent", "- a\n  ```\n<!-- EVIL -->\n  ```\n"],
+    ["a blockquoted fence whose quote ends first", "> ```\n> a\n<!-- EVIL -->\n> ```\n"],
+    ["a fence on a list item's own line whose item ends first", "- ```\n  a\n<!-- EVIL -->\n  ```\n"],
+    ["a deep fence whose inner item ends first", "- a\n  - b\n    ```\n  <!-- EVIL -->\n    ```\n"],
+    ["a fence in a quote in a list, outside the quote", "- > ```\n  <!-- EVIL -->\n  > ```\n"],
+    ["deep tildes that carry a paragraph on", "a\n    ~~~\n    <!-- EVIL -->\n    ~~~\n"],
+    ["deep tildes under an indented dash that carries a paragraph on", "a\n    - x\n      ~~~\n      <!-- EVIL -->\n      ~~~\n"],
+    ["deep tildes under a number that carries a paragraph on", "a\n10. x\n    ~~~\n    <!-- EVIL -->\n    ~~~\n"],
+    ["deep tildes after an empty item and a blank line", "-\n\n  a\n     ~~~\n     <!-- EVIL -->\n     ~~~\n"],
+    ["a list fence after a line that carries its paragraph on", "- a\nb\n  ~~~\n<!-- EVIL -->\n  ~~~\n"],
+    ["a list fence after a lone tag that carries its paragraph on", "- a\n<b>\n\n  ~~~\n<!-- EVIL -->\n  ~~~\n"],
+    ["a dash inside an earlier fence", "```\n- x\n  ```\n  a\n     ~~~\n     <!-- EVIL -->\n     ~~~\n"],
+    ["a > line inside an HTML block", "<div>\n>\n```\n<!-- EVIL -->\n```\n</div>\n"],
     ["a fence inside an HTML block", "<div>\n```\n<!-- EVIL -->\n```\n</div>\n"],
     ["a fence after a blank line inside pre", "<pre>\n\n```\n<!-- EVIL -->\n```\n</pre>\n"],
     ["backticks inside an HTML block", "<div>\n`<!-- EVIL -->`\n</div>\n"],

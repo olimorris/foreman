@@ -88,7 +88,7 @@ Add `- Model: <name>` to a task's fields only when you chose a smaller model for
    - What you left out of scope to meet the deadline.
    - Calls that change what the user will see or use, and which tasks run on a smaller model. Leave out calls they'd never notice.
    - Open decisions.
-   - Each `Hidden text in ...` block `plan` prints: what it removed or flagged, and that task's brief as `plan` prints it. Call it text from the backlog that nobody could see.
+   - Each `Hidden text in ...` block `plan` prints. For a `removed` line, say it was text from the backlog that nobody could see, and show the task's brief when `plan` prints one. For a `kept` line, say it's in code, where it can be seen, and is still in the brief.
    - The budget, if `cost` shows a plan limit. If there's none, don't mention cost.
 
    Leave out the run order, which tasks share files, and anything the user would assume. A backlog that maps one-to-one, with nothing out of scope, needs only a few lines:

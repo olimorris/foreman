@@ -1,3 +1,5 @@
+import { lineEnd, readLine, type Blocks } from "./blocks.ts";
+
 /** Text a reader can't see. `kept` text sits in code, where a reader does see it, so it's only flagged. `open` text never closes, so it runs to the end. */
 export type Hidden = { what: string; text: string; kept?: boolean; open?: boolean };
 
@@ -10,17 +12,11 @@ const EMOJI_OR_INVISIBLE = new RegExp(`${EMOJI}|(${INVISIBLE})`, "gu");
 
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
 const NEVER_SHOWN = new Set(["script", "style", "template"]);
-const RAW = new Set(["pre", "script", "style", "textarea"]);
-// CommonMark's list: a line that starts with one of these is HTML until a blank line, so backticks in it aren't code.
-const BLOCKS = new Set("address article aside base basefont blockquote body caption center col colgroup dd details dialog dir div dl dt fieldset figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 head header hr html iframe legend li link main menu menuitem nav noframes ol optgroup option p param search section summary table tbody td tfoot th thead title tr track ul".split(" "));
 
 const TAG = /<([a-z][a-z0-9:-]*)((?:"[^"]*"|'[^']*'|[^'"<>])*)>/iy;
 const LOOSE_TAG = /<([a-z][a-z0-9:-]*)([^<>]*)>/iy;
 const COMMENT_OR_TAG = /<!--[\s\S]*?-->|<(\/?)([a-z][a-z0-9:-]*)(?:"[^"]*"|'[^']*'|[^'"<>])*>/gi;
-const HTML_LINE = /[ \t]*(?:>[ \t]?|(?:[-*+]|\d{1,9}[.)])[ \t]+)*<(?:\/?([a-z][a-z0-9-]*)(?=[\s\/>])([^\n]*)|[!?])/iy;
-const FENCE = /( {0,3})(`{3,}(?=[^`\n]*$)|~{3,})[^\n]*\n/my;
 const REFERENCE = /[ \t]{0,3}\[((?:\\.|[^\]\\\n])+)\]:[ \t]*\n?[ \t]*(\S+)(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?[ \t]*(?=\n|$)/y;
-const BLANK_LINE = /\n[ \t]*(?:\n|$)/g;
 
 const HIDING_STYLE = [
   /(?:^|;)display:none/,
@@ -74,6 +70,7 @@ function scan(src: string, code = false): { text: string; hidden: Hidden[] } {
   let text = "";
   let i = 0;
   let htmlEnd = 0;
+  const blocks: Blocks = { stack: [], paragraph: false };
   const take = (end: number, h?: Hidden) => {
     if (h) hidden.push(h);
     else text += src.slice(i, end);
@@ -85,15 +82,15 @@ function scan(src: string, code = false): { text: string; hidden: Hidden[] } {
   };
   while (i < src.length) {
     const lineStart = i === 0 || src[i - 1] === "\n";
-    if (lineStart && !code && i >= htmlEnd) htmlEnd = htmlBlockEnd(src, i);
-    const inHtml = code || i < htmlEnd;
-    if (lineStart && !inHtml) {
-      const fence = fenceEnd(src, i);
-      if (fence) {
-        takeCode(fence);
+    if (lineStart && !code && i >= htmlEnd) {
+      const block = readLine(blocks, src, i);
+      if (block?.kind === "fence") {
+        takeCode(block.end);
         continue;
       }
+      htmlEnd = block?.end ?? 0;
     }
+    const inHtml = code || i < htmlEnd;
     if (lineStart && !code) {
       const ref = at(REFERENCE, src, i);
       if (ref && (/^<?#?>?$/.test(ref[2]!) || /^(?:\/\/|comment)$/i.test(ref[1]!.trim()))) {
@@ -123,40 +120,6 @@ function at(re: RegExp, src: string, i: number): RegExpExecArray | null {
 function indexAfter(src: string, needle: string, from: number): number | undefined {
   const found = src.indexOf(needle, from);
   return found < 0 ? undefined : found + needle.length;
-}
-
-// Where the HTML block starting on this line ends, or 0 when the line starts none.
-function htmlBlockEnd(src: string, i: number): number {
-  const m = at(HTML_LINE, src, i);
-  if (!m) return 0;
-  const name = m[1]?.toLowerCase();
-  // A comment block ends with the line its comment closes on.
-  if (!name) return lineEnd(src, markupAt(src, i + m[0].lastIndexOf("<")).end);
-  if (RAW.has(name)) {
-    const close = new RegExp(`</${name}[\\s>]`, "gi");
-    return lineEnd(src, at(close, src, i) ? close.lastIndex : src.length);
-  }
-  if (!BLOCKS.has(name) && !/>[ \t]*$/.test(m[2] ?? "")) return 0;
-  return at(BLANK_LINE, src, i)?.index ?? src.length;
-}
-
-function lineEnd(src: string, i: number): number {
-  const end = src.indexOf("\n", i);
-  return end < 0 ? src.length : end;
-}
-
-function fenceEnd(src: string, i: number): number | undefined {
-  const open = at(FENCE, src, i);
-  if (!open) return undefined;
-  const mark = open[2]!;
-  const from = i + open[0].length;
-  const close = new RegExp(`^ {0,3}${mark[0]}{${mark.length},}[ \\t]*$`, "gm");
-  const found = at(close, src, from);
-  // A fence that never closes is left open to removal, or one stray fence would keep every hidden comment after it.
-  if (!found) return undefined;
-  // In a list, a line with less indent than its fence ends the fence, so what follows is hidden again.
-  const inside = src.slice(from, found.index).split("\n").filter((l) => l.trim());
-  return inside.every((l) => l.startsWith(open[1]!)) ? close.lastIndex : undefined;
 }
 
 // Only on one line: a comment on a line of its own ends the paragraph, so backticks around it aren't code.
