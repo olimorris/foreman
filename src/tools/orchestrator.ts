@@ -140,7 +140,7 @@ function next(repo: Repo, args: Args, term: Terminal): string {
   const out: string[] = [];
   for (const t of start) {
     const flags: string[] = [];
-    const task = spawn(repo, { id: t.id, title: t.title, model: t.model, brief: planBrief(repo, t.id), owns: t.owns, base: defaultBase(repo), session, stackedOn: t.stackedOn, onHidden: (found) => flags.push(...found) }, term);
+    const task = spawn(repo, { id: t.id, title: t.title, model: t.model, category: t.category, brief: planBrief(repo, t.id), owns: t.owns, base: defaultBase(repo), session, stackedOn: t.stackedOn, onHidden: (found) => flags.push(...found) }, term);
     out.push(`spawned ${t.id}: ${t.title}${t.stackedOn ? ` (on top of ${t.stackedOn}'s branch, which isn't merged yet)` : ""}${onModel(task)}`);
     // The plan tool already flagged the text a reader can see in code, so only what went just now is news.
     out.push(...hiddenIn(t.id, flags.filter((f) => f.startsWith("removed "))));
@@ -166,7 +166,7 @@ function spawnTool(repo: Repo, args: Args, term: Terminal): string {
   const brief = join(taskDir(repo, id), "brief.in.md");
   writeFileSync(brief, args.brief as string);
   const flags: string[] = [];
-  const task = spawn(repo, { id, title: text(args, "title"), model: text(args, "model"), brief, owns: list(args, "owns"), base: text(args, "base") ?? defaultBase(repo), session, onHidden: (found) => flags.push(...found) }, term);
+  const task = spawn(repo, { id, title: text(args, "title"), model: text(args, "model"), category: text(args, "category"), brief, owns: list(args, "owns"), base: text(args, "base") ?? defaultBase(repo), session, onHidden: (found) => flags.push(...found) }, term);
   const on = task.stackedOn ? `, on top of ${task.stackedOn}'s branch, which isn't merged yet` : "";
   return lines([`spawned ${task.id}: ${task.worktree} on ${task.branch}${on}, ${term.name} tab ${task.tab?.window}${onModel(task)}`, ...hiddenIn(id, flags), ...warnAboutOwned(repo, task, task.owns)]);
 }
@@ -289,6 +289,7 @@ export const ORCHESTRATOR_TOOLS: Tool[] = [
       owns: str(`The paths or globs the task owns, such as "src/settings/** docs/settings.md". ${LIST}`),
       base: str("The branch to start from, when it isn't the base branch. Another task's branch, such as foreman/T4, builds on that task, and sync moves it onto the base branch once that task merges"),
       model: str("The worker's model, such as sonnet, when it shouldn't run on the default"),
+      category: str("The kind of change, as one lowercase word, such as docs, tests, refactor, fix or feature. The user's merge policy can limit what Foreman merges to some categories"),
     }, ["task", "title", "brief", "owns"]),
     (args, repo, term) => spawnTool(repo, args, term())),
   tool("send", "Message a running worker. It arrives in that worker's session even when the worker is idle.",

@@ -4,9 +4,11 @@ import { defaultConvention, detectAdr, type AdrConvention } from "./adr.ts";
 import type { InterviewLaunch } from "./agent.ts";
 import { agent, agentName } from "./agents/index.ts";
 import { baseRef } from "./base.ts";
-import { adrConvention, ASK_ABOUT, autonomy, breakingOf, DEFAULT_BREAKING, decisionsMeaning, ledgerOnly, loadConfig, MAX_RISKS, mergingMeaning, neverRules, saveConfig, type AskAbout, type Breaking, type Config, type Decisions, type MaxRisk } from "./config.ts";
+import { adrConvention, ASK_ABOUT, autonomy, breakingOf, DEFAULT_BREAKING, decisionsMeaning, ledgerOnly, loadConfig, MAX_RISKS, mergeLimits, mergingMeaning, neverRules, protectedGlobs, saveConfig, type AskAbout, type Breaking, type Config, type Decisions, type MaxRisk, type MergeLimits, type Merging } from "./config.ts";
 import { budgetOf, overageLine, parseOverage } from "./cost.ts";
+import { run } from "./exec.ts";
 import { toolServer } from "./mcp.ts";
+import { limitWords, suggestedPolicy } from "./merging/policy.ts";
 import { defaultBase, pluginRoot, type Repo } from "./paths.ts";
 import { adrLayout, adrSkill, loadSkills, type Skill } from "./skills.ts";
 import { snapshot } from "./snapshot.ts";
@@ -15,7 +17,10 @@ import { snapshot } from "./snapshot.ts";
 export type Recording = { kind: "existing"; dir: string } | { kind: "new"; dir: string } | { kind: "ledger" };
 
 /** What the interview session proposes. The CLI writes it only once the user confirms. An overage of "" means none, and an empty breaking means the default definition. */
-export type Proposal = { merging: MaxRisk; decisions: AskAbout; overage: string; recording: Recording; breaking: Breaking; never: string[] };
+export type Proposal = { merging: MaxRisk; decisions: AskAbout; overage: string; recording: Recording; breaking: Breaking; never: string[]; policy?: ProposedPolicy };
+
+/** The merge policy rules the interview settled. null takes a rule out, and one left out stays as it is. */
+export type ProposedPolicy = { [K in keyof MergeLimits]?: MergeLimits[K] | null } & { protect?: string[] | null };
 
 export const NEW_ADR_DIR = "docs/decisions";
 
@@ -45,7 +50,27 @@ export function parseProposal(args: Record<string, unknown>, existing: string | 
   const means = String(args.breaking ?? "").trim();
   const surface = list(args.surface, "surface");
   const breaking: Breaking = { ...(means ? { means } : {}), ...(surface.length ? { surface } : {}) };
-  return { merging: word(args.merging, MAX_RISKS, "merging"), decisions: word(args.decisions, ASK_ABOUT, "decisions"), overage: none ? "" : overage, recording, breaking, never: list(args.never, "never") };
+  return { merging: word(args.merging, MAX_RISKS, "merging"), decisions: word(args.decisions, ASK_ABOUT, "decisions"), overage: none ? "" : overage, recording, breaking, never: list(args.never, "never"), ...policyArgs(args) };
+}
+
+function policyArgs(args: Record<string, unknown>): { policy?: ProposedPolicy } {
+  const policy: ProposedPolicy = {};
+  for (const [arg, key] of [["max_lines", "maxLines"], ["max_files", "maxFiles"], ["max_rounds", "maxRounds"]] as const) {
+    const value = args[arg];
+    if (value === undefined) continue;
+    if (!Number.isInteger(value) || (value as number) < 0) throw new Error(`${arg} must be a whole number, or 0 for no limit, not ${JSON.stringify(value)}`);
+    policy[key] = (value as number) || null;
+  }
+  if (args.require_tests !== undefined) {
+    if (typeof args.require_tests !== "boolean") throw new Error(`require_tests must be true or false, not ${JSON.stringify(args.require_tests)}`);
+    policy.requireTests = args.require_tests || null;
+  }
+  for (const key of ["categories", "protect"] as const) {
+    if (args[key] === undefined) continue;
+    const items = list(args[key], key);
+    policy[key] = items.length ? items : null;
+  }
+  return Object.keys(policy).length ? { policy } : {};
 }
 
 // The never list is required, so a session that forgets it can't wipe the user's rules by proposing nothing.
@@ -111,8 +136,35 @@ export function proposalLines(repo: Repo, proposal: Proposal): string[] {
     `${proposal.overage ? overageLine({ perTask: budget.perTask, plan: budget.plan, overage: proposal.overage }, true) : "No overage: a task and the plan stop at their limits"}${was((budget.overage ?? "") !== proposal.overage, budget.overage || "none")}`,
     `Decisions are recorded ${recordingWords(proposal.recording)}`,
     ...breakingLines(config, proposal.breaking),
+    ...policyChanges(config, proposal.policy),
     ...neverLines(config, proposal.never),
   ];
+}
+
+function policyChanges(config: Config, proposed: ProposedPolicy | undefined): string[] {
+  if (!proposed) return [];
+  const now = { ...safeLimits(config), protect: protectedGlobs(config) };
+  const { protect, ...limits } = afterPolicy(now, proposed);
+  const words = limitWords(limits, protect ?? []);
+  const before = limitWords(now, now.protect);
+  const same = words.join("\n") === before.join("\n");
+  if (!words.length) return [same ? "Merge policy: no limits, unchanged" : `Merge policy: no limits (was ${before.join(", ")})`];
+  return [`Merge policy${same ? ", unchanged" : ""}:`, ...words.map((w) => `  - ${w}${before.includes(w) ? "" : " (new)"}`), ...before.filter((w) => !words.includes(w)).map((w) => `  - no longer: ${w}`)];
+}
+
+type Policy = MergeLimits & { protect?: string[] };
+
+function afterPolicy(now: Policy, proposed: ProposedPolicy): Policy {
+  const merged = { ...now, ...proposed };
+  return Object.fromEntries(Object.entries(merged).filter(([, value]) => value !== null));
+}
+
+function safeLimits(config: Config): MergeLimits | undefined {
+  try {
+    return mergeLimits(config);
+  } catch {
+    return undefined;
+  }
 }
 
 function breakingLines(config: Config, proposed: Breaking): string[] {
@@ -146,13 +198,15 @@ export function applyProposal(repo: Repo, proposal: Proposal, existing: () => Ad
   const config = loadConfig(repo);
   // saveConfig merges one level deep, so autonomy.merging is rebuilt here to keep withoutChecks.
   const merging = config.autonomy?.merging && typeof config.autonomy.merging === "object" ? config.autonomy.merging : {};
+  const { protect, ...limits } = proposal.policy ?? {};
   return saveConfig(repo, {
-    autonomy: { merging: { ...merging, maxRisk: proposal.merging }, decisions: proposal.decisions },
+    autonomy: { merging: { ...(afterPolicy(merging, limits) as Merging), maxRisk: proposal.merging }, decisions: proposal.decisions },
     budget: { overage: proposal.overage || undefined },
     decisions: decisionsFor(repo, proposal.recording, config, existing),
     rules: {
       breaking: proposal.breaking.means || proposal.breaking.surface?.length ? proposal.breaking : undefined,
       never: proposal.never.length ? proposal.never : undefined,
+      ...(protect === undefined ? {} : { protect: protect ?? undefined }),
     },
   });
 }
@@ -190,11 +244,29 @@ export function interviewMessage(repo: Repo, existing: AdrConvention | undefined
     `- Budget: ${budget.perTask !== undefined ? `$${budget.perTask} per task` : "no per-task limit"}, ${budget.plan !== undefined ? `$${budget.plan} for the plan` : "no plan limit"}, ${safeOverage(budget.overage)}`,
     `- Decisions are recorded ${currentRecording(config)}`,
     existing ? `- The base branch has an ADR folder at ${existing.dir}, with titles like "${existing.title}"` : "- The base branch has no ADR folder",
+    ...currentPolicy(config),
+    ...suggested(repo),
     ...currentBreaking(config),
     ...currentNever(config),
     skill ? `- The user has an adr skill at ${displayPath(repo, skill.path)}, which sets the format of every record` : "- The user has no adr skill of their own",
   ];
   return lines.filter(Boolean).join("\n");
+}
+
+function currentPolicy(config: Config): string[] {
+  const protect = protectedGlobs(config);
+  try {
+    const words = limitWords(mergeLimits(config) ?? {}, protect);
+    return [words.length ? `- Merge policy: ${words.join(", ")}` : "- No merge policy yet"];
+  } catch (err) {
+    return [`- The merge policy can't be read: ${(err as Error).message}`];
+  }
+}
+
+function suggested(repo: Repo): string[] {
+  const listed = run(["git", "-C", repo.root, "ls-tree", "-r", "-z", "--name-only", baseRef(repo, defaultBase(repo))]);
+  const { limits, protect } = suggestedPolicy(listed.code === 0 ? listed.stdout.split("\0").filter(Boolean) : []);
+  return [`- Suggested merge policy for this repo: ${limitWords(limits, protect).join(", ")}`];
 }
 
 function currentBreaking(config: Config): string[] {
@@ -235,7 +307,7 @@ export function interviewLaunch(repo: Repo, existing: AdrConvention | undefined,
 
 export function interviewCommand(launch: InterviewLaunch): string[] {
   const coder = agent();
-  if (!coder.interview) throw new Error(`${coder.name} can't run foreman interview yet. Set autonomy, budget.overage, decisions, rules.breaking and rules.never in .foreman/config.json by hand`);
+  if (!coder.interview) throw new Error(`${coder.name} can't run foreman interview yet. Set autonomy, budget.overage, decisions, rules.breaking, rules.never and rules.protect in .foreman/config.json by hand`);
   return coder.interview(launch);
 }
 

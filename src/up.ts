@@ -1,6 +1,7 @@
 import type { Launch } from "./agent.ts";
 import { agent, agentName } from "./agents/index.ts";
-import { loadConfig, movedKeyLines, withoutChecksLines } from "./config.ts";
+import { loadConfig, mergeLimits, movedKeyLines, withoutChecksLines, type Config } from "./config.ts";
+import { policyLines } from "./merging/policy.ts";
 import { mergingWarnings, requiredChecks, type ReadRequired } from "./merging/required.ts";
 import { history, loadSessions, sessionsFile } from "./sessions.ts";
 import { checkModel } from "./brief.ts";
@@ -19,7 +20,16 @@ export function opensStatusPane(repo: Repo, noStatusPaneFlag = false): boolean {
 // What foreman up says about the settings before it starts the orchestrator.
 export function startLines(repo: Repo, read: ReadRequired = requiredChecks): string[] {
   const config = loadConfig(repo);
-  return [...movedKeyLines(config), ...withoutChecksLines(config), ...mergingWarnings(repo, read)];
+  return [...movedKeyLines(config), ...withoutChecksLines(config), ...mergingWarnings(repo, read), ...limitProblem(config), ...policyLines(repo)];
+}
+
+function limitProblem(config: Config): string[] {
+  try {
+    mergeLimits(config);
+    return [];
+  } catch (err) {
+    return [`${(err as Error).message}. Until you fix it, you merge every PR`];
+  }
 }
 
 // A bad name would otherwise only fail inside the new session, after its tab has already opened.

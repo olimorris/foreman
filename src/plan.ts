@@ -7,12 +7,12 @@ import { overlaps } from "./decisions.ts";
 import type { Repo } from "./paths.ts";
 import { latest } from "./rounds.ts";
 import { holdsSlot, isFinished, isMerged } from "./lifecycle.ts";
-import { checkBrief, checkModel, CONVENTIONAL } from "./brief.ts";
+import { checkBrief, checkCategory, checkModel, CONVENTIONAL } from "./brief.ts";
 import { loadTasks, type Task } from "./state.ts";
 import { fileStore } from "./store.ts";
 import { usageError } from "./help.ts";
 
-export type PlanTask = { id: string; title: string; owns: string[]; deps: string[]; contract: boolean; model?: string; brief: string };
+export type PlanTask = { id: string; title: string; owns: string[]; deps: string[]; contract: boolean; model?: string; category?: string; brief: string };
 // startedAt is the first approval and stays when an edited plan is approved again, so the plan's budget keeps counting its own tasks.
 // hidden holds what was taken out of the text, or flagged in it, by task id, with "" for the lines above the first task.
 export type HiddenByTask = Record<string, string[]>;
@@ -55,7 +55,9 @@ export function parsePlan(md: string): Plan {
     const fieldsEnd = body.search(/^### /m);
     const fields = fieldsEnd < 0 ? body : body.slice(0, fieldsEnd);
     const field = (name: string) => fields.match(new RegExp(`^\\s*-\\s*${name}:\\s*(.*)$`, "im"))?.[1] ?? "";
-    const model = field("Model").trim().replace(/^`|`$/g, "");
+    const word = (name: string) => field(name).trim().replace(/^`|`$/g, "");
+    const model = word("Model");
+    const category = word("Category").toLowerCase();
     return {
       id: m[1]!,
       title: m[2]!.trim(),
@@ -63,6 +65,7 @@ export function parsePlan(md: string): Plan {
       deps: list(field("Depends on")),
       contract: /^(yes|true)$/i.test(field("Contract").trim()),
       ...(model ? { model } : {}),
+      ...(category ? { category } : {}),
       brief: fieldsEnd < 0 ? "" : body.slice(fieldsEnd).replace(/^### /gm, "## ").trim() + "\n",
     };
   });
@@ -84,6 +87,11 @@ export function validatePlan(plan: Plan): string[] {
     }
     try {
       if (t.model) checkModel(t.model);
+    } catch (err) {
+      errors.push(`${t.id}: ${(err as Error).message}`);
+    }
+    try {
+      if (t.category) checkCategory(t.category);
     } catch (err) {
       errors.push(`${t.id}: ${(err as Error).message}`);
     }
@@ -252,7 +260,7 @@ export function describePlan(plan: Plan, workerModel?: string): string {
     ...waves(plan).map((w, i) => `wave ${i + 1}: ${w.map((id) => {
       const t = plan.tasks.find((x) => x.id === id)!;
       const model = t.model ?? workerModel;
-      const notes = [...(t.contract ? ["contract"] : []), ...(model ? [model] : [])];
+      const notes = [...(t.contract ? ["contract"] : []), ...(t.category ? [t.category] : []), ...(model ? [model] : [])];
       return `${id}${notes.length ? ` (${notes.join(", ")})` : ""}`;
     }).join(", ")}`),
     ...sharedPaths(plan),

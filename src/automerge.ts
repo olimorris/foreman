@@ -1,5 +1,5 @@
 import { baseRef } from "./base.ts";
-import { loadConfig, maxRiskOf, type MaxRisk } from "./config.ts";
+import { loadConfig, maxRiskOf, mergeLimits, type MaxRisk } from "./config.ts";
 import { run } from "./exec.ts";
 import { owned } from "./hooks.ts";
 import type { Repo } from "./paths.ts";
@@ -17,7 +17,9 @@ const RISKS: Risk[] = ["low", "medium", "high"];
 // A bad value counts as "none", so a typo never lets Foreman merge. foreman status shows the problem.
 export function maxRisk(repo: Repo): MaxRisk {
   try {
-    return maxRiskOf(loadConfig(repo));
+    const config = loadConfig(repo);
+    mergeLimits(config);
+    return maxRiskOf(config);
   } catch {
     return "none";
   }
@@ -42,6 +44,30 @@ export function protectedHits(protect: string[], changed: string[] | undefined):
 export function changedFiles(repo: Repo, base: string, head: string): string[] | undefined {
   const r = run(["git", "-C", repo.root, "diff", "--name-only", `${baseRef(repo, base)}...${head}`]);
   return r.code === 0 ? r.stdout.split("\n").filter(Boolean) : undefined;
+}
+
+// lines is missing for a file git can't count lines in, such as an image.
+export type Change = { file: string; lines?: number; deleted: boolean };
+
+/** Every file a PR changes. A moved file counts as one deleted and one added, so moving a file out of a protected path still shows. */
+export function prChanges(repo: Repo, base: string, head: string): Change[] | undefined {
+  const r = run(["git", "-C", repo.root, "diff", "-z", "--raw", "--numstat", "--no-renames", "--no-ext-diff", "--no-textconv", `${baseRef(repo, base)}...${head}`]);
+  if (r.code !== 0) return undefined;
+  const words = r.stdout.split("\0");
+  const deleted = new Set<string>();
+  const changes: Change[] = [];
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i]!;
+    if (word.startsWith(":")) {
+      const file = words[++i]!;
+      if (word.endsWith(" D")) deleted.add(file);
+    } else if (word) {
+      const [, added, removed, file] = word.match(/^(\d+|-)\t(\d+|-)\t([^]+)$/) ?? [];
+      if (file === undefined) return undefined;
+      changes.push({ file, deleted: deleted.has(file), ...(added === "-" ? {} : { lines: Number(added) + Number(removed) }) });
+    }
+  }
+  return changes;
 }
 
 type Rollup = { __typename?: string; name?: string; context?: string; status?: string; conclusion?: string; state?: string };

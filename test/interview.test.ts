@@ -161,6 +161,49 @@ describe("settle", () => {
   });
 });
 
+describe("the merge policy", () => {
+  const base = { merging: "low", decisions: "breaking", overage: "none", record: "ledger", ...answers };
+
+  test("is read from the rules the session settled, with 0, false and [] taking a rule out", () => {
+    expect(parseProposal(base, undefined).policy).toBeUndefined();
+    expect(parseProposal({ ...base, max_lines: 400, max_files: 0, require_tests: false, categories: ["docs"], protect: [] }, undefined).policy).toEqual({ maxLines: 400, maxFiles: null, requireTests: null, categories: ["docs"], protect: null });
+    expect(() => parseProposal({ ...base, max_lines: -1 }, undefined)).toThrow("max_lines must be a whole number, or 0 for no limit, not -1");
+    expect(() => parseProposal({ ...base, require_tests: "yes" }, undefined)).toThrow("require_tests must be true or false");
+    expect(() => parseProposal({ ...base, categories: "docs" }, undefined)).toThrow("categories must be an array");
+  });
+
+  test("is shown with what changed and written over what's set, through the saved proposal", () => {
+    const repo = repoWith({ autonomy: { merging: { maxRisk: "low", maxLines: 100, maxFiles: 9, maxRounds: 1 } }, rules: { protect: ["a/**"], always: ["x"] } });
+    saveProposal(repo, proposal({ policy: { maxLines: 400, maxFiles: null, requireTests: true, protect: ["a/**", "b/**"] } }));
+    let shown: string[] = [];
+    settle(repo, takeProposal(repo), (lines) => ((shown = lines), true));
+    expect(shown.slice(shown.indexOf("  Merge policy:"), -1)).toEqual([
+      "  Merge policy:",
+      "    - at most 400 lines changed (maxLines) (new)",
+      "    - approved within 1 review round (maxRounds)",
+      "    - a test added or changed with any source change (requireTests) (new)",
+      "    - nothing under a/**, b/** (rules.protect) (new)",
+      "    - no longer: at most 100 lines changed (maxLines)",
+      "    - no longer: at most 9 files changed (maxFiles)",
+      "    - no longer: nothing under a/** (rules.protect)",
+    ]);
+    expect(loadConfig(repo).autonomy?.merging).toEqual({ maxRisk: "low", maxLines: 400, maxRounds: 1, requireTests: true });
+    expect(loadConfig(repo).rules).toEqual({ always: ["x"], protect: ["a/**", "b/**"] });
+  });
+
+  test("stays as it is when the session settled none of it", () => {
+    const repo = repoWith({ autonomy: { merging: { maxRisk: "low", maxLines: 100 } }, rules: { protect: ["a/**"] } });
+    applyProposal(repo, proposal());
+    expect(loadConfig(repo).autonomy?.merging).toEqual({ maxRisk: "low", maxLines: 100 });
+    expect(loadConfig(repo).rules).toEqual({ protect: ["a/**"] });
+  });
+
+  test("reaches the session as what's set now and what's suggested for this repo", () => {
+    expect(interviewMessage(repoWith({}), undefined, [])).toContain("- No merge policy yet\n- Suggested merge policy for this repo: at most 400 lines changed (maxLines), at most 15 files changed (maxFiles), approved within 2 review rounds (maxRounds), only category docs, tests, refactor (categories), nothing under .github/workflows/**");
+    expect(interviewMessage(repoWith({ autonomy: { merging: { maxLines: 100 } } }), undefined, [])).toContain("- Merge policy: at most 100 lines changed (maxLines)");
+  });
+});
+
 describe("the proposal file", () => {
   test("is read once, so a later interview never finds an old proposal", () => {
     const repo = repoWith({});

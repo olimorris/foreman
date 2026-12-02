@@ -1,7 +1,8 @@
 import { budgetOf, parseOverage, planSpending, taskCost, usd, type Budget } from "./cost.ts";
-import { askAboutOf, loadConfig, maxRiskOf, movedKeyLines, withoutChecksLines } from "./config.ts";
+import { askAboutOf, loadConfig, maxRiskOf, mergeLimits, movedKeyLines, withoutChecksLines } from "./config.ts";
 import { sectionLines, statusLabel, taskTitle, type Row, type Section } from "./overview.ts";
 import { clip } from "./text.ts";
+import { policyLines } from "./merging/policy.ts";
 import { mergingWarnings, requiredChecks, type ReadRequired } from "./merging/required.ts";
 import type { Repo } from "./paths.ts";
 import { loadPlan, maxWorkers } from "./plan.ts";
@@ -97,13 +98,13 @@ export function settingLines(repo: Repo): { line: string }[] {
       return [(err as Error).message];
     }
   };
-  // A non-object autonomy makes both readers throw the same line.
-  const autonomy = [...new Set([...problem(() => maxRiskOf(config)), ...problem(() => askAboutOf(config))])];
+  // A non-object autonomy makes every reader throw the same line.
+  const autonomy = [...new Set([...problem(() => maxRiskOf(config)), ...problem(() => mergeLimits(config)), ...problem(() => askAboutOf(config))])];
   return [...movedKeyLines(config), ...withoutChecksLines(config), ...autonomy, ...problem(() => parseOverage(budgetOf(repo).overage))].map((line) => ({ line }));
 }
 
 export function statusText(repo: Repo, style: Style, read: ReadRequired = requiredChecks): string {
-  const lines = [...mergingWarnings(repo, read).map((l) => style.red(l)), statusView(repo, style, watcherArmed(repo))];
+  const lines = [...mergingWarnings(repo, read).map((l) => style.red(l)), ...policyLines(repo).map((l) => style.dim(l)), statusView(repo, style, watcherArmed(repo))];
   const tested = baselineStatus(repo);
   if (tested) lines.push(tested);
   const asking = waitingLines(loadQuestions(repo));

@@ -291,3 +291,12 @@ describe("hidden text in a plan", () => {
     expect(file(repo, "plan", "T1.md")).toEndWith("Build it.\n");
   });
 });
+
+test("a task's category is read from the plan, shown before approval and must be one word", () => {
+  const withCategory = (c: string) => parsePlan(PLAN.replace("- Contract: yes\n", `- Contract: yes\n- Category: ${c}\n`));
+  const plan = withCategory("`Refactor`");
+  expect(plan.tasks.map((t) => t.category)).toEqual(["refactor", undefined, undefined]);
+  expect(validatePlan(plan)).toEqual([]);
+  expect(describePlan(plan)).toContain("T1 (contract, refactor)");
+  expect(validatePlan(withCategory("docs, tests"))).toEqual(['T1: a category is one lowercase word, like docs or bug-fix, not "docs, tests"']);
+});

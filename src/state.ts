@@ -10,6 +10,7 @@ export type Task = {
   title?: string;
   worker?: string;
   model?: string;
+  category?: string;
   status: TaskStatus;
   branch: string;
   base: string;

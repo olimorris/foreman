@@ -126,7 +126,15 @@ _Avoid_: auto-merge, autoland
 
 **Merge gate**:
 The check every PR passes before Foreman merges it. It allows the PR, or holds it with its reasons, such as a required check that hasn't run. A held PR waits for you.
-_Avoid_: merge check, merge policy
+_Avoid_: merge check
+
+**Merge policy**:
+Your limits on what the merge gate allows, under `autonomy.merging` and `rules.protect`: how risky, how big, which paths, how many review rounds, whether tests changed and which categories.
+_Avoid_: merge rules, merge limits
+
+**Category**:
+The kind of change a task makes, as one word like docs or refactor. The orchestrator gives it in the plan, and your merge policy can limit merging to some.
+_Avoid_: type, label, tag
 
 **Required check**:
 A status check GitHub requires on the base branch, in its rulesets or branch protection. A check that runs without being required isn't one.
