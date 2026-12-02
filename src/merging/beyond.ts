@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { prChanges, type Change } from "../automerge.ts";
 import { diffBase } from "../base.ts";
 import { owned } from "../hooks.ts";
@@ -22,8 +24,18 @@ export type BeyondReason =
 
 export const decisionStanding = (d: Decision): string => `${d.status}${d.decidedBy ? " by Foreman" : ""}`;
 
+// callsFor skips a line it can't parse, which would let a PR merge when the damaged line held its call.
+function checkCallsReadable(repo: Repo): void {
+  const path = join(repo.foreman, "questions.jsonl");
+  if (!existsSync(path)) return;
+  for (const line of readFileSync(path, "utf8").split("\n").filter(Boolean)) {
+    if (!JSON.parse(line)?.id) throw new Error(`a line in ${path} has no id`);
+  }
+}
+
 export function raisedOn(repo: Repo, id: string): Raised | undefined {
   try {
+    checkCallsReadable(repo);
     return {
       calls: callsFor(repo, id).map((q) => `${q.id}, ${q.call!.replace(/\.$/, "")}`),
       proposals: loadDecisions(repo).filter((d) => d.by === id).map((d) => `${d.id}, ${d.title.replace(/\.$/, "")} (${decisionStanding(d)})`),

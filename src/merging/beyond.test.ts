@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { appendFileSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fakeTerminal, tempRepo, writeRound } from "../../test/helpers.ts";
 import { saveConfig } from "../config.ts";
@@ -73,6 +73,20 @@ test("a ledger that can't be read counts as unreadable", () => {
   mkdirSync(decisionsDir(repo), { recursive: true });
   writeFileSync(join(decisionsDir(repo), "ledger.json"), "{");
   expect(raisedOn(repo, "T1")).toBeUndefined();
+});
+
+test("a damaged line in the calls file counts as unreadable and holds, even when the line was the task's call", () => {
+  const repo = tempRepo();
+  const path = join(repo.foreman, "questions.jsonl");
+  recordCall(repo, "T1", "Lowercase them");
+  const whole = readFileSync(path, "utf8");
+  for (const damaged of [whole.slice(0, 40), `${whole.slice(0, 40)}\n${whole}`, `${whole}null\n`, `${whole}{}\n`]) {
+    writeFileSync(path, damaged);
+    expect(raisedOn(repo, "T1")).toBeUndefined();
+    expect(why({ raised: raisedOn(repo, "T1") })).toEqual(["Foreman's calls and the worker's proposals on it couldn't be read"]);
+  }
+  writeFileSync(path, whole);
+  expect(raisedOn(repo, "T1")?.calls).toEqual(["Q1, Lowercase them"]);
 });
 
 function branch(repo: Repo, id: string, edit: () => void) {
