@@ -72,7 +72,7 @@ function renderRecord(d: Decision): string {
     "",
     `- Status: ${d.status}${d.reason ? ` (${d.reason})` : ""}`,
     `- Proposed by: ${d.by}`,
-    ...(d.decidedBy ? ["- Decided by: Foreman during the run. The user can overrule it from the task's PR."] : []),
+    ...(d.decidedBy ? [`- Decided by: Foreman during the run. ${d.status === "rejected" ? "The user can ask for it again" : "The user can overrule it"} from the task's PR.`] : []),
     `- Paths: ${d.paths.length ? d.paths.join(", ") : "whole repo"}`,
     ...(d.supersedes.length ? [`- Supersedes: ${d.supersedes.map((n) => `ADR ${n}`).join(", ")}`] : []),
     ...(d.adr ? [`- Recorded as: ${d.adr.file}${d.adr.pr ? ` (PR #${d.adr.pr})` : ""}`] : []),

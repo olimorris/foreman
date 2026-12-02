@@ -5,6 +5,7 @@ import { lastDone, type TaskEvent } from "./events.ts";
 import { loadDecisions, type Decision } from "./ledger.ts";
 import type { Repo } from "./paths.ts";
 import { loadPlan, type Plan } from "./plan.ts";
+import { outsideBrief } from "./merging/beyond.ts";
 import { gateLines, outlook } from "./outlook.ts";
 import { loadQuestions, type Question } from "./questions.ts";
 import { latest, type Verdict } from "./rounds.ts";
@@ -15,7 +16,7 @@ import { loadTogether, renderTogether, staleness, type Together } from "./togeth
 import { andList } from "./text.ts";
 import { heldDecisions, seenPr, type HeldDecisions } from "./watch.ts";
 
-export type Ready = { task: Task; title: string; verdict?: Verdict; done?: TaskEvent; blocks: string[]; gate?: string[] };
+export type Ready = { task: Task; title: string; verdict?: Verdict; done?: TaskEvent; blocks: string[]; gate?: string[]; outside?: string[] | "unreadable" };
 export type Away = { question: Question } | { decision: Decision };
 export type Unfinished = { id: string; title: string; reason: string };
 export type SummaryInput = {
@@ -66,6 +67,7 @@ export function renderSummary(s: SummaryInput): string {
       `${i + 1}. **${r.task.pr ? `#${r.task.pr} ` : ""}${r.title}** (${r.task.id})${why(r, ordered.find((p) => p.task.id === r.task.stackedOn))}`,
       ...(r.done?.test?.length ? ["   - Test:", ...r.done.test.map((t) => `     - ${t}`)] : ["   - Test: the worker gave no steps"]),
       ...(r.done?.assumptions ?? []).map((a) => `   - Check: ${a}`),
+      ...outsideLines(r),
       ...(r.gate ?? []).map((g) => `   - ${g.replace(/^held/, "Held")}`),
       `   - Risk: ${r.verdict?.risk ?? "not reviewed"}${r.verdict?.risk_note ? `. ${r.verdict.risk_note}` : ""}`,
     ]) : ["Nothing is ready yet."]),
@@ -87,9 +89,15 @@ export function renderSummary(s: SummaryInput): string {
   ].join("\n");
 }
 
+function outsideLines({ outside }: Ready): string[] {
+  if (outside === "unreadable") return ["   - Outside its owned paths: its changed files couldn't be listed"];
+  return outside?.length ? [`   - Outside its owned paths: ${andList(outside)}`] : [];
+}
+
 function awayCall(a: Away): string {
   if ("decision" in a) {
     const d = a.decision;
+    if (d.status === "rejected") return `- ${d.by}: Foreman rejected ${d.id}, ${d.title.replace(/\.$/, "")}${d.reason ? `: ${d.reason.replace(/\.$/, "")}` : ""}. To change it, comment on ${d.by}'s PR.`;
     return `- ${d.by}: Foreman accepted ${d.id}, ${d.title.replace(/\.$/, "")}. To undo it, comment on ${d.by}'s PR or tell Foreman to overrule ${d.id}.`;
   }
   const q = a.question;
@@ -113,8 +121,12 @@ export function gather(repo: Repo, plan: Plan | undefined): SummaryInput {
     const verdict = latest(repo, task)?.verdict;
     if (task.pr || (task.status === "done" && verdict?.verdict === "approve")) {
       const blocks = plan?.tasks.filter((p) => p.deps.includes(task.id) && !merged.includes(p.id)).map((p) => p.id) ?? [];
-      const gate = task.pr ? gateLines(outlook(repo, task, seenPr(repo, task.pr))) : [];
-      ready.push({ task, title: titleOf(task.id), verdict, done: lastDone(repo, task.id), blocks, ...(gate.length ? { gate } : {}) });
+      const merging = task.pr ? outlook(repo, task, seenPr(repo, task.pr)) : undefined;
+      const gate = merging ? gateLines(merging) : [];
+      const held = merging && "gate" in merging && merging.gate?.some((r) => r.why === "out-of-scope" || r.why === "scope-unreadable");
+      // The held line already names them.
+      const outside = held ? [] : outsideBrief(repo, task) ?? "unreadable";
+      ready.push({ task, title: titleOf(task.id), verdict, done: lastDone(repo, task.id), blocks, ...(gate.length ? { gate } : {}), ...(outside.length ? { outside } : {}) });
     } else unfinished.push({ id: task.id, title: titleOf(task.id), reason: `${UNFINISHED[task.status] ?? task.status}${task.workerClosed ? ", worker closed" : ""}` });
   }
   for (const p of plan?.tasks ?? []) if (!tasks.some((t) => t.id === p.id)) unfinished.push({ id: p.id, title: p.title, reason: "not started" });
@@ -130,7 +142,7 @@ export function gather(repo: Repo, plan: Plan | undefined): SummaryInput {
     asking: questions.filter((q) => !q.answeredAt && !q.decision),
     // An overruled decision is the user's answer now, so it's no longer a call to check.
     away: [
-      ...decisions.filter((d) => d.decidedBy && d.status === "accepted").map((decision) => ({ decision })),
+      ...decisions.filter((d) => d.decidedBy).map((decision) => ({ decision })),
       ...questions.filter((q) => q.by === "foreman").map((question) => ({ question })),
     ],
     open: decisions.filter((d) => d.status === "proposed"), spent, limit: budgetOf(repo).plan, heldDecisions: heldDecisions(repo),

@@ -7,6 +7,7 @@ import { accept, overlaps, recipients, reject, writeIndex } from "../src/decisio
 import { must, run } from "../src/exec.ts";
 import { decisionsDir, findDecision, propose, recordPath, type Decision } from "../src/ledger.ts";
 import type { Repo } from "../src/paths.ts";
+import { ask } from "../src/questions.ts";
 import { withTasks, type Task } from "../src/state.ts";
 import { fakeTerminal, tempRepo } from "./helpers.ts";
 
@@ -62,6 +63,21 @@ describe("propose, accept and reject", () => {
     expect(index).toContain("- ADR 2: One file per layer - docs/decisions/0002-files.md");
     expect(index).toContain("- D1: Exports are H.264 so every player opens them");
     expect(() => accept(repo, "D1", {}, term)).toThrow("already accepted");
+  });
+
+  test("a rejection without the user's answer is marked as Foreman's call, and the user's own or an overruled one isn't", () => {
+    const repo = tempRepo();
+    const term = fakeTerminal();
+    for (const by of ["T1", "T1", "T1", "orchestrator"]) propose(repo, { title: "Use tabs", body: "Why.", paths: [], supersedes: [], by });
+    reject(repo, "D1", "the repo uses spaces", term);
+    expect(findDecision(repo, "D1").decidedBy).toBe("foreman");
+    expect(readFileSync(recordPath(repo, "D1"), "utf8")).toContain("Decided by: Foreman during the run. The user can ask for it again from the task's PR.");
+    ask(repo, { question: "Use tabs?", decision: "D2" });
+    reject(repo, "D2", "the user said no", term);
+    accept(repo, "D3", {}, term);
+    reject(repo, "D3", "the user overruled it", term);
+    reject(repo, "D4", "not wanted", term);
+    for (const id of ["D2", "D3", "D4"]) expect(findDecision(repo, id).decidedBy).toBeUndefined();
   });
 
   test("reject needs a reason and tells only the proposer", () => {

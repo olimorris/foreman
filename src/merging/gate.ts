@@ -1,6 +1,7 @@
 import type { Check } from "../automerge.ts";
 import type { BaselineFailures } from "../baseline.ts";
 import { andList } from "../text.ts";
+import { beyondReasons, beyondText, type BeyondInput, type BeyondReason } from "./beyond.ts";
 import { policyReasons, policyText, type PolicyInput, type PolicyReason } from "./policy.ts";
 
 export type Reason =
@@ -13,7 +14,8 @@ export type Reason =
   | { why: "baseline-failures-unlocated" }
   | { why: "changed-files-unreadable" }
   | { why: "baseline-fails"; files: string[] }
-  | PolicyReason;
+  | PolicyReason
+  | BeyondReason;
 
 export type Gate = { verdict: "allow" } | { verdict: "hold"; reasons: Reason[] };
 
@@ -26,11 +28,13 @@ export type GateInput = {
   changed(): string[] | undefined;
   // Missing when the user set no merge limits, and for the decisions PR, which has no task to hold to them.
   policy?: PolicyInput;
+  // Missing only for the decisions PR, which has no brief to go beyond.
+  beyond?: BeyondInput;
 };
 
 /** Every PR Foreman merges goes through here, and anything it can't tell holds the PR. */
 export function mergeGate(pr: GateInput): Gate {
-  const reasons = [...checkReasons(pr), ...baselineReasons(pr), ...(pr.policy ? policyReasons(pr.policy) : [])];
+  const reasons = [...checkReasons(pr), ...baselineReasons(pr), ...(pr.policy ? policyReasons(pr.policy) : []), ...(pr.beyond ? beyondReasons(pr.beyond) : [])];
   return reasons.length ? { verdict: "hold", reasons } : { verdict: "allow" };
 }
 
@@ -70,6 +74,11 @@ export function reasonText(r: Reason): string {
     case "baseline-failures-unlocated": return "the baseline fails, and Foreman couldn't tell which files the failing tests are in";
     case "changed-files-unreadable": return "the baseline fails, and the PR's changed files couldn't be listed";
     case "baseline-fails": return `the baseline already fails in ${andList(r.files)}, which it changes`;
+    case "calls-unreadable":
+    case "self-made-calls":
+    case "proposed-decisions":
+    case "scope-unreadable":
+    case "out-of-scope": return beyondText(r);
     default: return policyText(r);
   }
 }

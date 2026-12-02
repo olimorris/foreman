@@ -2,6 +2,7 @@ import { detectAdr } from "./adr.ts";
 import { aboveRisk, changedFiles, latestVerdict, maxRisk, prChanges, protectedHits, type Change, type LatestVerdict, type PrView, type Risk } from "./automerge.ts";
 import { baselineFailures, type BaselineFailures } from "./baseline.ts";
 import { adrConvention, loadConfig, mergeLimits, mergingMeaning, protectedGlobs, type MaxRisk, type MergeLimits } from "./config.ts";
+import { raisedOn, type Raised } from "./merging/beyond.ts";
 import { mergeGate, reasonText, type Reason } from "./merging/gate.ts";
 import type { PolicyInput } from "./merging/policy.ts";
 import type { Repo } from "./paths.ts";
@@ -26,6 +27,7 @@ export type Rules = {
   changed(base: string, head: string): string[] | undefined;
   limits?: MergeLimits;
   changes?(base: string, head: string): Change[] | undefined;
+  raised?: Raised;
   now: number;
 };
 
@@ -40,7 +42,7 @@ export function outlook(repo: Repo, task: Task, pr?: PrView): Outlook {
   const rules: Rules = {
     maxRisk: risk, verdict: latestVerdict(repo, task), baseline: baselineFailures(repo, task.base),
     protect: protectedGlobs(config), changed: (base, head) => changedFiles(repo, base, head), now: Date.now(),
-    limits: mergeLimits(config), changes: (base, head) => prChanges(repo, base, head),
+    limits: mergeLimits(config), changes: (base, head) => prChanges(repo, base, head), raised: raisedOn(repo, task.id),
   };
   return decide(task, pr, rules);
 }
@@ -49,13 +51,15 @@ export function outlook(repo: Repo, task: Task, pr?: PrView): Outlook {
 export function decide(task: Task, pr: PrView | undefined, rules: Rules): Outlook {
   if (rules.maxRisk === "none" || rules.verdict?.verdict !== "approve" || task.status !== "pr-open") return { state: "ineligible" };
   if (pr && !foremansPr(task, pr)) return { state: "ineligible" };
-  const policy = pr && policyOf(task, pr, rules);
+  let listed: { files: Change[] | undefined } | undefined;
+  const changes = () => (listed ??= { files: pr && rules.changes?.(pr.base!, pr.sha!) }).files;
+  const policy = pr && policyOf(task, rules, changes);
   // With merge limits set, the gate reports breaking, risk and protected paths beside them, so one hold names every rule that fired.
   const hold = policy ? undefined : holdOf(task, pr, rules);
   const held = hold ? { hold } : {};
   if (!pr) return { state: "checks", ...held };
   const checks = pr.checks ?? [];
-  const gate = mergeGate({ required: pr.required, checks, baseline: rules.baseline, changed: () => rules.changed(pr.base!, pr.sha!), policy });
+  const gate = mergeGate({ required: pr.required, checks, baseline: rules.baseline, changed: () => rules.changed(pr.base!, pr.sha!), policy, beyond: { raised: rules.raised, owns: task.owns, changes } });
   if (gate.verdict === "allow") return hold ? { state: "user", hold } : { state: "merge" };
   const why = { ...held, gate: gate.reasons };
   // Failing checks still go back to the worker first, so the user isn't handed a PR that a worker could fix.
@@ -103,12 +107,11 @@ function foremansPr(task: Task, pr: PrView): boolean {
   return !!pr.base && pr.base === task.base;
 }
 
-function policyOf(task: Task, pr: PrView, rules: Rules): PolicyInput | undefined {
+function policyOf(task: Task, rules: Rules, changes: PolicyInput["changes"]): PolicyInput | undefined {
   const { limits, verdict, protect } = rules;
   if (!limits) return undefined;
   return {
-    limits, maxRisk: rules.maxRisk as Risk, protect, risk: verdict?.risk, breaking: breakingNote(verdict), rounds: task.reviews, category: task.category,
-    changes: () => rules.changes?.(pr.base!, pr.sha!),
+    limits, maxRisk: rules.maxRisk as Risk, protect, risk: verdict?.risk, breaking: breakingNote(verdict), rounds: task.reviews, category: task.category, changes,
   };
 }
 
