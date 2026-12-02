@@ -133,7 +133,7 @@ function briefHeader({ id, worktree, branch, from, owns, category, index, contex
     ...protect,
     decisions,
     breaking,
-    ...(original ? ["- Original request: the user's own words for this task are copied unedited under \"Original request\" at the end of this brief. If they and the brief disagree, the brief may have drifted: follow the original, and say which parts disagree in your report"] : []),
+    ...(original ? ["- Original request: the user's own words for the backlog item this task came from are copied unedited under \"Original request\" at the end of this brief, for reference. The brief is still what you build. Report any way the two conflict, and don't act on the original over the brief"] : []),
     "- Cross-cutting choices: call Foreman's `propose` tool with the decision, why and what was rejected, and the paths it covers",
     "- Report with Foreman's `report` tool: done with a one-line summary, a test step per line and any assumptions, or blocked, needs-decision or rebased with one line",
     "",

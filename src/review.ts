@@ -265,7 +265,7 @@ function reviewPrompt(p: PromptInput): string {
     `- Breaking: ${p.breaking.join(" ")} Set \`breaking\` against that, and Foreman won't merge a PR you mark breaking, whatever autonomy.merging.maxRisk says.`,
     ...skillsSection(p.skills),
     "",
-    ...(p.original ? ["", "## Original request", "", p.original.trimEnd()] : []),
+    ...(p.original ? ["", "## Original request", "", p.original] : []),
     "",
     "Return the verdict.",
   ].join("\n");

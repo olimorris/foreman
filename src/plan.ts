@@ -76,10 +76,13 @@ export function parsePlan(md: string): Plan {
 }
 
 /** Copies each task's original request out of its source file, or says why it can't. */
-export function withOriginals(root: string, plan: Plan): { plan: Plan; errors: string[] } {
+export function withOriginals(root: string, plan: Plan, stored?: Plan): { plan: Plan; errors: string[] } {
   const errors: string[] = [];
   const tasks = plan.tasks.map((t) => {
     if (!t.source) return t;
+    // Read once. Approving or editing another task keeps the words from when this one was planned, even if the backlog has changed since.
+    const kept = t.original ?? stored?.tasks.find((x) => x.id === t.id && x.source === t.source)?.original;
+    if (kept !== undefined) return { ...t, original: kept };
     try {
       return { ...t, original: readOriginal(root, t.source) };
     } catch (err) {
@@ -263,7 +266,7 @@ function reusedIds(repo: Repo, plan: Plan): string[] {
 }
 
 export function savePlan(repo: Repo, given: Plan): void {
-  const { plan, errors } = withOriginals(repo.root, given);
+  const { plan, errors } = withOriginals(repo.root, given, loadPlan(repo));
   if (errors.length) throw new Error(errors.join("\n"));
   const reused = reusedIds(repo, plan);
   if (reused.length) throw new Error(`${reused.join(", ")} ${reused.length > 1 ? "are" : "is"} already used by earlier tasks. Give the plan's tasks new ids`);

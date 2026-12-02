@@ -121,7 +121,7 @@ describe("the original request in the reviewer's prompt", () => {
   test("holds the original text byte for byte and asks for conflicts to be flagged", async () => {
     const original = "Notes need  tags.\r\n\tKeep my spacing, \"quotes\".";
     const prompt = await promptFor(original + "\n\n");
-    expect(prompt).toContain("## Original request\n\n" + original + "\n");
+    expect(prompt).toContain("## Original request\n\n" + original + "\n\n");
     expect(prompt).toContain("A conflict between the two is an issue");
   });
 
