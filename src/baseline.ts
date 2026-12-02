@@ -45,19 +45,22 @@ export function failingTests(output: string): string[] | undefined {
   return names.size ? [...names] : undefined;
 }
 
-// What to search the code for, since most runners print a test's name without its file.
-function sourceText(name: string): string {
+// What the code calls the test, since most runners print its name without its file.
+function declaredName(name: string): string {
   if (/^Test\w*(\/|$)/.test(name)) return name.split("/")[0]!; // go test's subtests
   if (/^[\w.]+\.\w+$/.test(name)) return name.split(".").at(-1)!; // XCTest
+  if (name.includes("::")) return name.split("::").at(-1)!.replace(/\[.*$/, ""); // pytest's parameters
   return name.split(/ [>›] /).at(-1)!.replace(/\(\)$/, "");
 }
 
-/** The files the named tests are in, or undefined when one can't be found. */
+const declarations = (name: string): string[] => [`"${name}"`, `'${name}'`, `\`${name}\``, `func ${name}(`, `def ${name}(`];
+
+// A path in the printed name is never trusted, since a bun describe can be named after any file or folder.
+/** The files that declare the named tests, or undefined when one can't be found. */
 export function testFiles(worktree: string, names: string[]): string[] | undefined {
   const files = new Set<string>();
   for (const name of names) {
-    const path = name.split(/::| > /)[0]!; // pytest and vitest print the file first
-    const found = path !== name && existsSync(join(worktree, path)) ? [path] : run(["git", "-C", worktree, "grep", "-lF", "-e", sourceText(name)]).stdout.split("\n").filter(Boolean);
+    const found = run(["git", "-C", worktree, "grep", "-lF", ...declarations(declaredName(name)).flatMap((d) => ["-e", d]), "--", ":!*.md"]).stdout.split("\n").filter(Boolean);
     if (!found.length) return undefined;
     for (const f of found) files.add(f);
   }

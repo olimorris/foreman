@@ -17,7 +17,7 @@ import { taskDir } from "./paths.ts";
 import { inFlight, loadTasks, type Task } from "./state.ts";
 import { next, tabOpen, transition, type Event } from "./lifecycle.ts";
 import { checksOf, maxRisk, mergePr, repoMergeMethod, type Check, type Merge, type MergeMethod } from "./automerge.ts";
-import { checksComing, decisionsHoldLine, decisionsOutlook, hasCi, outlook, tooRiskyText, type DecisionsOutlook, type Outlook, type Suite } from "./outlook.ts";
+import { checksComing, decisionsHoldLine, decisionsOutlook, gateLines, hasCi, outlook, tooRiskyText, type DecisionsOutlook, type Outlook, type Suite } from "./outlook.ts";
 import { reasonText } from "./merging/gate.ts";
 import { requiredChecks } from "./merging/required.ts";
 import { blockLine, syncBlocks, type PermissionBlock } from "./permissions.ts";
@@ -26,7 +26,7 @@ import { andList, clip } from "./text.ts";
 import { needsOrchestrator, sync } from "./sync.ts";
 import { holder, take } from "./lock.ts";
 
-export type PrState = { state: string; comments: number; base?: string; head?: string; sha?: string; draft?: boolean; checks?: Check[]; seenAt?: number; checksComing?: boolean; ci?: boolean; required?: string[] };
+export type PrState = { state: string; comments: number; base?: string; head?: string; sha?: string; draft?: boolean; checks?: Check[]; seenAt?: number; checksComing?: boolean; ci?: boolean; required?: string[]; gate?: string[] };
 export type TrackedPr = { key: string; number: number; base?: string };
 export type Stall = { since: number; nudged: boolean; escalated: boolean; cpu?: CpuSample; measuredAt?: number; busyAt?: number };
 export type Cursor = { events: Record<string, number>; main?: string; prs?: Record<string, PrState>; budget?: Record<string, number>; stalls?: Record<string, Stall>; restarts?: Record<string, number>; unstoppable?: number[]; limit?: UsageLimit; limitEnded?: number; held?: string[]; reported?: Record<string, Reported>; refusedAt?: Record<string, number>; unmergeable?: Record<string, string>; tooRisky?: number[]; protected?: number[]; breaking?: number[]; blocks?: string[] };
@@ -128,7 +128,11 @@ export function scan(tasks: Task[], cursor: Cursor, probes: Probes, prs: Tracked
     if (now.state === "CLOSED" && seen?.state !== "CLOSED") reasons.push(`closed ${key} #${number}${stackedOnto(tasks, key)}`);
     next.prs![`${number}`] = now;
     if (key === "decisions" && probes.decisions && now.sha) {
-      decisionsPass(next, number, now, probes.decisions(now, number), clock?.now ?? Date.now(), reasons, merge);
+      const o = probes.decisions(now, number);
+      // Kept for status, the pane and the summary, since telling what the decisions PR changes takes a gh call.
+      const gate = gateLines(o);
+      if (gate.length) now.gate = gate;
+      decisionsPass(next, number, now, o, clock?.now ?? Date.now(), reasons, merge);
       continue;
     }
     if (!task || !probes.outlook || !now.sha) continue;
@@ -182,7 +186,7 @@ function decisionsPass(cursor: Cursor, number: number, pr: PrState, o: Decisions
     delete cursor.reported![`${number}`];
     const refused = cursor.refusedAt![`${number}`];
     if (refused === undefined || at - refused >= MERGE_RETRY_MS) merge.push({ id: "decisions", number, sha: pr.sha! });
-  } else if (o.state === "user") report(cursor, number, `decisions-waits decisions #${number}: ${decisionsHoldLine(o.hold)}`, at, reasons);
+  } else if (o.state === "user") report(cursor, number, `decisions-waits decisions #${number}: ${o.hold ? decisionsHoldLine(o.hold) : andList((o.gate ?? []).map(reasonText))}`, at, reasons);
   else if (o.state === "failing") report(cursor, number, `decisions-waits decisions #${number}: check ${o.failing.join(", ")} failed`, at, reasons);
 }
 
@@ -454,6 +458,17 @@ function recordPrs(repo: Repo, tasks: Task[], prs: TrackedPr[], seen: Record<str
       transition(repo, key, event);
     } catch {}
   }
+}
+
+export type HeldDecisions = { number: number; gate: string[] };
+
+/** The decisions PRs the merge gate held on the watcher's last poll. */
+export function heldDecisions(repo: Repo): HeldDecisions[] {
+  if (maxRisk(repo) === "none") return [];
+  return trackedPrs([], loadDecisions(repo)).flatMap(({ number }) => {
+    const pr = seenPr(repo, number);
+    return pr?.state === "OPEN" && pr.gate?.length ? [{ number, gate: pr.gate }] : [];
+  });
 }
 
 export type WaitForChange = (paths: string[], ms: number, signal?: AbortSignal) => Promise<void>;

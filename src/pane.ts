@@ -98,6 +98,7 @@ export function renderPane(p: PaneInput, width: number, colour = false, height =
       if (t.gate?.length) return [head(t, openPr(t), "red"), ...(t.hold ? [detail(t.hold, "yellow")] : []), ...t.gate.map((l) => detail(l, "red"))];
       return [head(t, statusLabel(t.task), "red"), ...(t.note && !closed ? [detail(t.note, "red")] : [])];
     }),
+    ...v.heldDecisions.flatMap((d) => [twoSides(" The decisions PR", `#${d.number}`, "red"), ...d.gate.map((l) => detail(l, "red"))]),
     ...p.decisions.map((d) => {
       const right = `decision from ${d.by}`;
       const l = fit(`${d.id.padEnd(5)}${d.title}`, width - right.length - 3);

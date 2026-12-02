@@ -5,7 +5,6 @@ import { adrConvention, loadConfig, mergingMeaning, protectedGlobs, type MaxRisk
 import { mergeGate, reasonText, type Reason } from "./merging/gate.ts";
 import type { Repo } from "./paths.ts";
 import type { Task } from "./state.ts";
-import { andList } from "./text.ts";
 
 // An empty protected list means the changed files couldn't be listed.
 export type Hold = { breaking: string } | { tooRisky: Risk; maxRisk: Risk } | { protected: string[] };
@@ -111,7 +110,7 @@ function holdOf(task: Task, pr: PrView | undefined, rules: Rules): Hold | undefi
 export const holdOn = (o: Outlook): Hold | undefined => ("hold" in o ? o.hold : undefined);
 
 // What status, the pane and the summary say under a PR the merge gate holds, a line per reason.
-export const gateLines = (o: Outlook): string[] => ("gate" in o ? (o.gate ?? []).map((r) => `held: ${reasonText(r)}`) : []);
+export const gateLines = (o: Outlook | DecisionsOutlook): string[] => ("gate" in o ? (o.gate ?? []).map((r) => `held: ${reasonText(r)}`) : []);
 
 // The watcher's too-risky line ends with it too.
 export const tooRiskyText = (hold: { tooRisky: Risk; maxRisk: Risk }): string => `risk ${hold.tooRisky} is above maxRisk "${hold.maxRisk}", where ${mergingMeaning(hold.maxRisk)}`;
@@ -125,13 +124,13 @@ export function holdLine(hold: Hold): string {
 }
 
 // An empty outside list means the changed files couldn't be checked against the decisions folder.
-export type DecisionsHold = { outside: string[] } | { base: string; expected: string } | { protected: string[] } | { gate: Reason[] };
+export type DecisionsHold = { outside: string[] } | { base: string; expected: string } | { protected: string[] };
 
 export type DecisionsOutlook =
   | { state: "merge" }
-  | { state: "checks" }
-  | { state: "failing"; failing: string[] }
-  | { state: "user"; hold: DecisionsHold }
+  | { state: "checks"; gate: Reason[] }
+  | { state: "failing"; failing: string[]; gate: Reason[] }
+  | { state: "user"; hold?: DecisionsHold; gate?: Reason[] }
   | { state: "ineligible" };
 
 export type DecisionsRules = {
@@ -159,21 +158,22 @@ export function decisionsOutlook(repo: Repo, base: string, pr?: PrView, files?: 
 // Any risk level lets the watcher merge it, since the PR only adds records, but "none" means the user merges everything.
 export function decideDecisions(pr: PrView | undefined, rules: DecisionsRules): DecisionsOutlook {
   if (rules.maxRisk === "none" || !pr || pr.state !== "OPEN" || pr.draft || !pr.sha) return { state: "ineligible" };
-  const hold = decisionsHold(pr, rules);
-  if (hold) return { state: "user", hold };
+  const changed = rules.changed();
+  const hold = decisionsHold(pr, rules, changed);
   const checks = pr.checks ?? [];
-  const gate = mergeGate({ required: pr.required, checks, baseline: rules.baseline, changed: rules.changed });
-  if (gate.verdict === "allow") return { state: "merge" };
+  const gate = mergeGate({ required: pr.required, checks, baseline: rules.baseline, changed: () => changed });
+  if (gate.verdict === "allow") return hold ? { state: "user", hold } : { state: "merge" };
+  const why = { gate: gate.reasons };
+  if (hold) return { state: "user", hold, ...why };
   const failing = checks.filter((c) => c.state === "fail").map((c) => c.name);
-  if (failing.length) return { state: "failing", failing };
-  if (checks.some((c) => c.state === "pending")) return { state: "checks" };
-  if (onlyMissing(gate.reasons) && checksMayStart(pr, rules.now)) return { state: "checks" };
-  return { state: "user", hold: { gate: gate.reasons } };
+  if (failing.length) return { state: "failing", failing, ...why };
+  if (checks.some((c) => c.state === "pending")) return { state: "checks", ...why };
+  if (onlyMissing(gate.reasons) && checksMayStart(pr, rules.now)) return { state: "checks", ...why };
+  return { state: "user", ...why };
 }
 
-function decisionsHold(pr: PrView, rules: DecisionsRules): DecisionsHold | undefined {
+function decisionsHold(pr: PrView, rules: DecisionsRules, changed: string[] | undefined): DecisionsHold | undefined {
   if (pr.base !== rules.base) return { base: pr.base ?? "an unknown branch", expected: rules.base };
-  const changed = rules.changed();
   if (!changed || !rules.folders) return { outside: [] };
   const outside = changed.filter((f) => !inDecisionsFolders(f, rules.folders!));
   if (outside.length) return { outside };
@@ -183,7 +183,6 @@ function decisionsHold(pr: PrView, rules: DecisionsRules): DecisionsHold | undef
 
 export function decisionsHoldLine(hold: DecisionsHold): string {
   if ("base" in hold) return `it targets ${hold.base}, not the base branch ${hold.expected}`;
-  if ("gate" in hold) return andList(hold.gate.map(reasonText));
   if ("protected" in hold) return `it touches protected paths ${hold.protected.join(", ")}`;
   if (!hold.outside.length) return "its changed files couldn't be checked against the decisions folder";
   return `it changes files outside the decisions folder: ${hold.outside.slice(0, 5).join(", ")}${hold.outside.length > 5 ? ` and ${hold.outside.length - 5} more` : ""}`;

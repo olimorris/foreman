@@ -13,7 +13,7 @@ import { isFinished, isMerged } from "./lifecycle.ts";
 import { run } from "./exec.ts";
 import { loadTogether, renderTogether, staleness, type Together } from "./together.ts";
 import { andList } from "./text.ts";
-import { seenPr } from "./watch.ts";
+import { heldDecisions, seenPr, type HeldDecisions } from "./watch.ts";
 
 export type Ready = { task: Task; title: string; verdict?: Verdict; done?: TaskEvent; blocks: string[]; gate?: string[] };
 export type Away = { question: Question } | { decision: Decision };
@@ -21,6 +21,7 @@ export type Unfinished = { id: string; title: string; reason: string };
 export type SummaryInput = {
   title: string; ready: Ready[]; merged: string[]; unfinished: Unfinished[];
   calls: string[]; away: Away[]; asking: Question[]; cut: string[]; open: Decision[]; spent: number; limit?: number;
+  heldDecisions?: HeldDecisions[];
   together?: { result: Together; stale: string[] };
 };
 
@@ -74,10 +75,11 @@ export function renderSummary(s: SummaryInput): string {
     ...(s.unfinished.length ? ["## Not finished", "", ...s.unfinished.map((u) => `- **${u.title}** (${u.id}): ${u.reason}`), ""] : []),
     ...(s.calls.length ? ["## Calls Foreman made for you", "", ...s.calls.map((c) => `- ${c}`), ""] : []),
     ...(s.away.length ? ["## Calls Foreman made during the run", "", ...s.away.map(awayCall), ""] : []),
-    ...(s.open.length || s.asking.length || s.cut.length
+    ...(s.open.length || s.asking.length || s.cut.length || s.heldDecisions?.length
       ? [
         "## Still open", "",
         ...s.asking.map((q) => `- ${q.id}${q.task ? ` (${q.task})` : ""}: ${q.question} Waiting for your answer.`),
+        ...(s.heldDecisions ?? []).map((d) => `- The decisions PR #${d.number} is ${d.gate.join(", and ")}`),
         ...s.open.map((d) => `- ${d.id}: ${d.title}. Proposed by ${d.by} and not decided yet.`),
         ...s.cut.map((c) => `- Out of scope: ${c}`), "",
       ]
@@ -131,7 +133,7 @@ export function gather(repo: Repo, plan: Plan | undefined): SummaryInput {
       ...decisions.filter((d) => d.decidedBy && d.status === "accepted").map((decision) => ({ decision })),
       ...questions.filter((q) => q.by === "foreman").map((question) => ({ question })),
     ],
-    open: decisions.filter((d) => d.status === "proposed"), spent, limit: budgetOf(repo).plan,
+    open: decisions.filter((d) => d.status === "proposed"), spent, limit: budgetOf(repo).plan, heldDecisions: heldDecisions(repo),
     ...(result && prs.length ? { together: { result, stale: staleness(result, prs) } } : {}),
   };
 }

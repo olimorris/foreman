@@ -235,8 +235,12 @@ describe("the decisions PR outlook", () => {
   });
 
   test("a failing check stops the merge and names the check, and pending checks wait", () => {
-    expect(decideDecisions(dpr({ checks: [pass, { name: "lint", state: "fail" }] }), drules())).toEqual({ state: "failing", failing: ["lint"] });
-    expect(decideDecisions(dpr({ checks: [{ name: "lint", state: "pending" }] }), drules())).toEqual({ state: "checks" });
+    expect(decideDecisions(dpr({ checks: [pass, { name: "lint", state: "fail" }] }), drules())).toEqual({ state: "failing", failing: ["lint"], gate: [{ why: "failed-checks", checks: ["lint"] }] });
+    expect(decideDecisions(dpr({ checks: [pass, { name: "lint", state: "pending" }] }), drules())).toEqual({ state: "checks", gate: [{ why: "pending-checks", checks: ["lint"] }] });
+  });
+
+  test("says why the gate holds it even when something else holds it too", () => {
+    expect(decideDecisions(dpr({ required: [] }), drules({ changed: () => ["src/a.ts"] }))).toEqual({ state: "user", hold: { outside: ["src/a.ts"] }, gate: [{ why: "no-required-checks" }] });
   });
 
   test("respects rules.protect", () => {
@@ -250,16 +254,16 @@ describe("the decisions PR outlook", () => {
   test("a fresh decisions PR in a repo with CI waits while only idle app suites are registered", () => {
     const now = 10 * 60_000;
     const idle = { checks: [], checksComing: false, ci: true };
-    expect(decideDecisions(dpr({ ...idle, seenAt: now - 10_000 }), drules({ now }))).toEqual({ state: "checks" });
-    expect(decideDecisions(dpr({ ...idle, seenAt: now - 5 * 60_000 }), drules({ now }))).toEqual({ state: "user", hold: { gate: missing } });
+    expect(decideDecisions(dpr({ ...idle, seenAt: now - 10_000 }), drules({ now }))).toEqual({ state: "checks", gate: missing });
+    expect(decideDecisions(dpr({ ...idle, seenAt: now - 5 * 60_000 }), drules({ now }))).toEqual({ state: "user", gate: missing });
   });
 
   test("goes through the merge gate, so missing checks, no required checks and a failing baseline hold it", () => {
-    expect(decideDecisions(dpr({ checks: [] }), drules())).toEqual({ state: "user", hold: { gate: missing } });
-    expect(decideDecisions(dpr({ checks: [], ci: false, required: [] }), drules())).toEqual({ state: "user", hold: { gate: [{ why: "no-required-checks" }] } });
-    expect(decideDecisions(dpr({ required: undefined }), drules())).toEqual({ state: "user", hold: { gate: [{ why: "required-checks-unreadable" }] } });
-    expect(decideDecisions(dpr(), drules({ baseline: undefined }))).toEqual({ state: "user", hold: { gate: [{ why: "baseline-unreadable" }] } });
-    expect(decideDecisions(dpr(), drules({ baseline: { files: ["docs/decisions/README.md"], unlocated: false } }))).toEqual({ state: "user", hold: { gate: [{ why: "baseline-fails", files: ["docs/decisions/README.md"] }] } });
+    expect(decideDecisions(dpr({ checks: [] }), drules())).toEqual({ state: "user", gate: missing });
+    expect(decideDecisions(dpr({ checks: [], ci: false, required: [] }), drules())).toEqual({ state: "user", gate: [{ why: "no-required-checks" }] });
+    expect(decideDecisions(dpr({ required: undefined }), drules())).toEqual({ state: "user", gate: [{ why: "required-checks-unreadable" }] });
+    expect(decideDecisions(dpr(), drules({ baseline: undefined }))).toEqual({ state: "user", gate: [{ why: "baseline-unreadable" }] });
+    expect(decideDecisions(dpr(), drules({ baseline: { files: ["docs/decisions/README.md"], unlocated: false } }))).toEqual({ state: "user", gate: [{ why: "baseline-fails", files: ["docs/decisions/README.md"] }] });
   });
 
   test("says why in one line", () => {

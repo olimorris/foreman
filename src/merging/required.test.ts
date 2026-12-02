@@ -50,11 +50,29 @@ test("a failing test's file comes from its name, or from the code that defines i
   must(["git", "-C", repo.root, "add", "."]);
   const at = (name: string) => testFiles(repo.root, [name]);
   expect(at("tags > adds a tag")).toEqual(["test/tags.test.ts"]);
-  expect(at("test/tags.test.ts > tags > renamed at runtime")).toEqual(["test/tags.test.ts"]);
-  expect(at("tests/test_a.py::test_x")).toEqual(["tests/test_a.py"]);
+  expect(at("test/tags.test.ts > tags > made up at runtime")).toBeUndefined();
+  expect(at("tests/test_a.py::test_x[1-a]")).toEqual(["tests/test_a.py"]);
   expect(at("TestAdd/two_tags")).toEqual(["pkg/a_test.go"]);
   expect(at("NotesTests.testSaves")).toEqual(["NotesTests.swift"]);
   expect(testFiles(repo.root, ["tags > adds a tag", "made up at runtime"])).toBeUndefined();
+});
+
+test("a describe named after a file or a folder never hides the failing test's own file", () => {
+  const repo = tempRepo();
+  mkdirSync(join(repo.root, "bin"));
+  mkdirSync(join(repo.root, "test"));
+  writeFileSync(join(repo.root, "bin", "foreman"), "#!/bin/sh\n");
+  writeFileSync(join(repo.root, "test", "cli.test.ts"), 'describe("bin/foreman", () => test("hands off", () => {}));');
+  writeFileSync(join(repo.root, "test", "docs.test.ts"), 'describe("bin", () => test("links resolve", () => {}));');
+  must(["git", "-C", repo.root, "add", "."]);
+  expect(testFiles(repo.root, ["bin/foreman > hands off"])!.sort()).toEqual(["test/cli.test.ts"]);
+  expect(testFiles(repo.root, ["bin > links resolve"])).toEqual(["test/docs.test.ts"]);
+  // A longer name, or a mention in prose, doesn't say which file the test is in.
+  writeFileSync(join(repo.root, "NOTES.md"), "`made up at runtime` fails");
+  writeFileSync(join(repo.root, "test", "other.test.ts"), 'test("not made up at runtime", () => {});');
+  must(["git", "-C", repo.root, "add", "."]);
+  expect(testFiles(repo.root, ["bin/foreman > made up at runtime"])).toBeUndefined();
+  expect(testFiles(repo.root, ["bin > made up at runtime"])).toBeUndefined();
 });
 
 test("a baseline says where it fails, and anything it can't say holds", () => {

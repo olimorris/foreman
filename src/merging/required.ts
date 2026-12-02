@@ -22,7 +22,7 @@ export function requiredChecks(root: string, base: string, get: GitHubGet = ghGe
   const branch = encodeURIComponent(base);
   const fromRules = rulesetChecks(get(`repos/{owner}/{repo}/rules/branches/${branch}?per_page=${PAGE}`));
   if (!fromRules) return undefined;
-  // The branch itself answers anyone who can read the repo, where its /protection needs an admin.
+  // The branch names its protection's checks even to someone who can't read its /protection.
   const fromProtection = protectionChecks(get(`repos/{owner}/{repo}/branches/${branch}`));
   return fromProtection && [...new Set([...fromRules, ...fromProtection])];
 }

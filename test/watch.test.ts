@@ -468,8 +468,18 @@ describe("the decisions PR", () => {
     expect(scan([], first.cursor, github(o), prs).reasons).toEqual([]);
   });
 
+  test("held by the merge gate it never merges, says why once and keeps the reasons for status", () => {
+    const o: DecisionsOutlook = { state: "user", gate: [{ why: "no-required-checks" }, { why: "baseline-unreadable" }] };
+    const first = scan([], { ...empty, main: "aaa" }, github(o), prs);
+    expect(first.merge).toEqual([]);
+    expect(first.reasons).toEqual(["decisions-waits decisions #41: the base branch has no required checks on GitHub and there's no baseline of its base branch to read, so run baseline"]);
+    expect(first.cursor.prs!["41"]!.gate).toEqual(["held: the base branch has no required checks on GitHub", "held: there's no baseline of its base branch to read, so run baseline"]);
+    expect(scan([], first.cursor, github(o), prs).reasons).toEqual([]);
+    expect(scan([], first.cursor, github({ state: "merge" }), prs).cursor.prs!["41"]!.gate).toBeUndefined();
+  });
+
   test("a failing check is reported by name and nothing merges", () => {
-    const r = scan([], { ...empty, main: "aaa" }, github({ state: "failing", failing: ["test"] }), prs);
+    const r = scan([], { ...empty, main: "aaa" }, github({ state: "failing", failing: ["test"], gate: [{ why: "failed-checks", checks: ["test"] }] }), prs);
     expect(r.reasons).toEqual(["decisions-waits decisions #41: check test failed"]);
     expect(r.merge).toEqual([]);
   });

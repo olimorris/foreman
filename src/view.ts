@@ -5,7 +5,7 @@ import type { Repo } from "./paths.ts";
 import { openBlocks, type PermissionBlock } from "./permissions.ts";
 import { loadPlan, maxWorkers, readyTasks, stackable, type Waiting } from "./plan.ts";
 import { loadTasks, type Task, type TaskStatus } from "./state.ts";
-import { seenPr } from "./watch.ts";
+import { heldDecisions, seenPr, type HeldDecisions } from "./watch.ts";
 
 export type Entry = { task: Task; blocks: PermissionBlock[]; hold?: string; gate?: string[] };
 export type WaitingTask = Waiting & { title: string };
@@ -14,6 +14,7 @@ export type View<E extends Entry = Entry> = {
   all: E[];
   orchestrator: PermissionBlock[];
   needsYou: E[];
+  heldDecisions: HeldDecisions[];
   running: E[];
   readyToMerge: E[];
   waiting: WaitingTask[];
@@ -38,7 +39,7 @@ export function permissionLabel(blocks: PermissionBlock[]): string {
   return "needs a permission";
 }
 
-export function groupView<X extends { task: Task; hold?: string; gate?: string[] }>(items: X[], blocks: PermissionBlock[], waiting: WaitingTask[] = []): View<X & Entry> {
+export function groupView<X extends { task: Task; hold?: string; gate?: string[] }>(items: X[], blocks: PermissionBlock[], waiting: WaitingTask[] = [], held: HeldDecisions[] = []): View<X & Entry> {
   const ordered = [...items.filter((i) => !isFinished(i.task)), ...items.filter((i) => isFinished(i.task))];
   const all = ordered.map((i) => ({ ...i, blocks: blocks.filter((b) => b.task === i.task.id && stillCounts(b, i.task)) }));
   // An open PR has its own section unless the merge gate holds it, so it isn't listed twice.
@@ -47,6 +48,7 @@ export function groupView<X extends { task: Task; hold?: string; gate?: string[]
     all,
     orchestrator: blocks.filter((b) => b.role === "orchestrator"),
     needsYou: all.filter(needsYou),
+    heldDecisions: held,
     running: all.filter((e) => !isFinished(e.task) && !needsYou(e) && e.task.status !== "pr-open"),
     readyToMerge: all.filter((e) => e.task.status === "pr-open" && !needsYou(e)),
     waiting,
@@ -66,5 +68,5 @@ export function loadView<X extends object = {}>(repo: Repo, extra: (t: Task) => 
   const waiting = plan?.approvedAt
     ? readyTasks(plan, tasks, maxWorkers(repo), stackable(repo)).waiting.map((w) => ({ ...w, title: plainTitle(plan.tasks.find((t) => t.id === w.id)?.title ?? "") }))
     : [];
-  return groupView(items, blocks, waiting);
+  return groupView(items, blocks, waiting, heldDecisions(repo));
 }

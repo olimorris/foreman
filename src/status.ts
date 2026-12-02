@@ -39,9 +39,10 @@ export function statusView(repo: Repo, style: Style, armed: boolean, now = Date.
   };
   const own = view.orchestrator;
   const orchestrator: Row[] = own.length ? [{ cells: ["", "", "The orchestrator", permissionLabel(own), ""], tone: (s) => s.red, notes: own.map(blockSummary) }] : [];
+  const decisions: Row[] = view.heldDecisions.map((d) => ({ cells: ["", "", "The decisions PR", `PR open #${d.number}`, ""], tone: (s) => s.red, notes: d.gate }));
   const waiting = view.waiting;
   const sections: Section[] = [
-    { title: "Needs you", rows: [...orchestrator, ...view.needsYou.map(row)] },
+    { title: "Needs you", rows: [...orchestrator, ...view.needsYou.map(row), ...decisions] },
     { title: "In progress", rows: view.running.map(row) },
     { title: "Ready to merge", rows: view.readyToMerge.map(row) },
     { title: "Waiting to start", rows: waiting.map((w) => ({ cells: [w.id, "", clip(w.title, 56), w.reason, ""], tone: (s: Style) => s.dim })) },
@@ -63,7 +64,7 @@ export function statusView(repo: Repo, style: Style, armed: boolean, now = Date.
     ...settingLines(repo).map((s) => style.red(s.line)),
   ];
   const body = sectionLines(sections, style, (r) => [r.cells.length - 1]);
-  return [...head, ...(tasks.length || waiting.length || own.length ? body : ["", "No tasks yet."])].join("\n");
+  return [...head, ...(tasks.length || waiting.length || own.length || decisions.length ? body : ["", "No tasks yet."])].join("\n");
 }
 
 const NO_DEADLINE = new Set(["", "none", "none given", "n/a"]);
