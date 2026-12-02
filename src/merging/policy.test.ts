@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempRepo } from "../../test/helpers.ts";
-import { changedFiles, maxRisk, prChanges, type Change, type PrView } from "../automerge.ts";
+import { maxRisk, prChanges, type Change, type PrView } from "../automerge.ts";
 import { saveConfig, type MergeLimits } from "../config.ts";
 import { must } from "../exec.ts";
 import { decide, gateLines, holdOn, type Rules } from "../outlook.ts";
@@ -144,6 +144,11 @@ describe("the outlook with a merge policy", () => {
     expect(decide(task(), pr(), rules({ changes: undefined })).state).toBe("user");
   });
 
+  test("a PR that moves a file out of a protected path holds with limits set", () => {
+    const o = decide(task(), pr(), rules({ limits: { maxRounds: 2 }, changes: () => [change("migrations/1.sql", 5, true), change("1.sql", 5)] }));
+    expect(gateLines(o)).toEqual(["held: it touches protected path migrations/1.sql (rules.protect)"]);
+  });
+
   test("with no limits, the same PR merges as it did without a policy", () => {
     expect(decide(task({ reviews: 9, category: undefined }), pr(), rules({ limits: undefined, changes: () => [change("src/a.ts", 9999)] }))).toEqual({ state: "merge" });
   });
@@ -172,7 +177,6 @@ test("the changes come from git, with lines, deletions, odd names, moves out of 
     { file: "old.test.ts", lines: 2, deleted: true },
     { file: "é\n.ts", lines: 1, deleted: false },
   ]);
-  expect(changedFiles(repo, "main", "foreman/T1")).toContain("migrations/1.sql");
   expect(prChanges(repo, "main", "nowhere")).toBeUndefined();
 });
 

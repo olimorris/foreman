@@ -42,7 +42,8 @@ export function protectedHits(protect: string[], changed: string[] | undefined):
 
 // Against origin's base, since the user's local base lags behind merged PRs and would add their files to the list.
 export function changedFiles(repo: Repo, base: string, head: string): string[] | undefined {
-  return prChanges(repo, base, head)?.map((c) => c.file);
+  const r = run(["git", "-C", repo.root, "diff", "--name-only", `${baseRef(repo, base)}...${head}`]);
+  return r.code === 0 ? r.stdout.split("\n").filter(Boolean) : undefined;
 }
 
 // lines is missing for a file git can't count lines in, such as an image.
