@@ -154,7 +154,7 @@ const REVIEWER_TOOLS = "Read,Grep,Glob";
 export function reviewCommand(review: ReviewLaunch, telegram = telegramPlugins()): string[] {
   return [
     // Not --agent: with it, --json-schema leaves structured_output empty.
-    "claude", "-p", "--output-format", "json", "--json-schema", JSON.stringify(review.schema),
+    "claude", "-p", ...pluginArgs(), "--output-format", "json", "--json-schema", JSON.stringify(review.schema),
     ...(review.model ? ["--model", review.model] : []),
     ...(review.budget !== undefined ? ["--max-budget-usd", review.budget.toFixed(2)] : []),
     "--append-system-prompt", rolePrompt("reviewer", review.prompt),

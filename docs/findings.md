@@ -35,6 +35,8 @@ How Rex, git, gh, Homebrew and macOS behave, as checked on macOS with Rex 0.1.0-
 - Idle app suites register before Actions does. Right after a push, the claude and mintlify suites can be listed with no github-actions suite yet, so "no suite is coming" is true for a few seconds on a PR in a repo with CI. PRs #163 and #165 got a `no-checks` line this way, and their `test` check was pending moments later. In a repo with CI, only a head that has been seen for the grace period without any coming suite counts as having no checks.
 - Having no Actions workflows doesn't mean a repo has no CI. olimorris/blog has none, yet its PRs get a `Cloudflare Pages` check run from Cloudflare's app. Having workflows doesn't mean PRs get checks either: a release workflow on `push` to `main` never runs on a PR. `gh api repos/{owner}/{repo}/actions/workflows` also lists every workflow by path and state without its triggers, so it can't tell the two apart.
 - `gh pr list --state merged --json statusCheckRollup` shows the checks on each merged PR's last head commit, from any app, so a few recent merged PRs show whether the repo's CI runs on PRs at all.
+- `gh api repos/{owner}/{repo}/rules/branches/<branch>` lists only the rules in force.
+- `gh api repos/{owner}/{repo}/branches/<branch>` gives `protection.required_status_checks` without admin, while `/protection` answered 404 "Branch not protected" on this repo. `protected` is true for a branch covered only by rulesets, with `protection.enabled` false.
 
 ## macOS screenshots
 

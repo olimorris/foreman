@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "test": "bun test --parallel",
+    "test:live": "bun test ./test/live/hooks.live.ts",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

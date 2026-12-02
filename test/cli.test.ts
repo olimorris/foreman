@@ -95,6 +95,6 @@ describe("foreman hook in the interview session", () => {
   test("lets a read through", () => {
     const repo = tempRepo();
     ensureForeman(repo);
-    expect(hook(repo.root, { tool_name: "Bash", tool_input: { command: `cat ${join(repo.foreman, "config.json")}` } })).toBe("");
+    expect(hook(repo.root, { tool_name: "Bash", tool_input: { command: `cat ${join(repo.foreman, "config.json")}` } })).toBe("{}\n");
   });
 });

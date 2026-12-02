@@ -4,7 +4,7 @@ import { basename, join, relative, resolve } from "node:path";
 import type { AgentEvent, Call, EventReply } from "./agent.ts";
 import { agent } from "./agents/index.ts";
 import { alwaysRules, decisionsRule, loadConfig, neverRules, telegramWhen } from "./config.ts";
-import { isInside, type Repo } from "./paths.ts";
+import { isInside, pluginRoot, type Repo } from "./paths.ts";
 import { recordSession, sessionsFile } from "./sessions.ts";
 import type { Terminal } from "./terminal.ts";
 import { inFlight, loadTasks, type Task } from "./state.ts";
@@ -31,6 +31,8 @@ export function areaLock(call: Call, cwd: string, ctx: LockContext, scratch = sc
     return bad && `The orchestrator never writes code (${bad}). Put the change in a brief and dispatch a worker.`;
   }
 
+  const denied = crewDenied(call, cwd);
+  if (denied) return denied;
   const task = ctx.task;
   if (!task) return "This worker's FOREMAN_TASK isn't a known task. Stop and tell the user.";
   if (!isInside(cwd, task.worktree)) {
@@ -282,12 +284,112 @@ export function mergeOrPush(call: Call): string | undefined {
 }
 
 // Returns the blocked command's name, like "git push". Best effort: a script file or an alias that pushes isn't seen.
-export function mergeOrPushIn(command: string, depth = 0): string | undefined {
+export function mergeOrPushIn(command: string): string | undefined {
+  return findCall(command, mergeOrPushCall);
+}
+
+const FOREMAN_TOOLS_ONLY = "Workers and the reviewer don't mark PRs ready, change anything through GitHub's API or run the foreman CLI. Use the Foreman tools you have. If the task needs it, say so in your report.";
+
+// What workers and the reviewer may not run, on top of mergeOrPush, which covers every session.
+export function crewDenied(call: Call, cwd: string): string | undefined {
+  if (call.kind !== "shell") return undefined;
+  const found = crewDeniedIn(call.command, cwd);
+  return found && `Foreman blocks \`${found}\` in worker and reviewer sessions. ${FOREMAN_TOOLS_ONLY}`;
+}
+
+// Best effort, like mergeOrPushIn.
+export function crewDeniedIn(command: string, cwd: string): string | undefined {
+  return findCall(command, (name, args) => {
+    if (name === "foreman" || runsForemanCli(name, args, cwd)) return "foreman";
+    if (name !== "gh") return undefined;
+    const { sub, action, rest } = ghCall(args);
+    if (sub === "pr" && action === "ready") return "gh pr ready";
+    return sub === "api" && writesWithApi(rest) ? "gh api write" : undefined;
+  });
+}
+
+type CallMatch = (name: string, args: string[]) => string | undefined;
+
+function findCall(command: string, match: CallMatch, depth = 0): string | undefined {
   for (const call of shellCalls(command)) {
-    const found = blockedCall(unwrap(call), depth);
+    const [first, ...args] = unwrap(call, RUNNERS, KEYWORDS);
+    if (first === undefined) continue;
+    const name = basename(first);
+    const script = depth < 5 ? scriptOf(name, args) : undefined;
+    const found = script === undefined ? match(name, args) : findCall(script, match, depth + 1);
     if (found) return found;
   }
   return undefined;
+}
+
+function scriptOf(name: string, args: string[]): string | undefined {
+  if (name === "eval") return args.join(" ");
+  if (!SHELLS.includes(name)) return undefined;
+  const flag = args.findIndex((a) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(a));
+  return flag < 0 ? undefined : args[flag + 1];
+}
+
+// A worker on Foreman itself may still try its own worktree's src/cli.ts on a scratch repo.
+function runsForemanCli(name: string, args: string[], cwd: string): boolean {
+  if (name !== "bun") return false;
+  const [first, second] = skipOptions(args, []);
+  const script = first === "run" ? second : first;
+  return script !== undefined && realOr(resolve(cwd, expandWord(script) ?? script)) === realOr(join(pluginRoot, "src", "cli.ts"));
+}
+
+function realOr(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+}
+
+// gh takes -R before or after the subcommand, as in gh pr -R o/r merge 12.
+function ghCall(args: string[]): { sub?: string; action?: string; rest: string[] } {
+  const [sub, ...rest] = skipOptions(args, GH_VALUED);
+  return { sub, action: skipOptions(rest, GH_VALUED)[0], rest };
+}
+
+// gh api sends a POST as soon as it's given a field or a body, unless the method says otherwise.
+function writesWithApi(args: string[]): boolean {
+  const { method, body, fields, words } = apiCall(args);
+  const graphql = words.some((w) => /(?:^|\/)graphql$/.test(w));
+  if (graphql) return body || !fields.some(readsWithGraphql) || fields.some((f) => /\bmutation\b/.test(f));
+  return method === undefined ? body || fields.length > 0 : !READ_METHODS.includes(method);
+}
+
+const READ_METHODS = ["GET", "HEAD"];
+
+// A query read from a file or built by the shell can't be checked, so only one written out in the command counts as a read.
+const readsWithGraphql = (field: string) => /^query=\s*(?:query\b|\{|#|fragment\b)/.test(field) && !field.endsWith("$");
+
+const API_VALUED: Record<string, "method" | "field" | "body" | "other"> = {
+  X: "method", method: "method",
+  f: "field", F: "field", "raw-field": "field", field: "field",
+  input: "body",
+  H: "other", header: "other", q: "other", jq: "other", t: "other", template: "other", p: "other", preview: "other", cache: "other", hostname: "other",
+};
+
+function apiCall(args: string[]): { method?: string; body: boolean; fields: string[]; words: string[] } {
+  const found: { method?: string; body: boolean; fields: string[]; words: string[] } = { body: false, fields: [], words: [] };
+  const take = (name: string, value: string) => {
+    const kind = API_VALUED[name];
+    if (kind === "method") found.method = value.toUpperCase();
+    else if (kind === "field") found.fields.push(value);
+    else if (kind === "body") found.body = true;
+  };
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    const long = arg.match(/^--([a-z-]+)(?:=([\s\S]*))?$/);
+    const short = arg.match(/^-i*([XfFHqtp])=?([\s\S]*)$/);
+    if (long) {
+      const [, name, value] = long;
+      if (API_VALUED[name!]) take(name!, value ?? args[++i] ?? "");
+    } else if (short) take(short[1]!, short[2] || (args[++i] ?? ""));
+    else if (!arg.startsWith("-")) found.words.push(arg);
+  }
+  return found;
 }
 
 // Each simple command's words with quotes removed, leaving out redirect targets.
@@ -357,17 +459,21 @@ const PREFIXES: Record<string, string[]> = {
   timeout: ["-s", "-k", "--signal", "--kill-after"],
 };
 
-function unwrap(words: string[]): string[] {
+// xargs runs its words too, and in a shell script a command can follow a keyword, as in `if true; then git push; fi`.
+const RUNNERS: Record<string, string[]> = { ...PREFIXES, xargs: ["-n", "-I", "-P", "-L", "-s", "-d", "-a", "-E", "-J", "-R"] };
+const KEYWORDS = ["if", "then", "elif", "else", "while", "until", "do", "!", "{"];
+
+function unwrap(words: string[], runners = PREFIXES, keywords: string[] = []): string[] {
   let rest = words;
   for (;;) {
     const [first, ...after] = rest;
     if (first === undefined) return rest;
-    if (/^[A-Za-z_]\w*=/.test(first)) {
+    if (/^[A-Za-z_]\w*=/.test(first) || keywords.includes(first)) {
       rest = after;
       continue;
     }
     const name = basename(first);
-    const valued = PREFIXES[name];
+    const valued = runners[name];
     if (!valued) return rest;
     rest = skipOptions(after, valued);
     if (name === "env") while (rest[0] && /^[A-Za-z_]\w*=/.test(rest[0])) rest = rest.slice(1);
@@ -386,24 +492,16 @@ function skipOptions(words: string[], valued: string[]): string[] {
 
 const SHELLS = ["bash", "sh", "zsh", "dash", "ksh", "fish"];
 const GIT_VALUED = ["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env", "--super-prefix"];
+const GH_VALUED = ["-R", "--repo", "--hostname"];
 const MERGE_ENDPOINT = /(?:^|\/)repos\/[^/]+\/[^/]+\/pulls\/[^/]+\/merge\/?(?:\?|$)/;
 
-function blockedCall(words: string[], depth: number): string | undefined {
-  const [first, ...args] = words;
-  if (first === undefined) return undefined;
-  const name = basename(first);
-  if (depth < 5 && name === "eval") return mergeOrPushIn(args.join(" "), depth + 1);
-  if (depth < 5 && SHELLS.includes(name)) {
-    const flag = args.findIndex((a) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(a));
-    const script = flag < 0 ? undefined : args[flag + 1];
-    return script === undefined ? undefined : mergeOrPushIn(script, depth + 1);
-  }
+function mergeOrPushCall(name: string, args: string[]): string | undefined {
   if (name === "git") {
     const [sub] = skipOptions(args, GIT_VALUED);
     return sub === "push" ? "git push" : undefined;
   }
   if (name !== "gh") return undefined;
-  const [sub, action] = args;
+  const { sub, action } = ghCall(args);
   if (sub === "pr" && action === "merge") return "gh pr merge";
   if (sub === "pr" && action === "review" && args.some((a) => a === "-a" || a === "--approve" || a === "--approve=true")) return "gh pr review --approve";
   if (sub === "api" && args.some((a) => MERGE_ENDPOINT.test(a) || /\b(?:mergePullRequest|enablePullRequestAutoMerge)\b/.test(a))) return "gh api merge";
@@ -510,7 +608,7 @@ export function handleEvent(repo: Repo, event: AgentEvent, session: { role: "orc
     recordEventBlock(repo, event, hookWho(role, session.task, realpathSync(event.cwd), loadTasks(repo)));
     return undefined;
   }
-  if (role === "reviewer") return event.kind === "before-call" ? { refuse: mergeOrPush(event.call) ?? configEdit(event.call, realpathSync(event.cwd), repo) } : undefined;
+  if (role === "reviewer") return event.kind === "before-call" ? { refuse: mergeOrPush(event.call) ?? configEdit(event.call, realpathSync(event.cwd), repo) ?? crewDenied(event.call, realpathSync(event.cwd)) } : undefined;
   const ctx: LockContext = role === "orchestrator" ? { role, repo } : { role, repo, task: loadTasks(repo).find((t) => t.id === session.task) };
   const cwd = realpathSync(event.cwd);
   switch (event.kind) {

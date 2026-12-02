@@ -14,10 +14,15 @@ export type HookInput = {
 };
 
 export function callOf(tool: string, input: Record<string, unknown>): Call {
-  if (tool === "Bash") return { kind: "shell", command: String(input.command ?? "") };
+  if (tool === "Bash") return { kind: "shell", command: needed(input.command, "a Bash call with no command") };
   if (!EDIT_TOOLS.includes(tool)) return { kind: "other" };
-  const path = input.file_path ?? input.notebook_path;
-  return { kind: "edit", paths: typeof path === "string" ? [path] : [] };
+  return { kind: "edit", paths: [needed(input.file_path ?? input.notebook_path, `${tool === "Edit" ? "an" : "a"} ${tool} call with no path`)] };
+}
+
+// Throwing makes the hook exit 1, which onFailure in hooks.json turns into a refusal, so a call Foreman can't read never runs unchecked.
+function needed(value: unknown, missing: string): string {
+  if (typeof value !== "string" || !value) throw new Error(`Claude Code sent ${missing}, so Foreman can't check it`);
+  return value;
 }
 
 export function readEvent(name: string, text: string): AgentEvent | undefined {
@@ -29,7 +34,7 @@ export function readEvent(name: string, text: string): AgentEvent | undefined {
     case "session-start":
       return { kind: "session-start", cwd, ...(input.session_id ? { session: input.session_id } : {}) };
     case "pre-tool-use":
-      return { kind: "before-call", cwd, call: callOf(tool, input.tool_input ?? {}) };
+      return { kind: "before-call", cwd: needed(cwd, "a call with no working directory"), call: callOf(needed(tool, "a call with no tool name"), input.tool_input ?? {}) };
     case "permission-request":
       return tool ? { kind: "permission-asked", cwd, call: call(), ...(input.session_id ? { session: input.session_id } : {}) } : undefined;
     case "permission-denied":
@@ -46,7 +51,8 @@ export function writeReply(event: AgentEvent, reply: EventReply): string | undef
     case "session-start":
       return JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: reply.context ?? "" } });
     case "before-call":
-      return reply.refuse ? JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reply.refuse } }) : undefined;
+      // hooks.json blocks a call the hook says nothing about, so even an allowed call needs an answer.
+      return JSON.stringify(reply.refuse ? { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reply.refuse } } : {});
     case "turn-end":
       if (reply.keepGoing) return JSON.stringify({ decision: "block", reason: reply.keepGoing });
       return JSON.stringify(reply.warn ? { systemMessage: reply.warn } : {});

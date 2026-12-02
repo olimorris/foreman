@@ -10,6 +10,7 @@ Claude Code is Foreman's default coding agent, and so far its only one. Every or
 ## How Foreman uses it
 
 - Foreman installs as a Claude Code plugin. `.claude-plugin/plugin.json` at the repo root points `hooks` at `hooks.json` in this folder, and Claude Code loads Foreman's skills from `skills/` at the root.
+- The PreToolUse hook blocks the call when Foreman's check fails. See "When the PreToolUse hook fails" below.
 - Each hook runs `foreman hook <event>`. `events.ts` reads the hook's JSON into one of Foreman's events and writes Foreman's reply back as the JSON Claude Code expects.
 - `launch.ts` turns a session's role, prompt, model, grants and Foreman's tool server into `claude` flags. The orchestrator and workers get their role prompt inline with `--agents` and `--agent`. The reviewer runs `claude -p` with its prompt in `--append-system-prompt`.
 - Each role's prompt is the shared one in `prompts/` at the repo root, followed by this folder's `prompts/<role>.md`, which holds what only applies in Claude Code.
@@ -151,9 +152,29 @@ Checked against Claude Code 2.1.332 on a Claude Enterprise login, with an intera
 - The orchestrator runs with `--disallowedTools "Bash(foreman *)"` and no `Bash` rule allowed, so it can't run the `foreman` command and has to use the Foreman tools.
 - A `--disallowedTools` rule wins over a matching `--allowedTools` rule. In a scratch `claude -p` session in default permission mode, `--allowedTools "Bash(echo *)"` ran `echo hello-spike`, and adding `--disallowedTools "Bash(echo *)"` to the same call blocked it.
 
+### When the PreToolUse hook fails
+
+Checked against Claude Code's hook docs at https://code.claude.com/docs/en/hooks on 2026-12-02, and with `bun run test:live` on 2.1.331 and 2.1.334. Its tests break a copy of the plugin and start a real session with it.
+
+- By default a hook that fails doesn't stop the call. An exit code other than 0 or 2, a missing script and a timeout all let it through.
+- `"onFailure": "block"` on the hook turns a missing script, an exit code other than 0 or 2, and a timeout into a refusal. It needs Claude Code 2.1.295, and Foreman needs 2.1.331. A crash, a missing `bin/foreman`, a missing `bun` and a check that never answered each blocked `touch made.txt` in a real session, with "failed; blocking because onFailure is "block"" or "timed out; blocking" as the call's result.
+- `onFailure` doesn't cover everything. A hook that exited 0 after printing `{"hookSpecificOutput":` let the call run on 2.1.334, because output that isn't JSON counts as plain text. So Foreman prints `{}` for a call it allows, and the command in `hooks.json` exits 2 when the output isn't a whole `{...}`. A reply cut short, or a process that exits 0 in silence, blocks the call.
+- Bad JSON on the hook's input, or a call with no command, path or working directory, makes Foreman throw, so it fails the same way. `events.test.ts` runs the command from `hooks.json` with each of these.
+- `foreman hook` answers nothing for a working directory outside a git repo or a role it doesn't know. The hook blocks those calls in a Foreman session.
+- The command in `hooks.json` checks `FOREMAN_ROLE` first and exits 0 without it, so a user's own session is never blocked by a broken Foreman.
+- A `Bash` matcher also covers the shell commands Claude starts with the Monitor tool. The hook gets them as a Bash call.
+- The hook isn't the only layer. It doesn't run at all with `disableAllHooks` in the user's or project's settings, or with the plugin disabled.
+- PreToolUse doesn't fire for shell commands a skill injects as it loads (`` !`command` ``). Claude Code 2.1.332 added PreSkillShellCommand for those, but 2.1.331 warns about the unknown event at startup, so Foreman doesn't use it yet.
+- `bun run test:live` starts a worker with the same command Foreman uses, so it's the check that the hook still fires in auto mode, in `claude -p` and with a wildcard `--allowedTools`. `FOREMAN_LIVE_CLAUDE=<path>` picks the Claude Code binary, and `FOREMAN_LIVE_MODEL` the model, haiku by default.
+
+### Settings env
+
+- An env block in Claude Code settings sets variables again after `env -u`, and an empty value in `--settings` env beats it (checked on 2.1.334).
+
 ### Blocking merges and pushes
 
 - The PreToolUse hook gets a Bash call's command in `tool_input.command` as the model wrote it, before Claude Code wraps it in `zsh -c` and `eval`. One call can chain several commands, wrap them in `bash -c "..."`, or quote a command's name inside a commit message, so the hook reads it with the same quote-aware scan as the edit guard rather than matching text.
 - Hooks fire only on a Claude session's own tool calls. `mergePr` in the watcher, `deliver` and the decisions PR run `gh` and `git` from Foreman's process, so the hook never sees them and they keep working.
-- The reviewer runs with `--tools Read,Grep,Glob`, so it has no Bash today. The hook still checks a reviewer's Bash calls in case that changes.
-- The scan can't see inside a script file the command runs, a git alias that pushes, or a heredoc fed to a shell, like `bash <<EOF`.
+- Workers and the reviewer are also refused `gh pr ready`, `gh api` calls that write, and any `foreman` command. `gh api` writes when its method isn't GET or HEAD, or when it has a field or a body and no method. A GraphQL call passes only when its query is written out in the command and has no mutation.
+- The reviewer runs with `--tools Read,Grep,Glob`, so it has no Bash today. The reviewer loads Foreman's plugin, so the hook would check its Bash calls too if that changed. Before, only a marketplace install loaded it there, and a live test with Bash added showed `git push` going through. The plugin gives the reviewer no tools, and its SessionStart and Stop hooks say nothing to it.
+- The scan can't see inside a script file the command runs, a git or gh alias, or a heredoc fed to a shell, like `bash <<EOF`. It doesn't see `curl` calls to GitHub either.

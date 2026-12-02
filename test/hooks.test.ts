@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { homedir } from "node:os";
 import { saveConfig, type Config } from "../src/config.ts";
 import type { Call } from "../src/agent.ts";
-import { areaLock, bashWriteTargets, configEdit, handleEvent, hookWho, mergeOrPush, mergeOrPushIn, owned, recordEventBlock, sessionStartContext, stopDecision, STOP_BLOCK_BUDGET, type LockContext } from "../src/hooks.ts";
+import { areaLock, bashWriteTargets, configEdit, crewDenied, crewDeniedIn, handleEvent, hookWho, mergeOrPush, mergeOrPushIn, owned, recordEventBlock, sessionStartContext, stopDecision, STOP_BLOCK_BUDGET, type LockContext } from "../src/hooks.ts";
+import { create } from "../src/lifecycle.ts";
 import { openBlocks } from "../src/permissions.ts";
 import type { Task } from "../src/state.ts";
 import { fakeTerminal, tempRepo } from "./helpers.ts";
@@ -140,7 +141,7 @@ describe("bashWriteTargets reads quoted text as data", () => {
   test("escaped quotes inside double quotes don't end the quoted text", () => {
     const t18 = `foreman report done "x" \\\n --test "config shows the title \\"# ADR-{N}: {title}\\" with a \\"## Status\\" section." \\\n --test "starts \\"# ADR-0001: <title>\\" followed by \\"## Status\\""`;
     expect(bashWriteTargets(t18, "/w")).toEqual([]);
-    expect(lock(bash(t18), worker)).toBeUndefined();
+    expect(lock(bash(t18.replace("foreman report", "tracker report")), worker)).toBeUndefined();
   });
 
   test("a quoted argument can span lines and hold either kind of quote", () => {
@@ -237,6 +238,14 @@ describe("merges, approvals and pushes are Foreman's alone", () => {
       "nohup git push > /tmp/out 2>&1",
       "git push 2>&1 | tail -5",
       "git commit -m 'wip' &&\ngit push",
+      "if bun test; then git push; fi",
+      "if git push; then echo ok; fi",
+      "! git push",
+      "{ git push; }",
+      "for b in a b; do git push origin $b; done",
+      "echo origin | xargs git push",
+      "gh pr -R o/r merge 12",
+      "gh pr --repo=o/r review 3 --approve",
     ]) {
       expect([command, mergeOrPushIn(command)]).toEqual([command, expect.any(String)]);
     }
@@ -266,6 +275,98 @@ describe("merges, approvals and pushes are Foreman's alone", () => {
       expect([command, mergeOrPushIn(command)]).toEqual([command, undefined]);
     }
   });
+});
+
+describe("workers and the reviewer can't mark PRs ready, write through gh api or run the foreman CLI", () => {
+  const denied: Record<string, string[]> = {
+    "gh pr ready": [
+      "gh pr ready",
+      "gh pr ready 12 --undo",
+      "gh pr -R o/r ready 12",
+      "bun test && gh pr ready 12",
+      "if true; then gh pr ready 12; fi",
+      `bash -c "gh pr ready 12"`,
+    ],
+    "gh api write": [
+      "gh api -X POST repos/o/r/issues",
+      "gh api -XDELETE repos/o/r/git/refs/heads/x",
+      "gh api -iX PATCH repos/o/r",
+      "gh api repos/o/r --method put",
+      "gh api --method=PATCH repos/o/r/pulls/1",
+      "gh api -X $METHOD repos/o/r",
+      "gh api repos/o/r/issues -f title=x",
+      "gh api repos/o/r/issues -Ftitle=x",
+      "gh api repos/o/r/issues --field=title=x",
+      "gh api repos/o/r/issues --raw-field title=x",
+      "gh api repos/o/r/issues --input body.json",
+      `gh api graphql -f query='mutation { closePullRequest(input: {pullRequestId: "x"}) { clientMutationId } }'`,
+      "gh api graphql -F query=@q.graphql",
+      "gh api graphql --input q.json",
+      `gh api graphql -f query="$(cat q.graphql)"`,
+      `gh api graphql -f query="$Q"`,
+      "echo x | xargs -I{} gh api -X DELETE repos/o/r/{}",
+    ],
+    foreman: [
+      "foreman",
+      "foreman help",
+      "foreman budget T1 500",
+      "/opt/homebrew/bin/foreman status",
+      "FOREMAN_ROLE= foreman status",
+      "env -u FOREMAN_ROLE foreman status",
+      "echo $(foreman status)",
+      "while true; do foreman status; done",
+      `bun ${process.cwd()}/src/cli.ts status`,
+      `bun run ${process.cwd()}/src/cli.ts status`,
+    ],
+  };
+  const allowed = [
+    "gh pr view 3",
+    "gh pr list --search 'draft:false'",
+    "gh pr comment 3 --body 'run gh pr ready'",
+    "gh api repos/o/r/pulls/12",
+    "gh api -X GET search/issues -f q='is:open'",
+    "gh api --method get repos/o/r --jq .id",
+    "gh api repos/o/r/pulls --paginate -q '.[].number' -H 'Accept: application/json'",
+    "gh api graphql -f query='query { viewer { login } }'",
+    "gh api graphql -F number=1 -f query='{ viewer { login } }'",
+    `git commit -m "feat: block foreman and gh pr ready"`,
+    "echo foreman",
+    "ls ~/foreman",
+    "cat bin/foreman",
+    "bun test/foreman.ts",
+    "git branch foreman/T1",
+  ];
+
+  test("each command is refused in both roles, with a reason that names it", () => {
+    const repo = tempRepo();
+    const ctx: LockContext = { role: "worker", repo, task: { ...task, worktree: repo.root, owns: ["**"] } };
+    for (const [name, commands] of Object.entries(denied)) {
+      for (const command of commands) {
+        expect([command, crewDeniedIn(command, repo.root)]).toEqual([command, name]);
+        const call: Call = { kind: "shell", command };
+        const reason = expect.stringContaining(`Foreman blocks \`${name}\``);
+        expect([command, areaLock(call, repo.root, ctx)]).toEqual([command, reason]);
+        expect([command, handleEvent(repo, { kind: "before-call", cwd: repo.root, call }, { role: "reviewer" }, () => fakeTerminal())?.refuse]).toEqual([command, reason]);
+      }
+    }
+  });
+
+  test("reads, and the same words as data, still run", () => {
+    for (const command of allowed) expect([command, crewDenied({ kind: "shell", command }, "/r")]).toEqual([command, undefined]);
+  });
+
+  test("the orchestrator's calls are left to its own checks", () => {
+    expect(lock(bash("gh pr ready 12", "/r"), { role: "orchestrator", repo })).toBeUndefined();
+  });
+});
+
+test("the reviewer gets no session-start context and is never kept from stopping, even with tasks in flight and no watch", () => {
+  const repo = tempRepo();
+  create(repo, { ...task, worktree: repo.root });
+  for (const kind of ["session-start", "turn-end"] as const) {
+    expect(handleEvent(repo, { kind, cwd: repo.root }, { role: "reviewer" }, () => fakeTerminal())).toBeUndefined();
+    expect(handleEvent(repo, { kind, cwd: repo.root }, { role: "orchestrator" }, () => fakeTerminal())).toBeDefined();
+  }
 });
 
 test("owned treats a trailing slash as everything under it", () => {
