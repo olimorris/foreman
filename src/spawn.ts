@@ -4,6 +4,7 @@ import { must } from "./exec.ts";
 import { baseRef } from "./base.ts";
 import type { Launch } from "./agent.ts";
 import { agent, agentName } from "./agents/index.ts";
+import { hiddenLines, stripHidden } from "./backlog/hidden.ts";
 import { alwaysRules, breakingBriefLine, decisionsBriefLine, loadConfig, neverRules } from "./config.ts";
 import { findContext, writeIndex } from "./decisions.ts";
 import { ensureForeman, findRepo, sharedPrompt, socketPath, taskDir, worktreeDir, type Repo } from "./paths.ts";
@@ -15,19 +16,31 @@ import { findTask, loadTasks, type Task } from "./state.ts";
 import { create, isFinished, nextWorker, transition } from "./lifecycle.ts";
 import { toolServer } from "./mcp.ts";
 
-export type SpawnOptions = { id: string; title?: string; model?: string; brief: string; owns: string[]; base: string; session: string; stackedOn?: string };
+export type SpawnOptions = { id: string; title?: string; model?: string; brief: string; owns: string[]; base: string; session: string; stackedOn?: string; onHidden?: (lines: string[]) => void };
 
 export function spawn(repo: Repo, opts: SpawnOptions, term: Terminal): Task {
   const { id, owns } = opts;
   if (!/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(id)) throw new Error(`task id must be letters, digits and dashes: ${id}`);
   if (loadTasks(repo).some((t) => t.id === id)) throw new Error(`task ${id} already exists`);
   if (!owns.length) throw new Error("a task needs at least one owns path");
-  if (opts.title !== undefined && !CONVENTIONAL.test(opts.title)) throw new Error(`a task's title becomes its PR title, so it must be a conventional commit, like "feat: add tags to notes"`);
+  const heading = opts.title === undefined ? undefined : stripHidden(opts.title);
+  const title = heading?.text;
+  if (title !== undefined && !CONVENTIONAL.test(title)) throw new Error(`a task's title becomes its PR title, so it must be a conventional commit, like "feat: add tags to notes"`);
   const config = loadConfig(repo);
   const model = opts.model ?? config.models?.worker;
   if (model !== undefined) checkModel(model);
-  const briefText = readFileSync(opts.brief, "utf8");
-  checkBrief(briefText);
+  const brief = stripHidden(readFileSync(opts.brief, "utf8"));
+  const briefText = brief.text;
+  const removed = brief.hidden.filter((h) => !h.kept);
+  // The reviewer can read the task's whole folder, so the copy the brief came from mustn't keep what was hidden.
+  if (removed.length) writeFileSync(opts.brief, briefText);
+  try {
+    checkBrief(briefText);
+  } catch (err) {
+    throw new Error([(err as Error).message, ...hiddenLines(removed)].join("\n"));
+  }
+  const hidden = hiddenLines([...(heading?.hidden ?? []), ...brief.hidden]);
+  if (hidden.length) opts.onHidden?.(hidden);
 
   ensureForeman(repo);
   const branch = `foreman/${id}`;
@@ -49,7 +62,7 @@ export function spawn(repo: Repo, opts: SpawnOptions, term: Terminal): Task {
   writeFileSync(briefPath, briefHeader({ id, worktree, branch, from, owns, index, context, notes: briefNotes(repo), never: neverRules(config), always: alwaysRules(config), protect: protectedLines(config), decisions: decisionsBriefLine(config), breaking: breakingBriefLine(config) }) + briefText);
   agent().trust?.(worktree, true);
 
-  const task: Task = { id, ...(opts.title ? { title: opts.title } : {}), worker: nextWorker(loadTasks(repo)), ...(model ? { model } : {}), status: "running", branch, base, worktree, owns, socket: socketPath(repo, id), startSha, ...(parent ? { stackedOn: parent.id, parentSha: startSha } : {}), createdAt: new Date().toISOString() };
+  const task: Task = { id, ...(title ? { title } : {}), worker: nextWorker(loadTasks(repo)), ...(model ? { model } : {}), status: "running", branch, base, worktree, owns, socket: socketPath(repo, id), startSha, ...(parent ? { stackedOn: parent.id, parentSha: startSha } : {}), createdAt: new Date().toISOString() };
   create(repo, task);
   const tab = term.open(opts.session, tabLabel(task), worktree, workerCommand(task, term, `Your brief is ${briefPath}. Read it and start. This repo's Foreman workflow explicitly allows you to commit and rebase on ${branch}, so commit there as you go, and never on any other branch.`));
   return transition(repo, id, { type: "opened", tab });

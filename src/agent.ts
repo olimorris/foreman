@@ -19,6 +19,9 @@ export type Grants = {
 /** Foreman's MCP server, which the agent starts for the session so it can call Foreman's tools. */
 export type ToolServer = { name: string; command: string; args: string[]; env: Env; tools: string[] };
 
+/** A worker never gets these. Foreman pushes and opens PRs from the orchestrator's own session, so a brief that hijacks a worker finds no token to leak. */
+export const GITHUB_TOKENS = ["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"];
+
 /** An orchestrator or worker session the user can watch and type into. */
 export type Launch = {
   role: "orchestrator" | "worker";
@@ -41,7 +44,7 @@ export type Launch = {
   foreman: string;
   /** Variables the session gets, such as FOREMAN_ROLE. */
   env: Env;
-  /** Variables the session must not inherit, such as the terminal's session ids. */
+  /** Variables the session must not inherit, such as the terminal's session ids. A worker must not inherit GITHUB_TOKENS either, whatever this holds. */
   unsetEnv: string[];
   /** Turns on pings to the user's phone, for the orchestrator alone. */
   pings?: boolean;

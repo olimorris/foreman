@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Grants, InterviewLaunch, Launch, ReviewLaunch, ToolServer } from "../../agent.ts";
+import { GITHUB_TOKENS, type Grants, type InterviewLaunch, type Launch, type ReviewLaunch, type ToolServer } from "../../agent.ts";
 import { pluginRoot } from "../../paths.ts";
 import type { Skill } from "../../skills.ts";
 import { channelPlugin, telegramPlugins, withoutTelegram } from "./telegram.ts";
@@ -110,7 +110,7 @@ function orchestratorCommand(launch: Launch, telegram: string[]): string[] {
 
 function workerCommand(launch: Launch, telegram: string[]): string[] {
   return [
-    ...envArgs(launch),
+    ...envArgs({ ...launch, unsetEnv: [...launch.unsetEnv, ...GITHUB_TOKENS] }),
     "claude", ...pluginArgs(), ...skillsPluginArgs(launch.skills, launch.foreman), ...mcpArgs(launch.server),
     ...agentArgs(launch),
     ...(launch.model ? ["--model", launch.model] : []),
@@ -120,7 +120,8 @@ function workerCommand(launch: Launch, telegram: string[]): string[] {
     "--allowedTools", ...launch.grants.allowShell.map(shellRule), ...toolNames(launch.server),
     // Without this, auto mode's classifier could still let a worker run commands it was refused, like foreman accept.
     "--disallowedTools", ...launch.grants.denyShell.map(shellRule),
-    "--settings", JSON.stringify({ env: { CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: "0" }, includeCoAuthoredBy: false, ...withoutTelegram(telegram) }),
+    // The env block in the user's Claude Code settings would set a token again after env -u, and only a later settings source beats it.
+    "--settings", JSON.stringify({ env: { CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: "0", ...Object.fromEntries(GITHUB_TOKENS.map((t) => [t, ""])) }, includeCoAuthoredBy: false, ...withoutTelegram(telegram) }),
     "--messaging-socket-path", launch.socket,
     "-n", launch.label,
     ...(launch.resume ? ["--resume", launch.resume] : []),

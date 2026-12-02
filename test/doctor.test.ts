@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { binaryCheck, doctorFailed, doctorLines, type DoctorCheck } from "../src/doctor.ts";
+import { GITHUB_TOKENS, type Agent } from "../src/agent.ts";
+import { claude } from "../src/agents/claude/index.ts";
+import { binaryCheck, doctorFailed, doctorLines, workerChecks, type DoctorCheck } from "../src/doctor.ts";
+import type { Result, RunOptions } from "../src/exec.ts";
 import { COLOUR, PLAIN } from "../src/style.ts";
+import { fakeTerminal } from "./helpers.ts";
 
 const pass = (group: string, name: string, detail = "found"): DoctorCheck => ({ group, name, ok: true, detail });
 
@@ -78,5 +82,55 @@ describe("foreman doctor's output", () => {
     expect(coloured).toContain(COLOUR.red("✗"));
     expect(coloured).toContain(COLOUR.yellow("!"));
     expect(doctorLines(checks, PLAIN).join("\n")).not.toContain("\x1b[");
+  });
+});
+
+describe("the worker environment check", () => {
+  const ok = (stdout = ""): Result => ({ code: 0, stdout, stderr: "" });
+  // Answers like the real env: it drops what -u names, sets what K=V gives and keeps the rest of what it was started with.
+  const fakeEnv = (shells: Record<string, Result> = {}, gh: Result = ok()) => (cmd: string[], opts: RunOptions = {}): Result => {
+    const vars = new Map(Object.entries(opts.env ?? {}));
+    let i = 1;
+    while (cmd[i] === "-u" || cmd[i]?.includes("=")) {
+      if (cmd[i] === "-u") vars.delete(cmd[i + 1]!);
+      else vars.set(cmd[i]!.split("=")[0]!, cmd[i]!.split("=")[1]!);
+      i += cmd[i] === "-u" ? 2 : 1;
+    }
+    if (cmd[i] === "gh") return gh;
+    return shells[cmd[i]!] ?? ok([...vars].map(([k, v]) => `${k}=${v}`).join("\n"));
+  };
+  const tokens = (probe: ReturnType<typeof fakeEnv>, coder: Agent = claude) => workerChecks(coder, fakeTerminal(), probe).find((c) => c.name === "worker tokens")!;
+  const login = (gh: Result) => workerChecks(claude, fakeTerminal(), fakeEnv({}, gh)).find((c) => c.name === "worker gh login")!;
+
+  test("passes when the launch clears every token", () => {
+    expect(tokens(fakeEnv())).toEqual({ name: "worker tokens", ok: true, detail: "GH_TOKEN, GITHUB_TOKEN, GH_ENTERPRISE_TOKEN, GITHUB_ENTERPRISE_TOKEN don't reach workers" });
+  });
+
+  test("fails for any token the launch leaves in, whether or not the user has one set", () => {
+    for (const left of GITHUB_TOKENS) {
+      const leaky = { ...claude, command: () => ["env", ...GITHUB_TOKENS.filter((t) => t !== left).flatMap((t) => ["-u", t]), "claude"] };
+      const check = tokens(fakeEnv(), leaky);
+      expect(check).toMatchObject({ ok: false, detail: `workers start with ${left}` });
+      expect(doctorFailed([Object.assign({ group: "GitHub" }, check)])).toBe(true);
+    }
+    expect(tokens(fakeEnv(), { ...claude, command: () => ["other-agent"] })).toMatchObject({ ok: false, detail: `workers start with ${GITHUB_TOKENS.join(", ")}` });
+  });
+
+  test("fails when a shell's startup files set a token again, and says which shell", () => {
+    expect(tokens(fakeEnv({ zsh: ok("PATH=/bin\nGITHUB_TOKEN=abc") }))).toMatchObject({ ok: false, detail: "zsh's startup files give workers GITHUB_TOKEN", fix: expect.stringContaining("~/.zshenv") });
+    expect(tokens(fakeEnv({ bash: ok("GH_TOKEN=abc") })).detail).toBe("bash's startup files give workers GH_TOKEN");
+    expect(tokens(fakeEnv({ zsh: ok("GH_TOKEN=") })).ok).toBe(true);
+  });
+
+  test("a missing shell is skipped, but a check that can't run fails", () => {
+    expect(tokens(fakeEnv({ zsh: { code: 127, stdout: "", stderr: "" } })).ok).toBe(true);
+    expect(tokens(fakeEnv({ zsh: { code: 1, stdout: "", stderr: "bad rc" } }))).toMatchObject({ ok: false, detail: "couldn't check what zsh gives a worker: bad rc" });
+    expect(tokens(fakeEnv({ env: { code: 2, stdout: "", stderr: "no env" } }))).toMatchObject({ ok: false, detail: "couldn't check the environment workers start with: no env" });
+  });
+
+  test("says what gh's own login still lets a worker do", () => {
+    const said = "github.com\n  ✓ Logged in to github.com account sam (keyring)\n  - Token: gho_***\n  - Token scopes: 'gist', 'repo'\n";
+    expect(login(ok(said))).toEqual({ name: "worker gh login", ok: true, detail: "workers can still use gh's own login as sam on github.com, which can print its token, with scopes gist, repo" });
+    expect(login({ code: 1, stdout: "", stderr: "You are not logged into any GitHub hosts." }).detail).toBe("workers can't reach a gh login");
   });
 });
