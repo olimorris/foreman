@@ -10,13 +10,13 @@ import { findContext, writeIndex } from "./decisions.ts";
 import { ensureForeman, findRepo, sharedPrompt, socketPath, taskDir, worktreeDir, type Repo } from "./paths.ts";
 import { loadSkills } from "./skills.ts";
 import type { Terminal } from "./terminal.ts";
-import { checkBrief, checkModel, CONVENTIONAL, plainTitle, protectedLines } from "./brief.ts";
+import { checkBrief, checkCategory, checkModel, CONVENTIONAL, plainTitle, protectedLines } from "./brief.ts";
 import { briefNotes } from "./notes.ts";
 import { findTask, loadTasks, type Task } from "./state.ts";
 import { create, isFinished, nextWorker, transition } from "./lifecycle.ts";
 import { toolServer } from "./mcp.ts";
 
-export type SpawnOptions = { id: string; title?: string; model?: string; brief: string; owns: string[]; base: string; session: string; stackedOn?: string; onHidden?: (lines: string[]) => void };
+export type SpawnOptions = { id: string; title?: string; model?: string; category?: string; brief: string; owns: string[]; base: string; session: string; stackedOn?: string; onHidden?: (lines: string[]) => void };
 
 export function spawn(repo: Repo, opts: SpawnOptions, term: Terminal): Task {
   const { id, owns } = opts;
@@ -29,6 +29,8 @@ export function spawn(repo: Repo, opts: SpawnOptions, term: Terminal): Task {
   const config = loadConfig(repo);
   const model = opts.model ?? config.models?.worker;
   if (model !== undefined) checkModel(model);
+  const category = opts.category?.trim().toLowerCase() || undefined;
+  if (category !== undefined) checkCategory(category);
   const brief = stripHidden(readFileSync(opts.brief, "utf8"));
   const briefText = brief.text;
   const removed = brief.hidden.filter((h) => !h.kept);
@@ -59,10 +61,10 @@ export function spawn(repo: Repo, opts: SpawnOptions, term: Terminal): Task {
   const index = writeIndex(repo, base);
   const context = config.context ?? findContext(worktree);
   const from = parent ? `${parent.branch}, which isn't merged yet` : base;
-  writeFileSync(briefPath, briefHeader({ id, worktree, branch, from, owns, index, context, notes: briefNotes(repo), never: neverRules(config), always: alwaysRules(config), protect: protectedLines(config), decisions: decisionsBriefLine(config), breaking: breakingBriefLine(config) }) + briefText);
+  writeFileSync(briefPath, briefHeader({ id, worktree, branch, from, owns, category, index, context, notes: briefNotes(repo), never: neverRules(config), always: alwaysRules(config), protect: protectedLines(config), decisions: decisionsBriefLine(config), breaking: breakingBriefLine(config) }) + briefText);
   agent().trust?.(worktree, true);
 
-  const task: Task = { id, ...(title ? { title } : {}), worker: nextWorker(loadTasks(repo)), ...(model ? { model } : {}), status: "running", branch, base, worktree, owns, socket: socketPath(repo, id), startSha, ...(parent ? { stackedOn: parent.id, parentSha: startSha } : {}), createdAt: new Date().toISOString() };
+  const task: Task = { id, ...(title ? { title } : {}), worker: nextWorker(loadTasks(repo)), ...(model ? { model } : {}), ...(category ? { category } : {}), status: "running", branch, base, worktree, owns, socket: socketPath(repo, id), startSha, ...(parent ? { stackedOn: parent.id, parentSha: startSha } : {}), createdAt: new Date().toISOString() };
   create(repo, task);
   const tab = term.open(opts.session, tabLabel(task), worktree, workerCommand(task, term, `Your brief is ${briefPath}. Read it and start. This repo's Foreman workflow explicitly allows you to commit and rebase on ${branch}, so commit there as you go, and never on any other branch.`));
   return transition(repo, id, { type: "opened", tab });
@@ -104,15 +106,16 @@ export function tabLabel(task: Pick<Task, "id" | "title" | "worker">): string {
   return `${task.worker ? `${task.worker} · ` : ""}${taskLabel(task)}`;
 }
 
-type Header = { id: string; worktree: string; branch: string; from: string; owns: string[]; index: string; context?: string; notes: string[]; never: string[]; always: string[]; protect: string[]; decisions: string; breaking: string };
+type Header = { id: string; worktree: string; branch: string; from: string; owns: string[]; category?: string; index: string; context?: string; notes: string[]; never: string[]; always: string[]; protect: string[]; decisions: string; breaking: string };
 
-function briefHeader({ id, worktree, branch, from, owns, index, context, notes, never, always, protect, decisions, breaking }: Header): string {
+function briefHeader({ id, worktree, branch, from, owns, category, index, context, notes, never, always, protect, decisions, breaking }: Header): string {
   return [
     `# Task ${id}`,
     "",
     `- Worktree: ${worktree}`,
     `- Branch: ${branch} (from ${from})`,
     `- Owned paths: ${owns.map((o) => `\`${o}\``).join(", ")}`,
+    ...(category ? [`- Category: ${category}`] : []),
     `- Commits: this repo's Foreman workflow explicitly allows you to commit and rebase on ${branch}. Never commit on any other branch.`,
     `- Decisions: ${index} (one line each; open a full record only when your work touches it)`,
     ...(context ? [`- Domain terms: ${context}`] : []),

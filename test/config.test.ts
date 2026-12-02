@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { defaultConvention } from "../src/adr.ts";
-import { adrConvention, alwaysRules, ASK_ABOUT, autonomy, breakingOf, decisionsMeaning, ledgerOnly, loadConfig, MAX_RISKS, mergingMeaning, movedKeyLines, withoutChecksLines, neverRules, protectedGlobs, saveConfig, type Config } from "../src/config.ts";
+import { adrConvention, alwaysRules, ASK_ABOUT, autonomy, breakingOf, decisionsMeaning, ledgerOnly, loadConfig, MAX_RISKS, mergeLimits, mergingMeaning, movedKeyLines, withoutChecksLines, neverRules, protectedGlobs, saveConfig, type Config } from "../src/config.ts";
 import { gatherPane } from "../src/pane.ts";
 import { STALL_MINUTES } from "../src/watch.ts";
 import { tempRepo } from "./helpers.ts";
@@ -27,6 +27,22 @@ describe("autonomy", () => {
     expect(() => autonomy(bad({ decisions: 2 }))).toThrow('autonomy.decisions in .foreman/config.json must be "none", "breaking", "visible" or "all", not 2');
     expect(() => autonomy(bad([]))).toThrow("autonomy in .foreman/config.json must be an object");
     expect(() => autonomy(bad({ merging: "low" }))).toThrow("autonomy.merging in .foreman/config.json must be an object");
+  });
+});
+
+describe("the merge limits", () => {
+  const read = (merging: unknown) => mergeLimits({ autonomy: { merging } } as Config);
+
+  test("are undefined when none is set, and read when they are", () => {
+    for (const merging of [undefined, {}, { maxRisk: "low", withoutChecks: true }, { requireTests: false }]) expect(read(merging)).toBeUndefined();
+    expect(read({ maxRisk: "low", maxLines: 1, maxFiles: 2, maxRounds: 3, requireTests: true, categories: [" Docs ", ""] })).toEqual({ maxLines: 1, maxFiles: 2, maxRounds: 3, requireTests: true, categories: ["docs"] });
+    expect(read({ categories: [] })).toEqual({ categories: [] });
+  });
+
+  test("refuse a bad value with a line that names the setting", () => {
+    for (const key of ["maxLines", "maxFiles", "maxRounds"]) for (const bad of [0, -1, 1.5, "4", null]) expect(() => read({ [key]: bad })).toThrow(`autonomy.merging.${key} in .foreman/config.json must be a whole number above 0, not ${JSON.stringify(bad)}`);
+    expect(() => read({ requireTests: "yes" })).toThrow("autonomy.merging.requireTests in .foreman/config.json must be true or false");
+    for (const bad of ["docs", [1], null]) expect(() => read({ categories: bad })).toThrow("autonomy.merging.categories in .foreman/config.json must be a list of strings");
   });
 });
 

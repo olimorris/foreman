@@ -4,7 +4,7 @@ import type { Tool } from "./tool.ts";
 export const INTERVIEW_TOOLS: Tool[] = [
   {
     name: "propose_settings",
-    description: "End the interview by proposing the autonomy settings, the budget overage, how decisions are recorded, what a breaking change means and the never list. Nothing is written yet: once the user quits this session, foreman interview shows the proposal in words and writes it only if they confirm. Call it again to replace the proposal.",
+    description: "End the interview by proposing the autonomy settings, the merge policy, the budget overage, how decisions are recorded, what a breaking change means and the never list. Nothing is written yet: once the user quits this session, foreman interview shows the proposal in words and writes it only if they confirm. Call it again to replace the proposal.",
     inputSchema: {
       type: "object",
       properties: {
@@ -15,6 +15,12 @@ export const INTERVIEW_TOOLS: Tool[] = [
         dir: { type: "string", description: "For new: the folder, such as docs/decisions" },
         breaking: { type: "string", description: "What a breaking change means in this repo, in the user's own words, or \"\" to keep Foreman's default: a user's existing setup stops working or needs changing" },
         surface: { type: "array", items: { type: "string" }, description: "The repo's public surface as short names, such as \"CLI commands and flags\", \"config keys\", \"MCP tool names\" or \"HTTP API\". [] for none named" },
+        max_lines: { type: "integer", description: "The most changed lines in a PR Foreman merges, for autonomy.merging.maxLines. 0 for no limit. Leave it out to keep what's set, as with the other merge policy rules" },
+        max_files: { type: "integer", description: "The most changed files in a PR Foreman merges, for autonomy.merging.maxFiles. 0 for no limit" },
+        max_rounds: { type: "integer", description: "The most review rounds a PR Foreman merges may have taken, for autonomy.merging.maxRounds. 0 for no limit" },
+        require_tests: { type: "boolean", description: "true when a PR that changes source must add or change a test for Foreman to merge it, for autonomy.merging.requireTests" },
+        categories: { type: "array", items: { type: "string" }, description: "The categories of task whose PRs Foreman may merge, such as docs, tests and refactor, for autonomy.merging.categories. [] for every category" },
+        protect: { type: "array", items: { type: "string" }, description: "The whole list of globs whose PRs Foreman never merges, the ones already set included, for rules.protect. [] for none" },
         never: { type: "array", items: { type: "string" }, description: "The whole never list after the user's edits, the rules they kept included, each a plain sentence starting with a verb. [] for none" },
       },
       required: ["merging", "decisions", "overage", "record", "breaking", "surface", "never"],

@@ -46,6 +46,7 @@ No plan or brief field sets an autonomy setting, and each brief shows the `auton
 - Order tasks by what the user needs first. Within the dependency order, `next` starts them in the order the plan lists them.
 - When a choice affects several tasks (naming, a library, a pattern), propose it with `propose` now and mention it in the plan, so the user settles it with the plan.
 - **Models.** A task with no `Model` line runs on the default: `models.worker` in `.foreman/config.json` when it's set, or Claude Code's own default. The `plan` tool prints the model each task will run on. Give a task `- Model: sonnet` when it's small and its spec leaves little to decide: a contract task, a docs-only change, or a mechanical edit such as a rename. Use `haiku` only for mechanical edits. Anything that needs judgment, and all UI work, stays on the default. If `plan` shows the default is itself a smaller model, such as sonnet or haiku, give those tasks `- Model: opus` instead. List each choice under `Calls:`, like "T3 and T5 run on sonnet: docs-only changes with a clear spec". Tasks on the default aren't listed.
+- **Categories.** Give every task a `Category`: one lowercase word for the kind of change, such as `docs`, `tests`, `refactor`, `fix` or `feature`. Choose it from what the task changes, whatever the backlog calls it, and give the riskier one when it fits two. When `autonomy.merging.categories` in `.foreman/config.json` is set, Foreman merges only tasks with a category on that list, so use its words.
 
 ## 4. Write the plan
 
@@ -63,6 +64,7 @@ Out of scope:
 - Owns: src/types.ts, src/data.ts
 - Depends on: none
 - Contract: yes
+- Category: feature
 
 ### Intent
 <The user's words for this item. Nothing they didn't ask for.>

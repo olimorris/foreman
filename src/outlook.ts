@@ -1,8 +1,9 @@
 import { detectAdr } from "./adr.ts";
-import { aboveRisk, changedFiles, latestVerdict, maxRisk, protectedHits, type LatestVerdict, type PrView, type Risk } from "./automerge.ts";
+import { aboveRisk, changedFiles, latestVerdict, maxRisk, prChanges, protectedHits, type Change, type LatestVerdict, type PrView, type Risk } from "./automerge.ts";
 import { baselineFailures, type BaselineFailures } from "./baseline.ts";
-import { adrConvention, loadConfig, mergingMeaning, protectedGlobs, type MaxRisk } from "./config.ts";
+import { adrConvention, loadConfig, mergeLimits, mergingMeaning, protectedGlobs, type MaxRisk, type MergeLimits } from "./config.ts";
 import { mergeGate, reasonText, type Reason } from "./merging/gate.ts";
+import type { PolicyInput } from "./merging/policy.ts";
 import type { Repo } from "./paths.ts";
 import type { Task } from "./state.ts";
 
@@ -23,6 +24,8 @@ export type Rules = {
   baseline?: BaselineFailures;
   protect: string[];
   changed(base: string, head: string): string[] | undefined;
+  limits?: MergeLimits;
+  changes?(base: string, head: string): Change[] | undefined;
   now: number;
 };
 
@@ -33,9 +36,11 @@ export function outlook(repo: Repo, task: Task, pr?: PrView): Outlook {
   // The pane asks every two seconds, so when the user merges every PR it stops before reading the verdict or listing files.
   const risk = maxRisk(repo);
   if (risk === "none") return { state: "ineligible" };
+  const config = loadConfig(repo);
   const rules: Rules = {
     maxRisk: risk, verdict: latestVerdict(repo, task), baseline: baselineFailures(repo, task.base),
-    protect: protectedGlobs(loadConfig(repo)), changed: (base, head) => changedFiles(repo, base, head), now: Date.now(),
+    protect: protectedGlobs(config), changed: (base, head) => changedFiles(repo, base, head), now: Date.now(),
+    limits: mergeLimits(config), changes: (base, head) => prChanges(repo, base, head),
   };
   return decide(task, pr, rules);
 }
@@ -44,11 +49,13 @@ export function outlook(repo: Repo, task: Task, pr?: PrView): Outlook {
 export function decide(task: Task, pr: PrView | undefined, rules: Rules): Outlook {
   if (rules.maxRisk === "none" || rules.verdict?.verdict !== "approve" || task.status !== "pr-open") return { state: "ineligible" };
   if (pr && !foremansPr(task, pr)) return { state: "ineligible" };
-  const hold = holdOf(task, pr, rules);
+  const policy = pr && policyOf(task, pr, rules);
+  // With merge limits set, the gate reports breaking, risk and protected paths beside them, so one hold names every rule that fired.
+  const hold = policy ? undefined : holdOf(task, pr, rules);
   const held = hold ? { hold } : {};
   if (!pr) return { state: "checks", ...held };
   const checks = pr.checks ?? [];
-  const gate = mergeGate({ required: pr.required, checks, baseline: rules.baseline, changed: () => rules.changed(pr.base!, pr.sha!) });
+  const gate = mergeGate({ required: pr.required, checks, baseline: rules.baseline, changed: () => rules.changed(pr.base!, pr.sha!), policy });
   if (gate.verdict === "allow") return hold ? { state: "user", hold } : { state: "merge" };
   const why = { ...held, gate: gate.reasons };
   // Failing checks still go back to the worker first, so the user isn't handed a PR that a worker could fix.
@@ -96,10 +103,22 @@ function foremansPr(task: Task, pr: PrView): boolean {
   return !!pr.base && pr.base === task.base;
 }
 
+function policyOf(task: Task, pr: PrView, rules: Rules): PolicyInput | undefined {
+  const { limits, verdict, protect } = rules;
+  if (!limits) return undefined;
+  return {
+    limits, maxRisk: rules.maxRisk as Risk, protect, risk: verdict?.risk, breaking: breakingNote(verdict), rounds: task.reviews, category: task.category,
+    changes: () => rules.changes?.(pr.base!, pr.sha!),
+  };
+}
+
+const breakingNote = (verdict?: LatestVerdict): string | undefined => (verdict?.breaking ? verdict.breaking_note?.trim() || "the reviewer marked it breaking" : undefined);
+
 function holdOf(task: Task, pr: PrView | undefined, rules: Rules): Hold | undefined {
   const verdict = rules.verdict!;
   // Before risk, so the user hears the reason that holds the PR at any maxRisk, not one a higher maxRisk would lift.
-  if (verdict.breaking) return { breaking: verdict.breaking_note?.trim() || "the reviewer marked it breaking" };
+  const breaking = breakingNote(verdict);
+  if (breaking) return { breaking };
   const max = rules.maxRisk as Risk;
   if (aboveRisk(verdict.risk, max)) return { tooRisky: verdict.risk ?? "medium", maxRisk: max };
   if (!rules.protect.length) return undefined;

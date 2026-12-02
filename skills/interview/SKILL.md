@@ -1,6 +1,6 @@
 ---
 name: interview
-description: Run Foreman's interview, which asks how much Foreman merges and decides without the user, how much budget overage they accept, where decisions are recorded, what a breaking change means in the repo and what Foreman must never do, then proposes those settings. Use only in the session foreman interview starts, which has the propose_settings tool.
+description: Run Foreman's interview, which asks how much Foreman merges and decides without the user, which limits a PR must stay within for Foreman to merge it, how much budget overage they accept, where decisions are recorded, what a breaking change means in the repo and what Foreman must never do, then proposes those settings. Use only in the session foreman interview starts, which has the propose_settings tool.
 ---
 
 # Interview
@@ -11,7 +11,7 @@ Your first message lists what the repo has now. Start by saying, in two or three
 
 ## How to ask
 
-- Ask one question at a time, with `AskUserQuestion` when the answer is a choice. Six questions is the usual whole interview, and never more than eight.
+- Ask one question at a time, with `AskUserQuestion` when the answer is a choice. Seven questions is the usual whole interview, and never more than eight.
 - Ask with a scenario from a real run, not a setting name. Then say which setting their answer means, in words.
 - Every value has a meaning. Show it next to the word each time, such as "Merging \"low\": Foreman merges low-risk PRs".
 - When the current setting already fits what they say, keep it and move on.
@@ -29,6 +29,18 @@ This sets `autonomy.merging.maxRisk`, the riskiest PR Foreman merges by itself:
 - "high": Foreman merges PRs up to high risk.
 
 Say that whatever they choose, Foreman only merges a PR the reviewer approved with passing checks (the decisions PR needs no verdict, only that it changes nothing outside the decisions folder), and never one that touches a protected path, that the reviewer marked as a breaking change, or that would break a rule on their never list.
+
+### The merge policy
+
+Skip this when they chose "none", and keep whatever is set. Otherwise say that code checks these limits on every PR, so the reviewer can veto a merge but is never the only yes. Show the merge policy your first message lists, or its suggested one when none is set yet, one rule per line. Ask in words like: "Before Foreman merges a PR by itself, how big may it be, and what must it never touch?" Let them take it, change it or leave rules out:
+
+- `autonomy.merging.maxLines` and `maxFiles`: the most lines and files a PR may change.
+- `autonomy.merging.maxRounds`: the most review rounds the PR may have taken.
+- `autonomy.merging.requireTests`: a PR that changes source must add or change a test.
+- `autonomy.merging.categories`: only tasks the orchestrator tagged with one of these categories.
+- `rules.protect`: globs whose PRs always wait for them. Read the repo's top-level folders and add any other glob that fits it, such as a deploy script or an auth module. Keep every glob they already had.
+
+A PR that breaks any rule waits for them, and the hold names each rule it broke.
 
 ## 2. Decisions
 
@@ -81,6 +93,6 @@ Ask the last question in these words: "What are a list of things Foreman should 
 
 ## 7. Propose
 
-Read the answers back in a short list, each autonomy setting with its meaning, the breaking-change definition and surface, and the never list, and ask if anything should change. Then call `propose_settings` with `merging` (the `maxRisk` word), `decisions` (the `autonomy.decisions` word), `overage` ("none" for no overage), `record` (`existing`, `new` or `ledger`), `dir` for a new folder, `breaking` (their definition, or "" for the default), `surface` (the list of names, or []) and `never` (the whole list after their edits, or [] for none).
+Read the answers back in a short list, each autonomy setting with its meaning, the merge policy, the breaking-change definition and surface, and the never list, and ask if anything should change. Then call `propose_settings` with `merging` (the `maxRisk` word), `decisions` (the `autonomy.decisions` word), `overage` ("none" for no overage), `record` (`existing`, `new` or `ledger`), `dir` for a new folder, `breaking` (their definition, or "" for the default), `surface` (the list of names, or []), the merge policy rules they settled (`max_lines`, `max_files`, `max_rounds`, `require_tests`, `categories` and `protect`, leaving out any they kept as it is) and `never` (the whole list after their edits, or [] for none).
 
 Finish by telling the user to quit the session, with `/exit`, to see the proposal and confirm it. If they change their mind before quitting, call `propose_settings` again. If they quit without a proposal, nothing changes.

@@ -34,6 +34,38 @@ describe("the always list in a brief", () => {
   });
 });
 
+describe("a task's category", () => {
+  const start = (category?: string) => {
+    const repo = tempRepo();
+    const brief = join(repo.root, "brief.md");
+    writeFileSync(brief, "## Intent\n\nAdd a greeting.\n\n## Spec\n\nWrite hello.txt.\n");
+    spawn(repo, { id: "T1", brief, owns: ["hello.txt"], base: "main", session: "session:1", category }, fakeTerminal());
+    return { task: findTask(repo, "T1"), brief: readFileSync(join(repo.foreman, "tasks", "T1", "brief.md"), "utf8") };
+  };
+
+  test("is kept on the task and shown in its brief", () => {
+    const { task, brief } = start("Docs");
+    expect(task.category).toBe("docs");
+    expect(brief).toContain("- Category: docs\n");
+    expect(start().task.category).toBeUndefined();
+    expect(start().brief).not.toContain("- Category:");
+  });
+
+  test("is refused when it isn't one word", () => {
+    expect(() => start("docs, tests")).toThrow('a category is one lowercase word, like docs or bug-fix, not "docs, tests"');
+  });
+
+  test("reaches the task through both the spawn tool and next", async () => {
+    const repo = tempRepo();
+    const call = (name: string, args: Args) => TOOLS.find((t) => t.name === name && t.roles.includes("orchestrator"))!.handler(args, { role: "orchestrator", repo, term: () => fakeTerminal() });
+    await call("spawn", { task: "T1", title: "docs: add a greeting", brief: "## Intent\n\nGreet.\n\n## Spec\n\nWrite.\n", owns: "a.md", category: "docs" });
+    await call("plan", { text: "# Plan: x\n\n## T2: feat: greet\n- Owns: b.ts\n- Category: feature\n\n### Intent\nGreet.\n\n### Spec\nWrite.\n" });
+    await call("plan", { approve: true });
+    await call("next", {});
+    expect([findTask(repo, "T1").category, findTask(repo, "T2").category]).toEqual(["docs", "feature"]);
+  });
+});
+
 describe("autonomy.decisions in a brief", () => {
   test("shows the setting in force in words, defaulting to \"breaking\"", () => {
     expect(briefWith({})).toContain(`- When the orchestrator asks the user: autonomy.decisions "breaking", where the orchestrator asks only when a call would make a breaking change or touch a protected path. A question you report may wait for the user, so carry on with whatever it doesn't block\n`);

@@ -14,7 +14,8 @@ export const ASK_ABOUT = ["none", "breaking", "visible", "all"] as const;
 export type MaxRisk = (typeof MAX_RISKS)[number];
 /** Which calls the orchestrator asks the user about before making them. */
 export type AskAbout = (typeof ASK_ABOUT)[number];
-export type Merging = { maxRisk?: MaxRisk; withoutChecks?: boolean };
+export type MergeLimits = { maxLines?: number; maxFiles?: number; maxRounds?: number; requireTests?: boolean; categories?: string[] };
+export type Merging = { maxRisk?: MaxRisk; withoutChecks?: boolean } & MergeLimits;
 export type Autonomy = { merging?: Merging; decisions?: AskAbout };
 
 export type Models = { orchestrator?: string; worker?: string; reviewer?: string };
@@ -70,7 +71,7 @@ export const SETTINGS: Shape<Config> = {
   models: group<Models>({ orchestrator: "text", worker: "text", reviewer: "text" }),
   workers: group<Workers>({ max: "countAboveZero", stallMinutes: "aboveZero", stack: "yesNo" }),
   rules: group<Rules>({ never: "texts", always: "texts", protect: "texts", breaking: group<Breaking>({ means: "text", surface: "texts" }) }),
-  autonomy: group<Autonomy>({ merging: group<Merging>({ maxRisk: { oneOf: MAX_RISKS }, withoutChecks: "yesNo" }), decisions: { oneOf: ASK_ABOUT } }),
+  autonomy: group<Autonomy>({ merging: group<Merging>({ maxRisk: { oneOf: MAX_RISKS }, withoutChecks: "yesNo", maxLines: "countAboveZero", maxFiles: "countAboveZero", maxRounds: "countAboveZero", requireTests: "yesNo", categories: "texts" }), decisions: { oneOf: ASK_ABOUT } }),
   budget: group<NonNullable<Config["budget"]>>({
     perTask: "aboveZero",
     plan: "aboveZero",
@@ -277,6 +278,31 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback
 // Each throws a line naming the setting, so a typo never quietly runs with more autonomy than the user meant.
 export const maxRiskOf = (config: Config): MaxRisk => oneOf(mergingObject(config).maxRisk, MAX_RISKS, DEFAULT_AUTONOMY.maxRisk, "autonomy.merging.maxRisk");
 export const askAboutOf = (config: Config): AskAbout => oneOf(autonomyObject(config).decisions, ASK_ABOUT, DEFAULT_AUTONOMY.decisions, "autonomy.decisions");
+
+const LIMITS = ["maxLines", "maxFiles", "maxRounds"] as const;
+
+/** The user's limits on what the merge gate allows, or undefined when none is set. A bad value throws, so a typo never merges more than the user meant. */
+export function mergeLimits(config: Config): MergeLimits | undefined {
+  const set = mergingObject(config);
+  const must = (key: string, allowed: string): never => {
+    throw new Error(`autonomy.merging.${key} in ${FILE} must be ${allowed}, not ${JSON.stringify(set[key])}`);
+  };
+  const limits: MergeLimits = {};
+  for (const key of LIMITS) {
+    const value = set[key];
+    if (value === undefined) continue;
+    if (!Number.isInteger(value) || (value as number) < 1) must(key, "a whole number above 0");
+    limits[key] = value as number;
+  }
+  if (set.requireTests !== undefined && typeof set.requireTests !== "boolean") must("requireTests", "true or false");
+  if (set.requireTests) limits.requireTests = true;
+  if (set.categories !== undefined) {
+    if (!Array.isArray(set.categories) || set.categories.some((c) => typeof c !== "string")) must("categories", 'a list of strings, like ["docs", "tests"]');
+    limits.categories = rules(set.categories as string[]).map((c) => c.toLowerCase());
+  }
+  return Object.keys(limits).length ? limits : undefined;
+}
+
 // Only true ever changed anything, so a config that spells out the old default stays quiet.
 export function withoutChecksLines(config: Config): string[] {
   const merging = isGroup(config.autonomy) ? config.autonomy.merging : undefined;

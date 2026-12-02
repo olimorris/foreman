@@ -1,6 +1,7 @@
 import type { Check } from "../automerge.ts";
 import type { BaselineFailures } from "../baseline.ts";
 import { andList } from "../text.ts";
+import { policyReasons, policyText, type PolicyInput, type PolicyReason } from "./policy.ts";
 
 export type Reason =
   | { why: "no-required-checks" }
@@ -11,7 +12,8 @@ export type Reason =
   | { why: "baseline-unreadable" }
   | { why: "baseline-failures-unlocated" }
   | { why: "changed-files-unreadable" }
-  | { why: "baseline-fails"; files: string[] };
+  | { why: "baseline-fails"; files: string[] }
+  | PolicyReason;
 
 export type Gate = { verdict: "allow" } | { verdict: "hold"; reasons: Reason[] };
 
@@ -22,11 +24,13 @@ export type GateInput = {
   // Undefined when there's no baseline of the PR's base to read.
   baseline?: BaselineFailures;
   changed(): string[] | undefined;
+  // Missing when the user set no merge limits, and for the decisions PR, which has no task to hold to them.
+  policy?: PolicyInput;
 };
 
 /** Every PR Foreman merges goes through here, and anything it can't tell holds the PR. */
 export function mergeGate(pr: GateInput): Gate {
-  const reasons = [...checkReasons(pr), ...baselineReasons(pr)];
+  const reasons = [...checkReasons(pr), ...baselineReasons(pr), ...(pr.policy ? policyReasons(pr.policy) : [])];
   return reasons.length ? { verdict: "hold", reasons } : { verdict: "allow" };
 }
 
@@ -66,5 +70,6 @@ export function reasonText(r: Reason): string {
     case "baseline-failures-unlocated": return "the baseline fails, and Foreman couldn't tell which files the failing tests are in";
     case "changed-files-unreadable": return "the baseline fails, and the PR's changed files couldn't be listed";
     case "baseline-fails": return `the baseline already fails in ${andList(r.files)}, which it changes`;
+    default: return policyText(r);
   }
 }
