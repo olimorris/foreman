@@ -15,7 +15,7 @@
     "PreToolUse": [
       {
         "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash",
-        "hooks": [{ "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/foreman\" hook pre-tool-use", "timeout": 10 }]
+        "hooks": [{ "type": "command", "command": "[ -z \"$FOREMAN_ROLE\" ] || { out=$(\"${CLAUDE_PLUGIN_ROOT}/bin/foreman\" hook pre-tool-use) && case \"$out\" in '{'*'}') printf '%s\\n' \"$out\" ;; *) echo \"Foreman's hook gave no answer, so this call is blocked.\" >&2; exit 2 ;; esac; }", "timeout": 10, "onFailure": "block" }]
       }
     ]
   }
