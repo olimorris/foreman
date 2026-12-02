@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Launch, ReviewLaunch } from "../../agent.ts";
+import { GITHUB_TOKENS, type Launch, type ReviewLaunch } from "../../agent.ts";
 import { toolServer } from "../../mcp.ts";
 import { loadSkills, skillsDir } from "../../skills.ts";
 import { tempRepo } from "../../../test/helpers.ts";
@@ -162,9 +162,28 @@ describe("a worker's command", () => {
 
   test("drops the terminal's session variables and ends with its first message", () => {
     const cmd = command(worker({ resume: "s-1" }), []);
-    expect(cmd.slice(0, 6)).toEqual(["env", "-u", "REX_SESSION", "FOREMAN_ROLE=worker", "FOREMAN_TASK=T1", "claude"]);
+    expect(cmd.slice(0, cmd.indexOf("claude"))).toEqual(["env", "-u", "REX_SESSION", ...GITHUB_TOKENS.flatMap((t) => ["-u", t]), "FOREMAN_ROLE=worker", "FOREMAN_TASK=T1"]);
     expect(cmd.slice(-4)).toEqual(["--resume", "s-1", "--", "go"]);
     expect(command(worker(), [])).not.toContain("--model");
+  });
+});
+
+describe("GitHub tokens", () => {
+  test("every form is cleared from a worker's environment, so a process it starts sees none", () => {
+    const cmd = command(worker(), []);
+    const env = Object.fromEntries(["PATH", "HOME"].map((k) => [k, process.env[k]!]).concat(["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"].map((t) => [t, "secret"])));
+    const out = Bun.spawnSync([...cmd.slice(0, cmd.indexOf("claude")), "env"], { env }).stdout.toString();
+    expect(out).toContain("FOREMAN_TASK=T1");
+    expect(out).not.toContain("secret");
+  });
+
+  test("a token in the user's Claude Code settings is emptied too", () => {
+    const { env } = JSON.parse(flag(command(worker({ resume: "s-1" }), []), "--settings")!);
+    expect(env).toEqual({ CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: "0", GH_TOKEN: "", GITHUB_TOKEN: "", GH_ENTERPRISE_TOKEN: "", GITHUB_ENTERPRISE_TOKEN: "" });
+  });
+
+  test("the orchestrator keeps them, because Foreman pushes from its session", () => {
+    expect(command(orchestrator(), []).join(" ")).not.toContain("_TOKEN");
   });
 });
 
