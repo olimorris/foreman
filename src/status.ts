@@ -1,7 +1,8 @@
 import { budgetOf, parseOverage, planSpending, taskCost, usd, type Budget } from "./cost.ts";
-import { askAboutOf, loadConfig, maxRiskOf, movedKeyLines } from "./config.ts";
+import { askAboutOf, loadConfig, maxRiskOf, movedKeyLines, withoutChecksLines } from "./config.ts";
 import { sectionLines, statusLabel, taskTitle, type Row, type Section } from "./overview.ts";
 import { clip } from "./text.ts";
+import { mergingWarnings, requiredChecks, type ReadRequired } from "./merging/required.ts";
 import type { Repo } from "./paths.ts";
 import { loadPlan, maxWorkers } from "./plan.ts";
 import type { Task } from "./state.ts";
@@ -26,12 +27,12 @@ export function statusView(repo: Repo, style: Style, armed: boolean, now = Date.
   const view = loadView(repo, undefined, blocks);
   const tasks = view.all.map((e) => e.task);
   const plan = loadPlan(repo);
-  const row = ({ task: t, blocks: held, hold }: Entry): Row => {
+  const row = ({ task: t, blocks: held, hold, gate = [] }: Entry): Row => {
     const label = held.length && t.status === "running" ? permissionLabel(held) : statusLabel(t);
-    const notes = [...held.map(blockSummary), ...(hold ? [hold] : [])];
+    const notes = [...held.map(blockSummary), ...(hold ? [hold] : []), ...gate];
     return {
       cells: [t.id, t.worker ?? "", taskTitle(repo, t, 56), label + (t.pr ? ` #${t.pr}` : ""), usd(taskCost(repo, t).total)],
-      tone: held.length ? (s) => s.red : tone(t),
+      tone: held.length || gate.length ? (s) => s.red : tone(t),
       dim: isFinished(t),
       ...(notes.length ? { notes } : {}),
     };
@@ -97,11 +98,11 @@ export function settingLines(repo: Repo): { line: string }[] {
   };
   // A non-object autonomy makes both readers throw the same line.
   const autonomy = [...new Set([...problem(() => maxRiskOf(config)), ...problem(() => askAboutOf(config))])];
-  return [...movedKeyLines(config), ...autonomy, ...problem(() => parseOverage(budgetOf(repo).overage))].map((line) => ({ line }));
+  return [...movedKeyLines(config), ...withoutChecksLines(config), ...autonomy, ...problem(() => parseOverage(budgetOf(repo).overage))].map((line) => ({ line }));
 }
 
-export function statusText(repo: Repo, style: Style): string {
-  const lines = [statusView(repo, style, watcherArmed(repo))];
+export function statusText(repo: Repo, style: Style, read: ReadRequired = requiredChecks): string {
+  const lines = [...mergingWarnings(repo, read).map((l) => style.red(l)), statusView(repo, style, watcherArmed(repo))];
   const tested = baselineStatus(repo);
   if (tested) lines.push(tested);
   const asking = waitingLines(loadQuestions(repo));

@@ -1,13 +1,13 @@
 import { plainTitle } from "./brief.ts";
 import { isFinished, needsUser } from "./lifecycle.ts";
-import { holdLine, holdOn, outlook } from "./outlook.ts";
+import { gateLines, holdLine, holdOn, outlook } from "./outlook.ts";
 import type { Repo } from "./paths.ts";
 import { openBlocks, type PermissionBlock } from "./permissions.ts";
 import { loadPlan, maxWorkers, readyTasks, stackable, type Waiting } from "./plan.ts";
 import { loadTasks, type Task, type TaskStatus } from "./state.ts";
 import { seenPr } from "./watch.ts";
 
-export type Entry = { task: Task; blocks: PermissionBlock[]; hold?: string };
+export type Entry = { task: Task; blocks: PermissionBlock[]; hold?: string; gate?: string[] };
 export type WaitingTask = Waiting & { title: string };
 
 export type View<E extends Entry = Entry> = {
@@ -38,11 +38,11 @@ export function permissionLabel(blocks: PermissionBlock[]): string {
   return "needs a permission";
 }
 
-export function groupView<X extends { task: Task; hold?: string }>(items: X[], blocks: PermissionBlock[], waiting: WaitingTask[] = []): View<X & Entry> {
+export function groupView<X extends { task: Task; hold?: string; gate?: string[] }>(items: X[], blocks: PermissionBlock[], waiting: WaitingTask[] = []): View<X & Entry> {
   const ordered = [...items.filter((i) => !isFinished(i.task)), ...items.filter((i) => isFinished(i.task))];
   const all = ordered.map((i) => ({ ...i, blocks: blocks.filter((b) => b.task === i.task.id && stillCounts(b, i.task)) }));
-  // An open PR has its own section, so it isn't listed twice.
-  const needsYou = (e: Entry) => !isFinished(e.task) && ((needsUser(e.task) && e.task.status !== "pr-open") || e.blocks.length > 0);
+  // An open PR has its own section unless the merge gate holds it, so it isn't listed twice.
+  const needsYou = (e: Entry) => !isFinished(e.task) && ((needsUser(e.task) && e.task.status !== "pr-open") || e.blocks.length > 0 || !!e.gate?.length);
   return {
     all,
     orchestrator: blocks.filter((b) => b.role === "orchestrator"),
@@ -58,8 +58,10 @@ export function loadView<X extends object = {}>(repo: Repo, extra: (t: Task) => 
   const tasks = loadTasks(repo);
   const plan = loadPlan(repo);
   const items = tasks.map((task) => {
-    const held = task.status === "pr-open" ? holdOn(outlook(repo, task, task.pr ? seenPr(repo, task.pr) : undefined)) : undefined;
-    return { ...extra(task), task, ...(held ? { hold: holdLine(held) } : {}) };
+    const merging = task.status === "pr-open" ? outlook(repo, task, task.pr ? seenPr(repo, task.pr) : undefined) : undefined;
+    const held = merging && holdOn(merging);
+    const gate = merging ? gateLines(merging) : [];
+    return { ...extra(task), task, ...(held ? { hold: holdLine(held) } : {}), ...(gate.length ? { gate } : {}) };
   });
   const waiting = plan?.approvedAt
     ? readyTasks(plan, tasks, maxWorkers(repo), stackable(repo)).waiting.map((w) => ({ ...w, title: plainTitle(plan.tasks.find((t) => t.id === w.id)?.title ?? "") }))

@@ -16,18 +16,20 @@ import { clockAt, loadLimit, resetPhrase, resumeDue, saveLimit, type LimitHit, t
 import { taskDir } from "./paths.ts";
 import { inFlight, loadTasks, type Task } from "./state.ts";
 import { next, tabOpen, transition, type Event } from "./lifecycle.ts";
-import { checksOf, mergePr, repoMergeMethod, type Check, type Merge, type MergeMethod } from "./automerge.ts";
+import { checksOf, maxRisk, mergePr, repoMergeMethod, type Check, type Merge, type MergeMethod } from "./automerge.ts";
 import { checksComing, decisionsHoldLine, decisionsOutlook, hasCi, outlook, tooRiskyText, type DecisionsOutlook, type Outlook, type Suite } from "./outlook.ts";
+import { reasonText } from "./merging/gate.ts";
+import { requiredChecks } from "./merging/required.ts";
 import { blockLine, syncBlocks, type PermissionBlock } from "./permissions.ts";
 import { busy, commandName, isWorker, pidAlive, processesIn, sample, tidy, unstoppableLine, type CpuSample, type Proc } from "./procs.ts";
 import { andList, clip } from "./text.ts";
 import { needsOrchestrator, sync } from "./sync.ts";
 import { holder, take } from "./lock.ts";
 
-export type PrState = { state: string; comments: number; base?: string; head?: string; sha?: string; draft?: boolean; checks?: Check[]; seenAt?: number; checksComing?: boolean; ci?: boolean };
+export type PrState = { state: string; comments: number; base?: string; head?: string; sha?: string; draft?: boolean; checks?: Check[]; seenAt?: number; checksComing?: boolean; ci?: boolean; required?: string[] };
 export type TrackedPr = { key: string; number: number; base?: string };
 export type Stall = { since: number; nudged: boolean; escalated: boolean; cpu?: CpuSample; measuredAt?: number; busyAt?: number };
-export type Cursor = { events: Record<string, number>; main?: string; prs?: Record<string, PrState>; budget?: Record<string, number>; stalls?: Record<string, Stall>; restarts?: Record<string, number>; unstoppable?: number[]; limit?: UsageLimit; limitEnded?: number; held?: string[]; reported?: Record<string, Reported>; refusedAt?: Record<string, number>; unmergeable?: Record<string, string>; noChecks?: number[]; tooRisky?: number[]; protected?: number[]; breaking?: number[]; blocks?: string[] };
+export type Cursor = { events: Record<string, number>; main?: string; prs?: Record<string, PrState>; budget?: Record<string, number>; stalls?: Record<string, Stall>; restarts?: Record<string, number>; unstoppable?: number[]; limit?: UsageLimit; limitEnded?: number; held?: string[]; reported?: Record<string, Reported>; refusedAt?: Record<string, number>; unmergeable?: Record<string, string>; tooRisky?: number[]; protected?: number[]; breaking?: number[]; blocks?: string[] };
 // at is when it was reported, so a deliver after it makes the failure worth reporting again.
 export type Reported = { reason: string; at: number };
 export type Nudge = { id: string; text: string };
@@ -39,6 +41,7 @@ export type Probes = {
   pr?(number: number): PrState | undefined;
   suites?(sha: string): Suite[] | undefined;
   ci?(base: string): boolean | undefined;
+  required?(base: string): string[] | undefined;
   lastActivity?(task: Task): number | undefined;
   processes?(task: Task): Proc[];
   limit?(task: Task): LimitHit | undefined;
@@ -66,7 +69,7 @@ const MIN_SAMPLE_MS = 10_000;
 export const MERGE_RETRY_MS = 5 * 60_000;
 
 export function scan(tasks: Task[], cursor: Cursor, probes: Probes, prs: TrackedPr[] = [], clock?: Clock): ScanResult {
-  const next: Cursor = { ...cursor, events: { ...cursor.events }, prs: { ...cursor.prs }, stalls: { ...cursor.stalls }, restarts: { ...cursor.restarts }, reported: { ...cursor.reported }, refusedAt: { ...cursor.refusedAt }, noChecks: [...(cursor.noChecks ?? [])], tooRisky: [...(cursor.tooRisky ?? [])], protected: [...(cursor.protected ?? [])], breaking: [...(cursor.breaking ?? [])], ...(cursor.limit ? { limit: { ...cursor.limit, paused: [...cursor.limit.paused] } } : {}) };
+  const next: Cursor = { ...cursor, events: { ...cursor.events }, prs: { ...cursor.prs }, stalls: { ...cursor.stalls }, restarts: { ...cursor.restarts }, reported: { ...cursor.reported }, refusedAt: { ...cursor.refusedAt }, tooRisky: [...(cursor.tooRisky ?? [])], protected: [...(cursor.protected ?? [])], breaking: [...(cursor.breaking ?? [])], ...(cursor.limit ? { limit: { ...cursor.limit, paused: [...cursor.limit.paused] } } : {}) };
   // Older watchers skipped a PR until its head commit changed, which is what left PRs stuck, so their entries are dropped.
   delete next.unmergeable;
   const reasons: string[] = [];
@@ -118,7 +121,8 @@ export function scan(tasks: Task[], cursor: Cursor, probes: Probes, prs: Tracked
     const bare = (!!task || key === "decisions") && !polled.checks?.length && !!polled.sha;
     const coming = bare ? checksComing(probes.suites?.(polled.sha!)) : undefined;
     const ci = bare && !coming ? (polled.base ?? task?.base) ? probes.ci?.((polled.base ?? task?.base)!) : undefined : undefined;
-    const now: PrState = { ...polled, seenAt, ...(coming === undefined ? {} : { checksComing: coming }), ...(ci === undefined ? {} : { ci }) };
+    const required = (task || key === "decisions") && polled.state === "OPEN" && polled.base ? probes.required?.(polled.base) : undefined;
+    const now: PrState = { ...polled, seenAt, ...(coming === undefined ? {} : { checksComing: coming }), ...(ci === undefined ? {} : { ci }), ...(required ? { required } : {}) };
     if (seen && now.comments > seen.comments) reasons.push(`pr-comments ${key} #${number} (+${now.comments - seen.comments})`);
     if (now.state === "MERGED" && seen?.state !== "MERGED") reasons.push(base && now.base && now.base !== base ? `merged-early ${key} #${number} into ${now.base}` : `merged ${key} #${number}`);
     if (now.state === "CLOSED" && seen?.state !== "CLOSED") reasons.push(`closed ${key} #${number}${stackedOnto(tasks, key)}`);
@@ -132,24 +136,24 @@ export function scan(tasks: Task[], cursor: Cursor, probes: Probes, prs: Tracked
     const o = probes.outlook(task, now);
     const at = clock?.now ?? Date.now();
     if (o.state === "merge") {
-      // Green checks end the failure that was reported, so the same check failing later is news again.
-      if (next.reported![`${number}`]?.reason.startsWith("check-failed ")) delete next.reported![`${number}`];
+      // Green checks end what was reported, so the same failure or hold later is news again.
+      if (/^(check-failed|held) /.test(next.reported![`${number}`]?.reason ?? "")) delete next.reported![`${number}`];
       const refused = next.refusedAt![`${number}`];
       if (refused === undefined || at - refused >= MERGE_RETRY_MS) merge.push({ id: key, number, sha: now.sha });
     } else if (o.state === "failing") report(next, number, `check-failed ${key} #${number}: ${o.failing.join(", ")}`, at, reasons);
-    else if (o.state === "user" && "breaking" in o.hold) {
+    else if (o.state === "user" && o.hold && "breaking" in o.hold) {
       // Once per PR, like protected, so a new round that still marks it breaking doesn't repeat it.
       if (!next.breaking!.includes(number)) reasons.push(`breaking ${key} #${number}: ${o.hold.breaking}`), next.breaking!.push(number);
-    } else if (o.state === "user" && "protected" in o.hold) {
+    } else if (o.state === "user" && o.hold && "protected" in o.hold) {
       // Once per PR, so every poll doesn't repeat it, and a push that drops the protected files still merges.
       const files = o.hold.protected.length ? o.hold.protected.join(", ") : "couldn't list its changed files, so it waits";
       if (!next.protected!.includes(number)) reasons.push(`protected ${key} #${number}: ${files}`), next.protected!.push(number);
-    } else if (o.state === "user" && "tooRisky" in o.hold) {
-      // Once per PR, like no-checks, so a push or a new round at the same risk doesn't repeat it.
+    } else if (o.state === "user" && o.hold && "tooRisky" in o.hold) {
+      // Once per PR, so a push or a new round at the same risk doesn't repeat it.
       if (!next.tooRisky!.includes(number)) reasons.push(`too-risky ${key} #${number}: ${tooRiskyText(o.hold)}`), next.tooRisky!.push(number);
-    } else if (o.state === "user") {
-      // Not remembered by head, so a push that CI skips again doesn't tell the user again, and checks that show up later still merge.
-      if (!next.noChecks!.includes(number)) reasons.push(`no-checks ${key} #${number}`), next.noChecks!.push(number);
+    } else if (o.state === "user" && o.gate) {
+      // Not remembered by head, so a push held for the same reason doesn't tell the user again, and checks that show up later still merge.
+      report(next, number, `held ${key} #${number}: ${andList(o.gate.map(reasonText))}`, at, reasons);
     }
   }
 
@@ -523,7 +527,10 @@ export async function watchFor(repo: Repo, base: string, term: Terminal, { signa
         blocks = syncBlocks(repo, tasks);
       } catch {}
       const prs = trackedPrs(tasks, loadDecisions(repo)).filter((p) => !["MERGED", "CLOSED"].includes(cursor.prs?.[`${p.number}`]?.state ?? ""));
-      const result = scan(tasks, cursor, { ...probes, pr: ghDue ? (n) => ghPr(repo.root, n) : undefined, suites: (sha) => ghSuites(repo.root, sha), ci: (b) => repoCi(repo, b, ciCache, (b) => ghMergedHadChecks(repo.root, b)), processes: (t) => procs.get(t.id) ?? [], blocks: () => blocks }, prs, { now: Date.now(), stallMs, waiting });
+      // Asked once a pass, since every PR on the same base gets the same answer.
+      const required = new Map<string, string[] | undefined>();
+      const requiredOn = (b: string) => (required.has(b) || required.set(b, maxRisk(repo) === "none" ? undefined : requiredChecks(repo.root, b)), required.get(b));
+      const result = scan(tasks, cursor, { ...probes, pr: ghDue ? (n) => ghPr(repo.root, n) : undefined, suites: (sha) => ghSuites(repo.root, sha), ci: (b) => repoCi(repo, b, ciCache, (b) => ghMergedHadChecks(repo.root, b)), required: requiredOn, processes: (t) => procs.get(t.id) ?? [], blocks: () => blocks }, prs, { now: Date.now(), stallMs, waiting });
       cursor = result.cursor;
       recordPrs(repo, tasks, prs, cursor.prs ?? {});
       result.reasons.unshift(...untidy);

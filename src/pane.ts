@@ -88,11 +88,14 @@ export function renderPane(p: PaneInput, width: number, colour = false, height =
     return `${" ".repeat(indent)}${c(tone, t)}${right ? " ".repeat(Math.max(2, width - indent - t.length - right.length)) + c(rightTone, right) : ""}`;
   };
 
+  const openPr = (t: PaneTask) => `#${t.task.pr ?? "?"}${t.risk ? ` risk ${t.risk}` : ""}`;
+
   section("Needs you", [
     ...(own.length ? [twoSides(" The orchestrator", permissionLabel(own), "red"), ...own.flatMap((b) => blockParts(b).map((l) => detail(l, "red")))] : []),
     ...v.needsYou.flatMap((t) => {
       const closed = !!t.task.workerClosed;
       if (t.blocks.length || (t.task.status === "blocked" && !closed)) return [head(t, "[Blocked]", "red")];
+      if (t.gate?.length) return [head(t, openPr(t), "red"), ...(t.hold ? [detail(t.hold, "yellow")] : []), ...t.gate.map((l) => detail(l, "red"))];
       return [head(t, statusLabel(t.task), "red"), ...(t.note && !closed ? [detail(t.note, "red")] : [])];
     }),
     ...p.decisions.map((d) => {
@@ -120,7 +123,7 @@ export function renderPane(p: PaneInput, width: number, colour = false, height =
   }));
 
   section("Ready to merge", v.readyToMerge.flatMap((t) => [
-    head(t, `#${t.task.pr ?? "?"}${t.risk ? ` risk ${t.risk}` : ""}`, t.risk === "high" ? "red" : t.risk === "medium" ? "yellow" : "green"),
+    head(t, openPr(t), t.risk === "high" ? "red" : t.risk === "medium" ? "yellow" : "green"),
     ...(t.hold ? [detail(t.hold, "yellow")] : []),
   ]));
 

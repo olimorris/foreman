@@ -1,5 +1,5 @@
 import { baseRef } from "./base.ts";
-import { loadConfig, maxRiskOf, withoutChecksOf, type MaxRisk } from "./config.ts";
+import { loadConfig, maxRiskOf, type MaxRisk } from "./config.ts";
 import { run } from "./exec.ts";
 import { owned } from "./hooks.ts";
 import type { Repo } from "./paths.ts";
@@ -7,12 +7,10 @@ import { latest, type Verdict } from "./rounds.ts";
 import type { Task } from "./state.ts";
 
 export type Check = { name: string; state: "pass" | "fail" | "pending" };
-// seenAt is when the watcher first saw the PR at this head commit. ci is whether the repo has CI, unknown when GitHub couldn't say.
-export type PrView = { state: string; base?: string; head?: string; sha?: string; draft?: boolean; checks?: Check[]; seenAt?: number; checksComing?: boolean; ci?: boolean };
+// seenAt is when the watcher first saw the PR at this head commit. ci is whether the repo has CI, unknown when GitHub couldn't say. required is the checks GitHub requires on its base, missing when they couldn't be read.
+export type PrView = { state: string; base?: string; head?: string; sha?: string; draft?: boolean; checks?: Check[]; seenAt?: number; checksComing?: boolean; ci?: boolean; required?: string[] };
 export type Risk = Verdict["risk"];
 export type Merge = { id: string; number: number; sha: string };
-
-export const mergesWithoutChecks = (repo: Repo): boolean => withoutChecksOf(loadConfig(repo));
 
 const RISKS: Risk[] = ["low", "medium", "high"];
 

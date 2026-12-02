@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { saveConfig } from "../src/config.ts";
-import { handoffCommand, lastOrchestratorSession, opensStatusPane, orchestratorLaunch, orchestratorModel, orchestratorRunning, orchestratorSessionName, socketAnswers, whereToStart } from "../src/up.ts";
+import { handoffCommand, lastOrchestratorSession, opensStatusPane, orchestratorLaunch, orchestratorModel, orchestratorRunning, orchestratorSessionName, socketAnswers, startLines, whereToStart } from "../src/up.ts";
 import { recordSession, sessionsFile } from "../src/sessions.ts";
 import { transcriptDir } from "../src/agents/claude/history.ts";
 import { socketPath, stableRoot } from "../src/paths.ts";
@@ -174,4 +174,16 @@ describe("handing the pane to claude", () => {
     const out = Bun.spawnSync(["sh", "-c", 'echo $$; eval "$0"', handoffCommand(["sh", "-c", "echo $$"], tmpdir())]).stdout.toString().trim().split("\n");
     expect(out[0]).toBe(out[1]);
   });
+});
+
+test("foreman up says when nothing will merge, that withoutChecks has no effect and where old settings moved", () => {
+  const repo = tempRepo();
+  expect(startLines(repo, () => [])).toEqual([]);
+  saveConfig(repo, { autonomy: { merging: { maxRisk: "low", withoutChecks: true } }, maxWorkers: 2 } as never);
+  const lines = startLines(repo, () => []);
+  expect(lines).toHaveLength(3);
+  expect(lines[0]).toContain('"maxWorkers"');
+  expect(lines[1]).toStartWith("autonomy.merging.withoutChecks in .foreman/config.json no longer has any effect");
+  expect(lines[2]).toStartWith("main has no required checks on GitHub, so Foreman merges nothing");
+  expect(startLines(repo, () => undefined)[2]).toStartWith("Foreman couldn't read the required checks on main");
 });

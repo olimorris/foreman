@@ -288,7 +288,7 @@ Autonomy sets how much Foreman does without you, in two areas. Merging covers wh
 Run `foreman interview` to choose them by answering a few questions, or set them in `.foreman/config.json`. Only you can change them:
 
 ```json
-{ "autonomy": { "merging": { "maxRisk": "low", "withoutChecks": false }, "decisions": "breaking" } }
+{ "autonomy": { "merging": { "maxRisk": "low" }, "decisions": "breaking" } }
 ```
 
 #### Merging
@@ -302,11 +302,12 @@ Run `foreman interview` to choose them by answering a few questions, or set them
 | `"medium"` | PRs up to medium risk |
 | `"high"` | PRs up to high risk |
 
-Foreman merges an approved task PR within your `maxRisk` once its GitHub checks pass, using a squash merge when the repo allows it. Failing checks go back to the worker unless they fail on the base branch too. A PR stacked on another task's branch waits until that one merges.
+Foreman merges an approved task PR within your `maxRisk` once the base branch's required GitHub checks and every other check pass, using a squash merge when the repo allows it. Failing checks go back to the worker unless they fail on the base branch too. A PR stacked on another task's branch waits until that one merges.
 
-These PRs always wait for you, and show under Ready to merge with the reason:
+These PRs always wait for you, and `foreman status` and the status pane show the reason:
 
-- A PR with no checks, unless `autonomy.merging.withoutChecks` is on
+- Any PR in a repo with no required checks on GitHub, or one a required check hasn't run on
+- A PR that changes a file your tests already fail in on the base branch, or any PR when there's no baseline run to tell
 - A PR the reviewer rated riskier than your `maxRisk` allows
 - A PR that changes a file matching `rules.protect`
 - A PR the reviewer marked as a [breaking change](#breaking-changes)
@@ -360,7 +361,7 @@ Every setting is optional. Settings are grouped by what they're for. The values 
     "protect": ["migrations/**", ".github/**"],
     "breaking": { "means": "Any change to an API that isn't backwards compatible", "surface": ["CLI commands and flags", "config keys"] }
   },
-  "autonomy": { "merging": { "maxRisk": "none", "withoutChecks": false }, "decisions": "breaking" },
+  "autonomy": { "merging": { "maxRisk": "none" }, "decisions": "breaking" },
   "budget": { "perTask": 5, "plan": 50, "tasks": { "T3": 15 }, "overage": "25%", "prices": {} },
   "tests": { "command": "bun install && bun test", "minutes": 15 },
   "decisions": { "record": "adr", "adr": { "dir": "docs/decisions" } },
@@ -384,7 +385,7 @@ Every setting is optional. Settings are grouped by what they're for. The values 
 | `rules.protect` | File globs, such as `migrations/**`, whose PRs Foreman always leaves to you to merge. No default |
 | `rules.breaking` | What a breaking change means in this repo, in your words, and its public surface. Foreman never merges a PR the reviewer marks breaking. See [Breaking changes](#breaking-changes) |
 | `autonomy.merging.maxRisk` | The riskiest PR Foreman merges by itself: `"none"`, `"low"`, `"medium"` or `"high"`. Defaults to `"none"`, where you merge every PR. See [Autonomy](#autonomy) |
-| `autonomy.merging.withoutChecks` | `true` lets Foreman merge PRs that have no checks. Defaults to `false`. See [Merging](#merging) |
+| `autonomy.merging.withoutChecks` | No longer has any effect. A PR without passing required checks always waits for you. See [Merging](#merging) |
 | `autonomy.decisions` | Which calls the orchestrator asks you about: `"none"`, `"breaking"`, `"visible"` or `"all"`. Defaults to `"breaking"`. See [Decisions](#decisions) |
 | `budget` | Spend limits in dollars: `perTask` for every task, `plan` for the whole plan and `tasks` for one task. `foreman budget` sets these for you. `overage` lets each task and the plan run past their limits, as `"25%"` or `"$5"`. No overage by default. See [Cost](#cost) |
 | `budget.prices` | Prices for models Foreman doesn't know, in dollars per million tokens, such as `{ "my-model": { "input": 3, "output": 15, "cacheRead": 0.3 } }` |

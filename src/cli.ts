@@ -1,6 +1,5 @@
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { doctor, doctorFailed, doctorLines } from "./doctor.ts";
-import { loadConfig, movedKeyLines } from "./config.ts";
 import { printBanner } from "./banner.ts";
 import { goneText, helpText, usageError, UsageError } from "./help.ts";
 import { statusText } from "./status.ts";
@@ -18,7 +17,7 @@ import { terminal } from "./terminals/index.ts";
 import { requireSession, tryNameTab, type Terminal } from "./terminal.ts";
 import { budgetOverview } from "./overview.ts";
 import { findTask, loadTasks } from "./state.ts";
-import { handoffCommand, lastOrchestratorSession, orchestratorCommand, opensStatusPane, orchestratorModel, whereToStart } from "./up.ts";
+import { handoffCommand, lastOrchestratorSession, orchestratorCommand, opensStatusPane, orchestratorModel, startLines, whereToStart } from "./up.ts";
 import { workers } from "./plan.ts";
 import { forTerminal, page, summaryText, writeSummary } from "./summary.ts";
 import { timelineText } from "./timeline.ts";
@@ -82,7 +81,7 @@ async function main(argv: string[]): Promise<number> {
       printBanner();
       const repo = findRepo();
       ensureForeman(repo);
-      for (const line of movedKeyLines(loadConfig(repo))) console.log(line);
+      for (const line of startLines(repo)) console.log(line);
       const model = orchestratorModel(repo, opts.model?.[0]);
       const openPane = opensStatusPane(repo, Boolean(opts["no-status-pane"]));
       const start = whereToStart(repo, term);

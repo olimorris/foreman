@@ -176,3 +176,12 @@ test("a setting the user has to fix shows in red under the spend line", () => {
   expect(lines[3]).toStartWith("\x1b[31mautonomy.decisions");
   for (const l of render({ ...sample, settings }, 40)) expect(l.length).toBeLessThanOrEqual(40);
 });
+
+test("a PR the merge gate holds shows under Needs you with every reason, and not under Ready to merge", () => {
+  const gate = ["held: the base branch has no required checks on GitHub", "held: check test failed"];
+  const lines = render({ ...sample, tasks: [row(task("T5", "pr-open", { pr: 7 }), { title: "show tag colours", risk: "low", gate })] }, 100);
+  const at = lines.findIndex((l) => l.includes("#7 risk low"));
+  expect(lines[at - 1]).toContain("NEEDS YOU");
+  expect(lines.slice(at + 1, at + 3).map((l) => l.trim())).toEqual(gate);
+  expect(lines.join("\n")).not.toContain("READY TO MERGE");
+});

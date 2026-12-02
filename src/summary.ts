@@ -5,6 +5,7 @@ import { lastDone, type TaskEvent } from "./events.ts";
 import { loadDecisions, type Decision } from "./ledger.ts";
 import type { Repo } from "./paths.ts";
 import { loadPlan, type Plan } from "./plan.ts";
+import { gateLines, outlook } from "./outlook.ts";
 import { loadQuestions, type Question } from "./questions.ts";
 import { latest, type Verdict } from "./rounds.ts";
 import { loadTasks, type Task } from "./state.ts";
@@ -12,8 +13,9 @@ import { isFinished, isMerged } from "./lifecycle.ts";
 import { run } from "./exec.ts";
 import { loadTogether, renderTogether, staleness, type Together } from "./together.ts";
 import { andList } from "./text.ts";
+import { seenPr } from "./watch.ts";
 
-export type Ready = { task: Task; title: string; verdict?: Verdict; done?: TaskEvent; blocks: string[] };
+export type Ready = { task: Task; title: string; verdict?: Verdict; done?: TaskEvent; blocks: string[]; gate?: string[] };
 export type Away = { question: Question } | { decision: Decision };
 export type Unfinished = { id: string; title: string; reason: string };
 export type SummaryInput = {
@@ -49,11 +51,13 @@ function why(r: Ready, parent?: Ready): string {
 
 export function renderSummary(s: SummaryInput): string {
   const ordered = reviewOrder(s.ready);
+  const held = s.ready.filter((r) => r.gate?.length).length;
+  const gated = held ? ` ${held} held, so Foreman won't merge ${held > 1 ? "them" : "it"}.` : "";
   const stuck = s.unfinished.length ? ` ${s.unfinished.length} task(s) not finished.` : "";
   return [
     `# Run summary: ${s.title}`,
     "",
-    `${s.ready.length} PR(s) ready, ${usd(s.spent)} spent${s.limit !== undefined ? ` of ${usd(s.limit)}` : ""}.${stuck}`,
+    `${s.ready.length} PR(s) ready, ${usd(s.spent)} spent${s.limit !== undefined ? ` of ${usd(s.limit)}` : ""}.${gated}${stuck}`,
     "",
     "## Review in this order",
     "",
@@ -61,6 +65,7 @@ export function renderSummary(s: SummaryInput): string {
       `${i + 1}. **${r.task.pr ? `#${r.task.pr} ` : ""}${r.title}** (${r.task.id})${why(r, ordered.find((p) => p.task.id === r.task.stackedOn))}`,
       ...(r.done?.test?.length ? ["   - Test:", ...r.done.test.map((t) => `     - ${t}`)] : ["   - Test: the worker gave no steps"]),
       ...(r.done?.assumptions ?? []).map((a) => `   - Check: ${a}`),
+      ...(r.gate ?? []).map((g) => `   - ${g.replace(/^held/, "Held")}`),
       `   - Risk: ${r.verdict?.risk ?? "not reviewed"}${r.verdict?.risk_note ? `. ${r.verdict.risk_note}` : ""}`,
     ]) : ["Nothing is ready yet."]),
     "",
@@ -106,7 +111,8 @@ export function gather(repo: Repo, plan: Plan | undefined): SummaryInput {
     const verdict = latest(repo, task)?.verdict;
     if (task.pr || (task.status === "done" && verdict?.verdict === "approve")) {
       const blocks = plan?.tasks.filter((p) => p.deps.includes(task.id) && !merged.includes(p.id)).map((p) => p.id) ?? [];
-      ready.push({ task, title: titleOf(task.id), verdict, done: lastDone(repo, task.id), blocks });
+      const gate = task.pr ? gateLines(outlook(repo, task, seenPr(repo, task.pr))) : [];
+      ready.push({ task, title: titleOf(task.id), verdict, done: lastDone(repo, task.id), blocks, ...(gate.length ? { gate } : {}) });
     } else unfinished.push({ id: task.id, title: titleOf(task.id), reason: `${UNFINISHED[task.status] ?? task.status}${task.workerClosed ? ", worker closed" : ""}` });
   }
   for (const p of plan?.tasks ?? []) if (!tasks.some((t) => t.id === p.id)) unfinished.push({ id: p.id, title: p.title, reason: "not started" });

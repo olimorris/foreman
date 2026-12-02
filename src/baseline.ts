@@ -15,7 +15,8 @@ export const BASELINE_RUNS = 2;
 const TAIL_LINES = 40;
 const MAX_NAMES = 10;
 
-export type TestRun = { code: number | null; signal?: string; timedOut: boolean; failures?: string[]; tail: string };
+// files are where the failing tests live, missing when any of them couldn't be found.
+export type TestRun = { code: number | null; signal?: string; timedOut: boolean; failures?: string[]; files?: string[]; tail: string };
 export type BaselineResult = { base: string; sha: string; command: string; startedAt: string; finishedAt: string; runs: TestRun[]; notes: string[] };
 export type BaselineOptions = { base: string; command: string; minutes: number; runs: number; term: Terminal; signal?: AbortSignal };
 
@@ -42,6 +43,31 @@ export function failingTests(output: string): string[] | undefined {
     }
   }
   return names.size ? [...names] : undefined;
+}
+
+// What to search the code for, since most runners print a test's name without its file.
+function sourceText(name: string): string {
+  if (/^Test\w*(\/|$)/.test(name)) return name.split("/")[0]!; // go test's subtests
+  if (/^[\w.]+\.\w+$/.test(name)) return name.split(".").at(-1)!; // XCTest
+  return name.split(/ [>›] /).at(-1)!.replace(/\(\)$/, "");
+}
+
+/** The files the named tests are in, or undefined when one can't be found. */
+export function testFiles(worktree: string, names: string[]): string[] | undefined {
+  const files = new Set<string>();
+  for (const name of names) {
+    const path = name.split(/::| > /)[0]!; // pytest and vitest print the file first
+    const found = path !== name && existsSync(join(worktree, path)) ? [path] : run(["git", "-C", worktree, "grep", "-lF", "-e", sourceText(name)]).stdout.split("\n").filter(Boolean);
+    if (!found.length) return undefined;
+    for (const f of found) files.add(f);
+  }
+  return [...files];
+}
+
+function failuresIn(worktree: string, output: string): Pick<TestRun, "failures" | "files"> {
+  const failures = failingTests(output);
+  const files = failures && testFiles(worktree, failures);
+  return { failures, ...(files ? { files } : {}) };
 }
 
 const tests = (names: string[]) => {
@@ -118,7 +144,7 @@ export async function baseline(repo: Repo, opts: BaselineOptions): Promise<{ res
       const tail = join(dir, `run-${i}.txt`);
       writeFileSync(tail, r.output.trimEnd().split("\n").slice(-TAIL_LINES).join("\n") + "\n");
       rmSync(log, { force: true });
-      runs.push({ code: r.code, ...(r.signal ? { signal: r.signal } : {}), timedOut: r.timedOut, tail, ...(r.code ? { failures: failingTests(r.output) } : {}) });
+      runs.push({ code: r.code, ...(r.signal ? { signal: r.signal } : {}), timedOut: r.timedOut, tail, ...(r.code ? failuresIn(worktree, r.output) : {}) });
       // Another run would hang the same way and keep the failure notes back by another full time limit.
       if (r.timedOut) {
         note(hangNote(opts.base, opts.command, opts.minutes, dir));
@@ -168,6 +194,21 @@ export function baselineLine(r: BaselineResult, told: string[] = []): string {
 
 export function loadBaseline(repo: Repo): BaselineResult | undefined {
   return existsSync(resultFile(repo)) ? JSON.parse(readFileSync(resultFile(repo), "utf8")) : undefined;
+}
+
+export type BaselineFailures = { files: string[]; unlocated: boolean };
+
+/** Where the base branch's tests already fail, or undefined when no finished baseline of it can be read. */
+export function baselineFailures(repo: Repo, base: string): BaselineFailures | undefined {
+  try {
+    const result = loadBaseline(repo);
+    if (result?.base !== base || !result.runs.length) return undefined;
+    const failed = result.runs.filter((r) => r.code !== 0 || r.timedOut);
+    // A baseline from before files were recorded, a hang and an unknown runner all leave a failure with nowhere to point.
+    return { files: [...new Set(failed.flatMap((r) => r.files ?? []))], unlocated: failed.some((r) => !r.files) };
+  } catch {
+    return undefined;
+  }
 }
 
 export function baselineStatus(repo: Repo): string | undefined {

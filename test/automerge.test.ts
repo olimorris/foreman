@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { must } from "../src/exec.ts";
-import { checksOf, maxRisk, mergeMethod, mergesWithoutChecks, protectedHits, type Check, type Risk } from "../src/automerge.ts";
+import { checksOf, maxRisk, mergeMethod, protectedHits, type Check, type Risk } from "../src/automerge.ts";
+import type { BaselineFailures } from "../src/baseline.ts";
 import { protectedLines } from "../src/brief.ts";
 import { saveConfig, type MaxRisk } from "../src/config.ts";
 import { loadPlan, parsePlan, savePlan, updatePlan } from "../src/plan.ts";
@@ -22,14 +23,14 @@ const open = (extra: Partial<PrState> = {}): PrState => ({ state: "OPEN", commen
 const tracked: TrackedPr[] = [{ key: "T1", number: 41, base: "main" }];
 const start: Cursor = { events: {}, main: "aaa" };
 
-type Opts = { suites?: Suite[]; ci?: boolean; now?: number; maxRisk?: MaxRisk; approved?: boolean; noChecks?: boolean; risk?: Risk | null; breaking?: string; protect?: string[]; changed?: string[] | null | (() => string[]) };
+type Opts = { suites?: Suite[]; ci?: boolean; now?: number; maxRisk?: MaxRisk; approved?: boolean; required?: string[] | null; baseline?: BaselineFailures | null; risk?: Risk | null; breaking?: string; protect?: string[]; changed?: string[] | null | (() => string[]) };
 
-// risk null stands for an old verdict written before the reviewer gave one.
+// risk null stands for an old verdict written before the reviewer gave one, and required and baseline null for ones that can't be read.
 function probes(pr: PrState, opts: Opts = {}): Probes {
   const verdict = { verdict: opts.approved === false ? ("changes" as const) : ("approve" as const), ...(opts.risk === null ? {} : { risk: opts.risk ?? "low" }), ...(opts.breaking ? { breaking: true, breaking_note: opts.breaking } : {}) };
   const changed = () => (typeof opts.changed === "function" ? opts.changed() : opts.changed === null ? undefined : opts.changed ?? []);
-  const rules = { maxRisk: opts.maxRisk ?? "low", verdict, withoutChecks: opts.noChecks ?? false, protect: opts.protect ?? [], changed, now: opts.now ?? Date.now() };
-  return { events: () => [], mainSha: () => "aaa", alive: () => true, pr: () => pr, suites: () => opts.suites, ci: () => opts.ci, outlook: (task, view) => decide(task, view, rules) };
+  const rules = { maxRisk: opts.maxRisk ?? "low", verdict, baseline: opts.baseline === null ? undefined : opts.baseline ?? { files: [], unlocated: false }, protect: opts.protect ?? [], changed, now: opts.now ?? Date.now() };
+  return { events: () => [], mainSha: () => "aaa", alive: () => true, pr: () => pr, suites: () => opts.suites, ci: () => opts.ci, required: () => (opts.required === null ? undefined : opts.required ?? ["test"]), outlook: (task, view) => decide(task, view, rules) };
 }
 
 describe("merging approved PRs", () => {
@@ -50,14 +51,14 @@ describe("merging approved PRs", () => {
     const bare = open({ checks: [] });
     const seen = scan([task("T1")], start, probes(bare, { now: 0 }), tracked, at(0)).cursor;
     const first = scan([task("T1")], seen, probes(bare, { now: later }), tracked, at(later));
-    expect(first).toMatchObject({ merge: [], reasons: ["no-checks T1 #41"] });
+    expect(first).toMatchObject({ merge: [], reasons: ["held T1 #41: required check test hasn't run on it"] });
     expect(first.cursor.prs!["41"]!.seenAt).toBe(0);
     expect(scan([task("T1")], first.cursor, probes(bare, { now: later }), tracked, at(later))).toMatchObject({ merge: [], reasons: [] });
     expect(scan([task("T1")], first.cursor, probes(open({ checks: [], sha: "def" }), { now: 2 * later }), tracked, at(2 * later))).toMatchObject({ merge: [], reasons: [] });
     expect(scan([task("T1")], first.cursor, probes(open(), { now: later }), tracked, at(later)).merge).toEqual([{ id: "T1", number: 41, sha: "abc" }]);
   });
 
-  test("a PR whose checks appear within five minutes merges once they pass, with no no-checks line", () => {
+  test("a PR whose checks appear within five minutes merges once they pass, with no held line", () => {
     const seen = scan([task("T1")], start, probes(open({ checks: [] }), { now: 0 }), tracked, at(0));
     const pending = scan([task("T1")], seen.cursor, probes(open({ checks: [{ name: "test", state: "pending" }] }), { now: 60_000 }), tracked, at(60_000));
     const passed = scan([task("T1")], pending.cursor, probes(open(), { now: 2 * later }), tracked, at(2 * later));
@@ -76,7 +77,7 @@ describe("merging approved PRs", () => {
 
   test("a PR whose only unfinished suites are queued with no runs has no checks on the first poll", () => {
     const idle: Suite[] = [{ app: "claude", status: "queued", runs: 0 }, { app: "mintlify", status: "queued", runs: 0 }, { app: "greptile-apps", status: "completed", runs: 1 }];
-    expect(scan([task("T1")], start, probes(open({ checks: [] }), { now: 0, suites: idle }), tracked, at(0)).reasons).toEqual(["no-checks T1 #41"]);
+    expect(scan([task("T1")], start, probes(open({ checks: [] }), { now: 0, suites: idle }), tracked, at(0)).reasons).toEqual(["held T1 #41: required check test hasn't run on it"]);
   });
 
   test("a PR with checks never asks GitHub for its check suites", () => {
@@ -92,29 +93,49 @@ describe("merging approved PRs", () => {
     expect(pushed).toMatchObject({ merge: [], reasons: [] });
     expect(pushed.cursor.prs!["41"]!.seenAt).toBe(later);
     const restarted = JSON.parse(JSON.stringify(pushed.cursor));
-    expect(scan([task("T1")], restarted, probes(open({ checks: [], sha: "def" }), { now: 2 * later }), tracked, at(2 * later)).reasons).toEqual(["no-checks T1 #41"]);
+    expect(scan([task("T1")], restarted, probes(open({ checks: [], sha: "def" }), { now: 2 * later }), tracked, at(2 * later)).reasons).toEqual(["held T1 #41: required check test hasn't run on it"]);
   });
 
-  test("a PR with no checks merges once approved when withoutChecks is on, after the wait for its checks", () => {
-    const seen = scan([task("T1")], start, probes(open({ checks: [] }), { now: 0, noChecks: true }), tracked, at(0));
-    expect(seen).toMatchObject({ merge: [], reasons: [] });
-    const r = scan([task("T1")], seen.cursor, probes(open({ checks: [] }), { now: later, noChecks: true }), tracked, at(later));
-    expect(r).toMatchObject({ merge: [{ id: "T1", number: 41, sha: "abc" }], reasons: [] });
+  test("a PR on a repo with no required checks never merges, with or without checks of its own, and the orchestrator hears why once", () => {
+    for (const checks of [[], [pass()]]) {
+      const opts = { now: later, ci: false, required: [], maxRisk: "high" as const };
+      const first = scan([task("T1")], start, probes(open({ checks }), opts), tracked, at(0));
+      expect(first).toMatchObject({ merge: [], reasons: ["held T1 #41: the base branch has no required checks on GitHub"] });
+      expect(scan([task("T1")], first.cursor, probes(open({ checks, sha: "def" }), opts), tracked, at(2 * later))).toMatchObject({ merge: [], reasons: [] });
+    }
   });
 
-  test("in a repo with no CI, an approved PR with no checks merges after the wait for its checks, with withoutChecks off", () => {
-    const seen = scan([task("T1")], start, probes(open({ checks: [] }), { now: 0, ci: false }), tracked, at(0));
+  test("a PR whose required checks or baseline can't be read never merges", () => {
+    expect(scan([task("T1")], start, probes(open(), { required: null }), tracked)).toMatchObject({ merge: [], reasons: ["held T1 #41: couldn't read the base branch's required checks from GitHub"] });
+    expect(scan([task("T1")], start, probes(open(), { baseline: null }), tracked)).toMatchObject({ merge: [], reasons: ["held T1 #41: there's no baseline of its base branch to read, so run baseline"] });
+  });
+
+  test("a PR with every check but a required one never merges, and merges once it passes", () => {
+    const opts = { required: ["test", "lint"], now: later };
+    const seen = scan([task("T1")], start, probes(open(), { ...opts, now: 0 }), tracked, at(0));
     expect(seen).toMatchObject({ merge: [], reasons: [] });
-    const r = scan([task("T1")], seen.cursor, probes(open({ checks: [] }), { now: later, ci: false }), tracked, at(later));
-    expect(r).toMatchObject({ merge: [{ id: "T1", number: 41, sha: "abc" }], reasons: [] });
-    expect(r.cursor.prs!["41"]!.ci).toBe(false);
+    const held = scan([task("T1")], seen.cursor, probes(open(), opts), tracked, at(later));
+    expect(held).toMatchObject({ merge: [], reasons: ["held T1 #41: required check lint hasn't run on it"] });
+    expect(scan([task("T1")], held.cursor, probes(open({ checks: [pass(), pass("lint")] }), opts), tracked, at(later)).merge).toHaveLength(1);
+  });
+
+  test("a PR that changes a file the baseline fails in never merges, and one that doesn't still does", () => {
+    const baseline = { files: ["test/a.test.ts"], unlocated: false };
+    expect(scan([task("T1")], start, probes(open(), { baseline, changed: ["test/a.test.ts"] }), tracked)).toMatchObject({ merge: [], reasons: ["held T1 #41: the baseline already fails in test/a.test.ts, which it changes"] });
+    expect(scan([task("T1")], start, probes(open(), { baseline, changed: ["src/a.ts"] }), tracked).merge).toHaveLength(1);
+  });
+
+  test("the required checks are asked for the PR's own base, and kept for status and the pane", () => {
+    const asked: string[] = [];
+    const r = scan([task("T1")], start, { ...probes(open()), required: (b) => (asked.push(b), ["test"]) }, tracked);
+    expect(asked).toEqual(["main"]);
+    expect(r.cursor.prs!["41"]!.required).toEqual(["test"]);
   });
 
   test("in a repo with CI, a PR with no checks still waits for the user, and one whose checks haven't registered yet waits for them", () => {
     const seen = scan([task("T1")], start, probes(open({ checks: [] }), { now: 0, ci: true }), tracked, at(0));
     expect(seen).toMatchObject({ merge: [], reasons: [] });
-    expect(scan([task("T1")], seen.cursor, probes(open({ checks: [] }), { now: later, ci: true }), tracked, at(later))).toMatchObject({ merge: [], reasons: ["no-checks T1 #41"] });
-    expect(scan([task("T1")], seen.cursor, probes(open({ checks: [] }), { now: later, ci: true, noChecks: true }), tracked, at(later)).merge).toEqual([{ id: "T1", number: 41, sha: "abc" }]);
+    expect(scan([task("T1")], seen.cursor, probes(open({ checks: [] }), { now: later, ci: true }), tracked, at(later))).toMatchObject({ merge: [], reasons: ["held T1 #41: required check test hasn't run on it"] });
   });
 
   test("a PR with checks, or with checks on their way, never asks whether the repo has CI", () => {
@@ -309,13 +330,6 @@ describe("autonomy.merging", () => {
     expect(maxRisk(repo)).toBe("medium");
     saveConfig(repo, { autonomy: { merging: { maxRisk: 2 as unknown as MaxRisk } } });
     expect(maxRisk(repo)).toBe("none");
-  });
-
-  test("withoutChecks is off unless the config turns it on", () => {
-    const repo = tempRepo();
-    expect(mergesWithoutChecks(repo)).toBe(false);
-    saveConfig(repo, { autonomy: { merging: { withoutChecks: true } } });
-    expect(mergesWithoutChecks(repo)).toBe(true);
   });
 });
 
