@@ -15,7 +15,7 @@ export const BASELINE_RUNS = 2;
 const TAIL_LINES = 40;
 const MAX_NAMES = 10;
 
-// files are where the failing tests live, missing when any of them couldn't be found.
+// files are where the failing tests live, missing when any of them couldn't be found or something other than a test failed.
 export type TestRun = { code: number | null; signal?: string; timedOut: boolean; failures?: string[]; files?: string[]; tail: string };
 export type BaselineResult = { base: string; sha: string; command: string; startedAt: string; finishedAt: string; runs: TestRun[]; notes: string[] };
 export type BaselineOptions = { base: string; command: string; minutes: number; runs: number; term: Terminal; signal?: AbortSignal };
@@ -34,15 +34,54 @@ const RUNNERS: [RegExp, (name: string) => string][] = [
   [/^--- FAIL: (\S+)/, (n) => n], // go test
 ];
 
+const outputLines = (output: string) => output.replace(/\x1b\[[0-9;]*m/g, "").split("\n").map((l) => l.trim());
+
 export function failingTests(output: string): string[] | undefined {
   const names = new Set<string>();
-  for (const line of output.replace(/\x1b\[[0-9;]*m/g, "").split("\n").map((l) => l.trim())) {
+  for (const line of outputLines(output)) {
     for (const [pattern, tidy] of RUNNERS) {
       const name = line.match(pattern)?.[1]?.trim();
       if (name && name !== "Test suite failed to run") names.add(tidy(name));
     }
   }
   return names.size ? [...names] : undefined;
+}
+
+// What the runners print when something other than a named test fails.
+const UNNAMED = [
+  /^[1-9]\d* errors?$/, // bun test
+  /^# Unhandled error/, // bun test
+  /^● Test suite failed to run/, // jest
+  /^Errors\s+[1-9]/, // vitest
+  /Unhandled (Errors?|Rejection)/, // vitest
+  /^ERROR\s+(?!\S*::)\S/, // pytest
+  /ERROR collecting|errors? during collection|^INTERNALERROR/, // pytest
+  /\[(build|setup) failed\]/, // go test
+  /^panic:/, // go test
+  /Exited with unexpected signal|^Fatal error:/i, // swift test
+];
+
+/** Whether a failed run also shows a failure that isn't a named test, such as a file that didn't load. */
+export function hasUnnamedFailure(output: string): boolean {
+  const lines = outputLines(output);
+  if (lines.some((l) => UNNAMED.some((p) => p.test(l)))) return true;
+  // jest names a FAIL file's tests below it and go names a FAIL package's above it, while vitest prints a FAIL file alone when it didn't load.
+  let goNamed = false;
+  let awaitingJest = false;
+  for (const line of lines) {
+    if (/^--- FAIL: /.test(line)) goNamed = true;
+    if (/^● /.test(line)) awaitingJest = false;
+    if (!/^(FAIL|PASS|ok)\s+\S/.test(line)) continue;
+    if (awaitingJest) return true;
+    const named = line.includes(" > ");
+    const goPackage = /\s[\d.]+s$/.test(line);
+    if (line.startsWith("FAIL") && !named) {
+      if (goPackage && !goNamed) return true;
+      awaitingJest = !goPackage;
+    }
+    goNamed = false;
+  }
+  return awaitingJest;
 }
 
 // What the code calls the test, since most runners print its name without its file.
@@ -69,7 +108,7 @@ export function testFiles(worktree: string, names: string[]): string[] | undefin
 
 function failuresIn(worktree: string, output: string): Pick<TestRun, "failures" | "files"> {
   const failures = failingTests(output);
-  const files = failures && testFiles(worktree, failures);
+  const files = failures && !hasUnnamedFailure(output) ? testFiles(worktree, failures) : undefined;
   return { failures, ...(files ? { files } : {}) };
 }
 

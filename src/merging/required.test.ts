@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { tempRepo } from "../../test/helpers.ts";
-import { baselineFailures, testFiles } from "../baseline.ts";
+import { fakeTerminal, tempRepo } from "../../test/helpers.ts";
+import { baseline, baselineFailures, hasUnnamedFailure, testFiles } from "../baseline.ts";
 import { saveConfig } from "../config.ts";
 import { must } from "../exec.ts";
 import { mergingWarnings, requiredChecks } from "./required.ts";
@@ -74,6 +74,39 @@ test("a describe named after a file or a folder never hides the failing test's o
   expect(testFiles(repo.root, ["bin/foreman > made up at runtime"])).toBeUndefined();
   expect(testFiles(repo.root, ["bin > made up at runtime"])).toBeUndefined();
 });
+
+// Each pair is a run where every failure names its test, and the same run with a file that didn't load.
+const named: Record<string, [string, string]> = {
+  bun: ["(fail) tags > adds [0.1ms]\n 3 pass\n 1 fail", "(fail) tags > adds [0.1ms]\n# Unhandled error between tests\nerror: Cannot find module\n 3 pass\n 1 fail\n 1 error"],
+  jest: ["PASS src/c.test.js\nFAIL src/a.test.js (5.2 s)\n  ● tags › adds\n\nTest Suites: 1 failed, 1 passed", "FAIL src/b.test.js\n  ● Test suite failed to run\n\nFAIL src/a.test.js\n  ● tags › adds"],
+  vitest: [" FAIL  src/a.test.ts > tags > adds\nAssertionError", " FAIL  src/b.test.ts [ src/b.test.ts ]\nError: Failed to load\n FAIL  src/a.test.ts > tags > adds"],
+  "vitest, bare last": [" FAIL  src/a.test.ts > tags > adds", " FAIL  src/a.test.ts > tags > adds\n FAIL  src/b.test.ts\nSyntaxError"],
+  pytest: ["FAILED tests/test_a.py::test_x - assert 0\nERROR tests/test_a.py::test_y - fixture", "ERROR tests/test_b.py - ImportError\nFAILED tests/test_a.py::test_x"],
+  go: ["--- FAIL: TestAdd (0.00s)\nFAIL\nFAIL\texample.com/a\t0.2s\nok  \texample.com/c\t0.1s", "--- FAIL: TestAdd (0.00s)\nFAIL\nFAIL\texample.com/a\t0.2s\nFAIL\texample.com/b [build failed]"],
+  "go, no named test": ["--- FAIL: TestAdd (0.00s)\nFAIL\texample.com/a\t0.2s", "--- FAIL: TestAdd (0.00s)\nFAIL\texample.com/a\t0.2s\nFAIL\texample.com/b\t0.1s"],
+  swift: ["Test Case '-[NotesTests testSaves]' failed (0.1 seconds).", "Test Case '-[NotesTests testSaves]' failed (0.1 seconds).\nerror: Exited with unexpected signal code 11"],
+};
+for (const [runner, [clean, broken]] of Object.entries(named)) {
+  test(`a file that fails to load is noticed beside a named failure: ${runner}`, () => {
+    expect(hasUnnamedFailure(clean)).toBe(false);
+    expect(hasUnnamedFailure(broken)).toBe(true);
+  });
+}
+
+test("a baseline with one named failure and one file that fails to load holds every PR", async () => {
+  const repo = tempRepo();
+  writeFileSync(join(repo.root, "a.test.ts"), 'import { expect, test } from "bun:test";\ntest("adds a tag", () => expect(1).toBe(2));\n');
+  const commit = () => (must(["git", "-C", repo.root, "add", "."]), must(["git", "-C", repo.root, "commit", "-qm", "tests"]));
+  const failures = async () => {
+    await baseline(repo, { base: "main", command: `${process.execPath} test`, minutes: 1, runs: 1, term: fakeTerminal() });
+    return baselineFailures(repo, "main");
+  };
+  commit();
+  expect(await failures()).toEqual({ files: ["a.test.ts"], unlocated: false });
+  writeFileSync(join(repo.root, "b.test.ts"), 'import "./missing.ts";\n');
+  commit();
+  expect(await failures()).toEqual({ files: [], unlocated: true });
+}, 30_000);
 
 test("a baseline says where it fails, and anything it can't say holds", () => {
   const repo = tempRepo();
