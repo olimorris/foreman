@@ -16,6 +16,7 @@ import { briefNotes } from "./notes.ts";
 import { findTask, loadTasks, type Task } from "./state.ts";
 import { create, isFinished, nextWorker, transition } from "./lifecycle.ts";
 import { toolServer } from "./mcp.ts";
+import { startRefusal } from "./halt/state.ts";
 
 export const ORIGINAL_HEADING = "\n\n## Original request\n\n";
 export const originalPath = (repo: Repo, id: string) => join(taskDir(repo, id), "original.md");
@@ -27,6 +28,8 @@ export function spawn(repo: Repo, opts: SpawnOptions, term: Terminal): Task {
   if (!/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(id)) throw new Error(`task id must be letters, digits and dashes: ${id}`);
   if (loadTasks(repo).some((t) => t.id === id)) throw new Error(`task ${id} already exists`);
   if (!owns.length) throw new Error("a task needs at least one owns path");
+  const halted = startRefusal(repo, `start ${id}`);
+  if (halted) throw new Error(halted);
   const heading = opts.title === undefined ? undefined : stripHidden(opts.title);
   const title = heading?.text;
   if (title !== undefined && !CONVENTIONAL.test(title)) throw new Error(`a task's title becomes its PR title, so it must be a conventional commit, like "feat: add tags to notes"`);
@@ -78,8 +81,11 @@ export function spawn(repo: Repo, opts: SpawnOptions, term: Terminal): Task {
   return transition(repo, id, { type: "opened", tab });
 }
 
+// Every worker start, resume and restart builds its launch here, so a halt refuses them all in one place.
 export function workerLaunch(task: Task, term: Terminal, message: string, resume?: string): Launch {
   const repo = findRepo(task.worktree);
+  const halted = startRefusal(repo, `start ${task.id}'s worker`);
+  if (halted) throw new Error(halted);
   return {
     role: "worker",
     label: `foreman ${task.id}`,

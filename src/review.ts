@@ -20,6 +20,7 @@ import { transition } from "./lifecycle.ts";
 import { budgetLeft } from "./cost.ts";
 import { loadSkills, prSkill, PR_SKILL, skillFolders, type Skill } from "./skills.ts";
 import { latest, roundDir, roundFiles, rounds, type Verdict } from "./rounds.ts";
+import { startRefusal } from "./halt/state.ts";
 
 export const MAX_REVISIONS = 2;
 
@@ -61,6 +62,8 @@ export function verdictSchema(draftPr: boolean) {
 
 export function startReview(repo: Repo, id: string, term: Terminal, session = term.currentSession()): void {
   const task = findTask(repo, id);
+  const halted = startRefusal(repo, `review ${id}`);
+  if (halted) throw new Error(halted);
   reviewerModel(repo);
   const target = session ?? task.tab?.session;
   if (!target) throw new Error(`review opens a tab, but this session isn't running inside ${term.name} and ${id} has no tab to open it beside`);
@@ -81,6 +84,13 @@ export async function runReview(repo: Repo, id: string, deps: ReviewDeps = {}): 
     return line;
   }
   await waitForReset(repo, hold);
+  // Read after the wait, since a halt during a usage-limit wait must still stop the review.
+  const halted = startRefusal(repo, `review ${id}`);
+  if (halted) {
+    const line = `didn't start round ${(findTask(repo, id).reviews ?? 0) + 1}: ${halted}`;
+    transition(repo, id, { type: "reviewed", note: line });
+    return line;
+  }
   const task = transition(repo, id, { type: "review-started" });
   const round = task.reviews!;
   const dir = roundDir(repo, id, round);

@@ -25,6 +25,7 @@ import { busy, commandName, isWorker, pidAlive, processesIn, sample, tidy, unsto
 import { andList, clip } from "./text.ts";
 import { needsOrchestrator, sync } from "./sync.ts";
 import { holder, take } from "./lock.ts";
+import { mergeRefusal, startRefusal } from "./halt/state.ts";
 
 export type PrState = { state: string; comments: number; base?: string; head?: string; sha?: string; draft?: boolean; checks?: Check[]; seenAt?: number; checksComing?: boolean; ci?: boolean; required?: string[]; gate?: string[] };
 export type TrackedPr = { key: string; number: number; base?: string };
@@ -240,6 +241,8 @@ export type Effects = {
   stop(task: Task, note: string): boolean;
   // Returns what the sync found that needs the orchestrator, such as a task it marked merged.
   sync(): string[];
+  // Read just before each merge and each worker start, so a foreman halt mid-pass stops the rest of the pass.
+  halted?(): { merge?: string; start?: string };
 };
 
 // Carries out what a pass found, adding what the orchestrator should hear about it to the pass's reasons. Returns how many PRs merged.
@@ -267,6 +270,11 @@ export function applyPass(result: ScanResult, tasks: Task[], effects: Effects, n
     } catch {}
   }
   for (const id of result.resume) {
+    const halted = effects.halted?.().start;
+    if (halted) {
+      result.reasons.push(`not-resumed ${id}: ${halted}`);
+      continue;
+    }
     try {
       effects.resume(task(id));
     } catch (err) {
@@ -279,6 +287,11 @@ export function applyPass(result: ScanResult, tasks: Task[], effects: Effects, n
     } catch {}
   }
   for (const id of result.restart) {
+    const halted = effects.halted?.().start;
+    if (halted) {
+      result.reasons.push(`stuck ${id}: not restarted, ${halted}`);
+      continue;
+    }
     try {
       effects.restart(task(id));
     } catch (err) {
@@ -286,10 +299,15 @@ export function applyPass(result: ScanResult, tasks: Task[], effects: Effects, n
     }
   }
   for (const pr of result.merge) {
-    const failed = effects.merge(pr);
     const cursor = result.cursor;
     cursor.reported ??= {};
     cursor.refusedAt ??= {};
+    const halted = effects.halted?.().merge;
+    if (halted) {
+      report(cursor, pr.number, `not-merged ${pr.id} #${pr.number}: ${halted}`, now, result.reasons);
+      continue;
+    }
+    const failed = effects.merge(pr);
     if (!failed) {
       merged++;
       delete cursor.reported[`${pr.number}`], delete cursor.refusedAt[`${pr.number}`];
@@ -518,6 +536,7 @@ export async function watchFor(repo: Repo, base: string, term: Terminal, { signa
       for (const id of r.retargeted) logRun(repo, id, "pr-updated", `moved to ${base} by the watcher's sync`);
       return needsOrchestrator(repo, base, r);
     },
+    halted: () => ({ merge: mergeRefusal(repo), start: startRefusal(repo, "start a worker") }),
   };
   const watched = [join(repo.foreman, "tasks"), join(repo.root, ".git", "refs"), join(repo.root, ".git", "packed-refs")].filter(existsSync);
   const hasOrigin = run(["git", "-C", repo.root, "remote", "get-url", "origin"]).code === 0;
@@ -525,6 +544,8 @@ export async function watchFor(repo: Repo, base: string, term: Terminal, { signa
   try {
     for (;;) {
       if (signal?.aborted) return "watcher: stopped";
+      const halted = startRefusal(repo, "watch the run");
+      if (halted) return `halted: ${halted}`;
       // A reviewer that hits the limit records it itself, and the watcher pauses the workers on its next pass.
       const saved = cursor.limit ? undefined : loadLimit(repo);
       if (saved && saved.since > (cursor.limitEnded ?? 0)) cursor.limit = saved;

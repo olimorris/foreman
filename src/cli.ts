@@ -29,6 +29,7 @@ import { gatherPane, livePane, openPane, renderPane, spendByTask } from "./pane.
 import { changeNotes, listNotes, loadNotes } from "./notes.ts";
 import { knownRepos, pickRepo, recordRepo, type KnownRepo } from "./registry.ts";
 import { downLines, downRepo, listLines, repoRun } from "./down.ts";
+import { halt, haltLines, haltOff, resumeAfterHalt } from "./halt/index.ts";
 
 function version(): string {
   return JSON.parse(readFileSync(join(pluginRoot, ".claude-plugin", "plugin.json"), "utf8")).version;
@@ -45,7 +46,7 @@ function flags(args: string[]): { positional: string[]; opts: Record<string, str
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
     if (!a.startsWith("--")) positional.push(a);
-    else if (["--json", "--once", "--live", "--discard", "--new", "--no-status-pane"].includes(a)) opts[a.slice(2)] = ["true"];
+    else if (["--json", "--once", "--live", "--discard", "--new", "--no-status-pane", "--off"].includes(a)) opts[a.slice(2)] = ["true"];
     else (opts[a.slice(2)] ??= []).push(args[++i] ?? "");
   }
   return { positional, opts };
@@ -86,6 +87,7 @@ async function main(argv: string[]): Promise<number> {
       const openPane = opensStatusPane(repo, Boolean(opts["no-status-pane"]));
       const start = whereToStart(repo, term);
       if ("refused" in start) return console.log(start.refused), 1;
+      for (const line of resumeAfterHalt(repo)) console.log(line);
       // A trust prompt would otherwise swallow the user's first message and exit.
       agent().trust?.(repo.root, true);
       recordRepo(repo.root, term.name.toLowerCase());
@@ -172,14 +174,18 @@ async function main(argv: string[]): Promise<number> {
     case "list":
       for (const line of listLines(knownRepos().map((r) => repoRun(r, termFor(r, term))))) console.log(line);
       return 0;
-    case "down": {
+    case "down":
+    case "halt": {
       const [arg] = positional;
       const repos = knownRepos();
       const choice = arg ? pickRepo(repos, arg) : { repo: repos.find((r) => r.root === findRepo().root) };
       if ("refused" in choice) return console.log(choice.refused), 1;
       const known = choice.repo;
       const repo = known ? findRepo(known.root) : findRepo();
-      for (const line of downLines(repo, downRepo(repo, (known && termFor(known, term)) ?? term))) console.log(line);
+      const repoTerm = (known && termFor(known, term)) ?? term;
+      if (cmd === "down") for (const line of downLines(repo, downRepo(repo, repoTerm))) console.log(line);
+      else if (opts.off) console.log(haltOff(repo));
+      else for (const line of haltLines(repo, halt(repo, repoTerm))) console.log(line);
       return 0;
     }
     case "pane": {

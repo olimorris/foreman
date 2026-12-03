@@ -3,6 +3,7 @@ import { askAboutOf, loadConfig, maxRiskOf, mergeLimits, movedKeyLines, withoutC
 import { sectionLines, statusLabel, taskTitle, type Row, type Section } from "./overview.ts";
 import { clip } from "./text.ts";
 import { policyLines } from "./merging/policy.ts";
+import { haltStatus } from "./halt/state.ts";
 import { mergingWarnings, requiredChecks, type ReadRequired } from "./merging/required.ts";
 import type { Repo } from "./paths.ts";
 import { loadPlan, maxWorkers } from "./plan.ts";
@@ -100,7 +101,7 @@ export function settingLines(repo: Repo): { line: string }[] {
   };
   // A non-object autonomy makes every reader throw the same line.
   const autonomy = [...new Set([...problem(() => maxRiskOf(config)), ...problem(() => mergeLimits(config)), ...problem(() => askAboutOf(config))])];
-  return [...movedKeyLines(config), ...withoutChecksLines(config), ...autonomy, ...problem(() => parseOverage(budgetOf(repo).overage))].map((line) => ({ line }));
+  return [...haltStatus(repo), ...movedKeyLines(config), ...withoutChecksLines(config), ...autonomy, ...problem(() => parseOverage(budgetOf(repo).overage))].map((line) => ({ line }));
 }
 
 export function statusText(repo: Repo, style: Style, read: ReadRequired = requiredChecks): string {

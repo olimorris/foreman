@@ -6,6 +6,7 @@ import { raisedOn, type Raised } from "./merging/beyond.ts";
 import { mergeGate, reasonText, type Reason } from "./merging/gate.ts";
 import type { PolicyInput } from "./merging/policy.ts";
 import type { Repo } from "./paths.ts";
+import { mergeRefusal } from "./halt/state.ts";
 import type { Task } from "./state.ts";
 
 // An empty protected list means the changed files couldn't be listed.
@@ -37,7 +38,8 @@ export const CHECKS_GRACE_MS = 5 * 60_000;
 export function outlook(repo: Repo, task: Task, pr?: PrView): Outlook {
   // The pane asks every two seconds, so when the user merges every PR it stops before reading the verdict or listing files.
   const risk = maxRisk(repo);
-  if (risk === "none") return { state: "ineligible" };
+  // After foreman halt the user merges every PR, whatever maxRisk says, until foreman halt --off.
+  if (risk === "none" || mergeRefusal(repo)) return { state: "ineligible" };
   const config = loadConfig(repo);
   const rules: Rules = {
     maxRisk: risk, verdict: latestVerdict(repo, task), baseline: baselineFailures(repo, task.base),
@@ -170,7 +172,7 @@ export const inDecisionsFolders = (file: string, folders: string[]): boolean => 
 
 export function decisionsOutlook(repo: Repo, base: string, pr?: PrView, files?: () => string[] | undefined): DecisionsOutlook {
   const risk = maxRisk(repo);
-  if (risk === "none" || !pr) return { state: "ineligible" };
+  if (risk === "none" || !pr || mergeRefusal(repo)) return { state: "ineligible" };
   const config = loadConfig(repo);
   const conv = adrConvention(config) ?? detectAdr(repo.root);
   const folders = conv ? [conv.dir, ...(conv.readme ? [conv.readme] : []), ...(conv.supersededDir ? [conv.supersededDir] : [])] : undefined;

@@ -35,6 +35,8 @@ export const GROUPS: Group[] = [
       { usage: "resume <task>", about: "Reopen a stopped worker's session", full: "resume <task> [--model <name>]" },
       { usage: "restart <task>", about: "Close a worker and reopen its session", full: "restart <task> [--model <name>]" },
       { usage: "down [<repo>]", about: "Close a repo's orchestrator, workers and status pane, keeping its tasks to carry on later" },
+      { usage: "halt [<repo>]", about: "Stop the run now, reviews too, and turn merging off. foreman up carries on with merging still off" },
+      { usage: "halt --off [<repo>]", about: "Let Foreman merge again after a halt" },
     ],
   },
   {

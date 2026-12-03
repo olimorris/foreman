@@ -42,7 +42,7 @@ test("the help lists the version command", () => {
 
 test("the help lists only the commands people use, plus the two the coding agent runs", () => {
   const commands = new Set(GROUPS.flatMap((g) => g.commands.map((c) => c.usage.split(" ")[0])));
-  expect([...commands].sort()).toEqual(["budget", "cost", "doctor", "down", "hook", "interview", "list", "mcp", "note", "notes", "pane", "remove", "restart", "resume", "status", "summary", "timeline", "up", "version", "workers"]);
+  expect([...commands].sort()).toEqual(["budget", "cost", "doctor", "down", "halt", "hook", "interview", "list", "mcp", "note", "notes", "pane", "remove", "restart", "resume", "status", "summary", "timeline", "up", "version", "workers"]);
 });
 
 test("foreman automerge says autonomy.merging.maxRisk replaced it", () => {
@@ -67,4 +67,8 @@ test("no string in src names a foreman command that moved to the MCP server", ()
     for (const m of code.matchAll(named)) found.push(`${file}: ${m[0]}`);
   }
   expect(found).toEqual([]);
+});
+
+test("a mistyped halt shows both of its forms", () => {
+  expect(usageError("halt").message).toStartWith("usage: foreman halt [<repo>]\n       foreman halt --off [<repo>]");
 });
