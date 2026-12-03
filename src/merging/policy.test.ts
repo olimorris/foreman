@@ -117,9 +117,9 @@ test("a test file is known by its folder or its name in the languages Foreman me
 });
 
 describe("the outlook with a merge policy", () => {
-  const task = (extra: Partial<Task> = {}): Task => ({ id: "T1", status: "pr-open", branch: "foreman/T1", base: "main", worktree: "/w", owns: [], socket: "", pr: 41, reviews: 1, category: "docs", createdAt: "", ...extra });
+  const task = (extra: Partial<Task> = {}): Task => ({ id: "T1", status: "pr-open", branch: "foreman/T1", base: "main", worktree: "/w", owns: ["**"], socket: "", pr: 41, reviews: 1, category: "docs", createdAt: "", ...extra });
   const pr = (extra: Partial<PrView> = {}): PrView => ({ state: "OPEN", base: "main", head: "foreman/T1", sha: "abc", checks: [{ name: "test", state: "pass" }], required: ["test"], ...extra });
-  const rules = (extra: Partial<Rules> = {}): Rules => ({ maxRisk: "low", verdict: { verdict: "approve", risk: "low" }, baseline: { files: [], unlocated: false }, protect: ["migrations/**"], changed: () => [], limits, changes: () => passing, now: 0, ...extra });
+  const rules = (extra: Partial<Rules> = {}): Rules => ({ maxRisk: "low", verdict: { verdict: "approve", risk: "low" }, baseline: { files: [], unlocated: false }, protect: ["migrations/**"], changed: () => [], limits, changes: () => passing, raised: { calls: [], proposals: [] }, now: 0, ...extra });
 
   test("a PR within the policy merges, and the task's rounds and category are the ones checked", () => {
     expect(decide(task(), pr(), rules())).toEqual({ state: "merge" });

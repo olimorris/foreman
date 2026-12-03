@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { must } from "../src/exec.ts";
 import { checksOf, maxRisk, mergeMethod, protectedHits, type Check, type Risk } from "../src/automerge.ts";
+import type { Raised } from "../src/merging/beyond.ts";
 import type { BaselineFailures } from "../src/baseline.ts";
 import { protectedLines } from "../src/brief.ts";
 import { saveConfig, type MaxRisk } from "../src/config.ts";
@@ -23,13 +24,14 @@ const open = (extra: Partial<PrState> = {}): PrState => ({ state: "OPEN", commen
 const tracked: TrackedPr[] = [{ key: "T1", number: 41, base: "main" }];
 const start: Cursor = { events: {}, main: "aaa" };
 
-type Opts = { suites?: Suite[]; ci?: boolean; now?: number; maxRisk?: MaxRisk; approved?: boolean; required?: string[] | null; baseline?: BaselineFailures | null; risk?: Risk | null; breaking?: string; protect?: string[]; changed?: string[] | null | (() => string[]) };
+type Opts = { suites?: Suite[]; ci?: boolean; now?: number; maxRisk?: MaxRisk; approved?: boolean; required?: string[] | null; baseline?: BaselineFailures | null; risk?: Risk | null; breaking?: string; protect?: string[]; changed?: string[] | null | (() => string[]); raised?: Raised; files?: string[] | null };
 
 // risk null stands for an old verdict written before the reviewer gave one, and required and baseline null for ones that can't be read.
 function probes(pr: PrState, opts: Opts = {}): Probes {
   const verdict = { verdict: opts.approved === false ? ("changes" as const) : ("approve" as const), ...(opts.risk === null ? {} : { risk: opts.risk ?? "low" }), ...(opts.breaking ? { breaking: true, breaking_note: opts.breaking } : {}) };
   const changed = () => (typeof opts.changed === "function" ? opts.changed() : opts.changed === null ? undefined : opts.changed ?? []);
-  const rules = { maxRisk: opts.maxRisk ?? "low", verdict, baseline: opts.baseline === null ? undefined : opts.baseline ?? { files: [], unlocated: false }, protect: opts.protect ?? [], changed, now: opts.now ?? Date.now() };
+  const rules = { maxRisk: opts.maxRisk ?? "low", verdict, baseline: opts.baseline === null ? undefined : opts.baseline ?? { files: [], unlocated: false }, protect: opts.protect ?? [], changed, now: opts.now ?? Date.now(),
+    raised: opts.raised ?? { calls: [], proposals: [] }, changes: () => (opts.files === null ? undefined : (opts.files ?? []).map((file) => ({ file, lines: 1, deleted: false }))) };
   return { events: () => [], mainSha: () => "aaa", alive: () => true, pr: () => pr, suites: () => opts.suites, ci: () => opts.ci, required: () => (opts.required === null ? undefined : opts.required ?? ["test"]), outlook: (task, view) => decide(task, view, rules) };
 }
 
@@ -277,6 +279,24 @@ describe("merging approved PRs", () => {
     const first = scan([task("T1")], start, failing, tracked);
     const passed = scan([task("T1")], first.cursor, probes(open()), tracked);
     expect(scan([task("T1")], passed.cursor, failing, tracked).reasons).toEqual(["check-failed T1 #41: test"]);
+  });
+
+  test("a PR with a call Foreman made, a decision its worker proposed or files outside its owned paths never merges, and the orchestrator hears why once", () => {
+    const merges = { files: ["src/a.ts"] };
+    expect(scan([task("T1")], start, probes(open(), merges), tracked).merge).toHaveLength(1);
+    const holds: [Opts, string][] = [
+      [{ ...merges, raised: { calls: ["Q1, Tags are lowercase"], proposals: [] } }, "Foreman made a call on it without you: Q1, Tags are lowercase"],
+      [{ ...merges, raised: { calls: [], proposals: ["D4, Notes carry tags (accepted by Foreman)"] } }, "its worker proposed a decision: D4, Notes carry tags (accepted by Foreman)"],
+      [{ files: ["src/a.ts", "docs/b.md"] }, "it changes docs/b.md outside its owned paths"],
+      [{ files: null }, "its changed files couldn't be listed to check them against its owned paths"],
+    ];
+    for (const [opts, why] of holds) {
+      for (const maxRisk of ["low", "medium", "high"] as const) {
+        const first = scan([task("T1")], start, probes(open(), { ...opts, maxRisk }), tracked);
+        expect(first).toMatchObject({ merge: [], reasons: [`held T1 #41: ${why}`] });
+        expect(scan([task("T1")], first.cursor, probes(open({ sha: "def" }), { ...opts, maxRisk }), tracked)).toMatchObject({ merge: [], reasons: [] });
+      }
+    }
   });
 
   test("a cursor from an older watcher, which keyed refused merges to a commit, still loads and the PR is tried again", () => {

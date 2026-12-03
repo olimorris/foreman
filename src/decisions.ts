@@ -31,13 +31,15 @@ export function recipients(tasks: Task[], d: Decision): Task[] {
 
 export type Broadcast = { decision: Decision; sent: string[]; failed: string[] };
 
+// The user confirmed intake drafts and answered asked questions, so only the rest are Foreman's call, which they can still change from the PR.
+const foremansCall = (repo: Repo, d: Decision): boolean => d.by !== "orchestrator" && !openQuestions(repo).some((q) => q.decision && sameId(q.decision, d.id));
+
 export function accept(repo: Repo, given: string, edits: Partial<Pick<Decision, "title" | "body" | "paths" | "slug" | "supersedes">>, term: Terminal): Broadcast {
   const current = findDecision(repo, given);
   const id = current.id;
   if (current.status !== "proposed") throw new Error(`${id} is already ${current.status}`);
   const clean = Object.fromEntries(Object.entries(edits).filter(([, v]) => v !== undefined && !(Array.isArray(v) && !v.length)));
-  // The user confirmed intake drafts and answered asked questions, so only the rest are Foreman's call, which they can still overrule from the PR.
-  const foremans = current.by !== "orchestrator" && !openQuestions(repo).some((q) => q.decision && sameId(q.decision, id));
+  const foremans = foremansCall(repo, current);
   const d = updateDecision(repo, id, { ...clean, status: "accepted", resolvedAt: new Date().toISOString(), ...(foremans ? { decidedBy: "foreman" as const } : {}) });
   settleQuestions(repo, id, `accepted ${id}`);
   writeIndex(repo);
@@ -57,7 +59,9 @@ export function reject(repo: Repo, given: string, reason: string, term: Terminal
   const overrule = current.status === "accepted" && current.decidedBy === "foreman";
   if (current.status !== "proposed" && !overrule) throw new Error(`${id} is already ${current.status}`);
   if (overrule && current.adr) throw new Error(`${id} is already written as ${current.adr.file}. Propose a decision that supersedes it instead`);
-  const d = updateDecision(repo, id, { status: "rejected", reason, resolvedAt: new Date().toISOString() });
+  // An overruled decision is the user's answer now, so it's no longer Foreman's call.
+  const decidedBy = !overrule && foremansCall(repo, current) ? ("foreman" as const) : undefined;
+  const d = updateDecision(repo, id, { status: "rejected", reason, resolvedAt: new Date().toISOString(), decidedBy });
   if (!overrule) settleQuestions(repo, id, `rejected ${id}: ${reason}`);
   writeIndex(repo);
   if (!overrule) {

@@ -125,7 +125,7 @@ Foreman merging approved task PRs itself, within `autonomy.merging.maxRisk`, onc
 _Avoid_: auto-merge, autoland
 
 **Merge gate**:
-The check every PR passes before Foreman merges it. It allows the PR, or holds it with its reasons, such as a required check that hasn't run. A held PR waits for you.
+The check every PR passes before Foreman merges it. It allows the PR, or holds it with its reasons, such as a required check that hasn't run, a call Foreman made or a file outside the task's owned paths. A held PR waits for you.
 _Avoid_: merge check
 
 **Merge policy**:

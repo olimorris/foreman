@@ -6,7 +6,7 @@ import type { Repo } from "../src/paths.ts";
 import { appendEvent, readEvents, readRunLog } from "../src/events.ts";
 import { transition } from "../src/lifecycle.ts";
 import { saveConfig } from "../src/config.ts";
-import { accept } from "../src/decisions.ts";
+import { accept, reject } from "../src/decisions.ts";
 import { propose } from "../src/ledger.ts";
 import { recordCall } from "../src/questions.ts";
 import { must } from "../src/exec.ts";
@@ -125,6 +125,28 @@ test("the PR's Decisions section lists the calls Foreman made on the task, and o
     "",
     "Foreman made the calls marked as its own while it built this, without stopping to ask. Approving this PR agrees with them. To change one, comment on this PR.",
   ].join("\n"));
+});
+
+test("the PR lists the files outside the task's owned paths, and a proposal Foreman rejected", () => {
+  const { repo, term, commit } = setup(["T1"]);
+  commit("T1");
+  writeRound(repo, "T1", 1, { verdict: approve });
+  updateTask(repo, "T1", { reviews: 1 });
+  propose(repo, { title: "Greetings rhyme", body: "Why.", paths: [], supersedes: [], by: "T1" });
+  reject(repo, "D1", "not asked for", term);
+  const packet = () => readFileSync(deliver(repo, "T1", { title: "feat: greet in T1" }).packet, "utf8");
+  expect(packet()).not.toContain("## Outside the brief");
+  expect(section(packet(), "Decisions")).toContain("- D1 Greetings rhyme (rejected by Foreman)");
+  updateTask(repo, "T1", { owns: ["docs/"] });
+  expect(section(packet(), "Outside the brief")).toBe("These files are outside the task's owned paths, so Foreman won't merge this PR:\n\n- `T1.txt`");
+  updateTask(repo, "T1", { owns: ["docs/", "T1.txt"] });
+  expect(packet()).not.toContain("## Outside the brief");
+});
+
+test("a PR whose changed files can't be listed says so", () => {
+  const { repo } = setup(["T1"]);
+  const md = renderPacket({ task: findTask(repo, "T1"), intent: "Greet.", stat: "", verdict: approve, round: 1, decisions: [], outside: "unreadable", shots: [], models: { worker: [], reviewer: [] } });
+  expect(section(md, "Outside the brief")).toContain("couldn't list the changed files");
 });
 
 test("a PR with no decisions says so", () => {

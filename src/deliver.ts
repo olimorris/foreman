@@ -5,6 +5,7 @@ import { loadConfig } from "./config.ts";
 import { lastDone } from "./events.ts";
 import { must, run } from "./exec.ts";
 import { loadDecisions, sameId, type Decision } from "./ledger.ts";
+import { decisionStanding, outsideBrief } from "./merging/beyond.ts";
 import { callsFor } from "./questions.ts";
 import { taskDir, type Repo } from "./paths.ts";
 import { CONVENTIONAL } from "./brief.ts";
@@ -21,7 +22,7 @@ import { agent } from "./agents/index.ts";
 export type { Shot } from "./rounds.ts";
 export type PacketInput = {
   task: Task; intent: string; doneNote?: string; test?: string[]; assumptions?: string[]; stat: string; verdict: Verdict; round: number;
-  decisions: string[]; calls?: string[]; shots: Shot[]; shotsNote?: string; buildsOn?: Task; draft?: PrDraft;
+  decisions: string[]; calls?: string[]; outside?: string[] | "unreadable"; shots: Shot[]; shotsNote?: string; buildsOn?: Task; draft?: PrDraft;
 };
 
 export function section(md: string, heading: string): string {
@@ -69,6 +70,12 @@ function decisionLines(decisions: string[], calls: string[]): string[] {
   return [...all.map((d) => `- ${d}`), ...note];
 }
 
+function outsideLines(outside: string[] | "unreadable"): string[] {
+  if (outside === "unreadable") return ["## Outside the brief", "", "Foreman couldn't list the changed files to check them against the task's owned paths, so it won't merge this PR.", ""];
+  if (!outside.length) return [];
+  return ["## Outside the brief", "", "These files are outside the task's owned paths, so Foreman won't merge this PR:", "", ...outside.map((f) => `- \`${f}\``), ""];
+}
+
 export function renderPacket(p: PacketInput & { models: Models; cost?: number }): string {
   const revisions = p.task.revisions ?? 0;
   return [
@@ -82,6 +89,7 @@ export function renderPacket(p: PacketInput & { models: Models; cost?: number })
     "",
     ...decisionLines(p.decisions, p.calls ?? []),
     "",
+    ...outsideLines(p.outside ?? []),
     "## AI Usage",
     "",
     "AI made this PR.",
@@ -162,7 +170,7 @@ export function deliver(repo: Repo, id: string, opts: { dryRun?: boolean; title?
   const doneNote = done?.note;
   const stat = run(["git", "-C", repo.root, "diff", "--stat", `${diffBase(repo, task)}...${task.branch}`]).stdout.trimEnd();
   const touched = loadDecisions(repo).filter((d) => d.by === id || verdict.decisions_touched.some((t) => (t.match(/\bD-?\d+\b/gi) ?? []).some((x) => sameId(x, d.id))));
-  const line = (d: Decision) => `${d.id} ${d.title} (${d.status}${d.decidedBy ? " by Foreman" : ""}${d.adr ? `, ADR ${d.adr.number}` : ""})`;
+  const line = (d: Decision) => `${d.id} ${d.title} (${decisionStanding(d)}${d.adr ? `, ADR ${d.adr.number}` : ""})`;
   const decisions = touched.filter((d) => !d.decidedBy).map(line);
   const calls = [
     ...touched.filter((d) => d.decidedBy).map(line),
@@ -186,7 +194,7 @@ export function deliver(repo: Repo, id: string, opts: { dryRun?: boolean; title?
     shotsNote = undefined;
   }
   const packet = join(taskDir(repo, id), "pr.md");
-  writeFileSync(packet, renderPacket({ task, intent: section(brief, "Intent"), doneNote, test: done?.test, assumptions: done?.assumptions, stat, verdict, round, decisions, calls, shots, shotsNote, buildsOn, draft: verdict.pr?.description.trim() ? verdict.pr : undefined, models: { worker: history(repo, task).models(), reviewer: [...new Set(rounds(repo, task).flatMap((r) => r.models))] }, cost: taskCost(repo, task).total }));
+  writeFileSync(packet, renderPacket({ task, intent: section(brief, "Intent"), doneNote, test: done?.test, assumptions: done?.assumptions, stat, verdict, round, decisions, calls, outside: outsideBrief(repo, task) ?? "unreadable", shots, shotsNote, buildsOn, draft: verdict.pr?.description.trim() ? verdict.pr : undefined, models: { worker: history(repo, task).models(), reviewer: [...new Set(rounds(repo, task).flatMap((r) => r.models))] }, cost: taskCost(repo, task).total }));
 
   if (opts.dryRun) return { packet, title, note: `wrote the PR packet to ${packet}${titleNote}` };
   if (!origin) return { packet, title, note: `this repo has no origin remote, so nothing was pushed. The PR packet is at ${packet}${titleNote}` };

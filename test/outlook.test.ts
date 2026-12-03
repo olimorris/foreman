@@ -11,12 +11,12 @@ import type { Repo } from "../src/paths.ts";
 import type { Task } from "../src/state.ts";
 import { tempRepo, writeRound } from "./helpers.ts";
 
-const task = (extra: Partial<Task> = {}): Task => ({ id: "T1", status: "pr-open", branch: "foreman/T1", base: "main", worktree: "/w/T1", owns: [], socket: "", pr: 41, createdAt: "", ...extra });
+const task = (extra: Partial<Task> = {}): Task => ({ id: "T1", status: "pr-open", branch: "foreman/T1", base: "main", worktree: "/w/T1", owns: ["migrations/"], socket: "", pr: 41, createdAt: "", ...extra });
 const pass: Check = { name: "test", state: "pass" };
 const pr = (extra: Partial<PrView> = {}): PrView => ({ state: "OPEN", base: "main", head: "foreman/T1", sha: "abc", checks: [pass], required: ["test"], ...extra });
 const clean = { files: [], unlocated: false };
 const missing: Reason[] = [{ why: "missing-checks", checks: ["test"] }];
-const rules = (extra: Partial<Rules> = {}): Rules => ({ maxRisk: "low", verdict: { verdict: "approve", risk: "low" }, baseline: clean, protect: [], changed: () => [], now: 0, ...extra });
+const rules = (extra: Partial<Rules> = {}): Rules => ({ maxRisk: "low", verdict: { verdict: "approve", risk: "low" }, baseline: clean, protect: [], changed: () => [], changes: () => [], raised: { calls: [], proposals: [] }, now: 0, ...extra });
 
 describe("the merge outlook", () => {
   test("an approved PR with passing checks is one Foreman merges", () => {

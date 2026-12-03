@@ -207,7 +207,7 @@ test("a PR on a repo with no required checks shows its reason under Needs you in
   writeRound(repo, "T1", 1, { verdict: { verdict: "approve", summary: "", issues: [], risk: "low", risk_note: "", decisions_touched: [] } });
   mkdirSync(join(repo.foreman, "baseline"), { recursive: true });
   writeFileSync(join(repo.foreman, "baseline", "result.json"), JSON.stringify({ base: "main", sha: "abc", command: "true", startedAt: "", finishedAt: "", runs: [{ code: 0, timedOut: false, tail: "" }], notes: [] }));
-  writeFileSync(join(repo.foreman, "watch.cursor"), JSON.stringify({ events: {}, prs: { "41": { state: "OPEN", comments: 0, base: "main", head: "foreman/T1", sha: "abc", checks: [], required: [] } } }));
+  writeFileSync(join(repo.foreman, "watch.cursor"), JSON.stringify({ events: {}, prs: { "41": { state: "OPEN", comments: 0, base: "main", head: "foreman/T1", sha: "main", checks: [], required: [] } } }));
   saveConfig(repo, { autonomy: { merging: { maxRisk: "high" } } });
   const held = "held: the base branch has no required checks on GitHub";
   const lines = statusView(repo, PLAIN, true).split("\n");
