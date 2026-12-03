@@ -320,6 +320,8 @@ describe("a whole pass", () => {
       nudge: (t) => act("nudge", t.id),
       restart: (t) => act("restart", t.id),
       merge: (pr) => (calls.push(`merge #${pr.number}`), fail.merge),
+      flip: (pr) => (calls.push(`${pr.ready ? "ready" : "draft"} #${pr.number}`), fail.flip),
+      comment: (pr) => (calls.push(`comment #${pr.number}: ${pr.held.join("; ")}`), fail.comment),
       stop: (t, note) => (calls.push(`stop ${t.id}: ${note}`), !closed.includes(t.id)),
       sync: () => (act("sync", "main"), synced),
       ...(paced ? { paced } : {}),
@@ -505,7 +507,7 @@ describe("the decisions PR", () => {
 });
 
 describe("a pass after foreman halt", () => {
-  const pass = (extra: Partial<ScanResult> = {}): ScanResult => ({ reasons: [], cursor: { events: {}, main: "aaa" }, closed: [], nudge: [], restart: [], pause: [], resume: [], merge: [], stop: [], sync: false, ...extra });
+  const pass = (extra: Partial<ScanResult> = {}): ScanResult => ({ reasons: [], cursor: { events: {}, main: "aaa" }, closed: [], nudge: [], restart: [], pause: [], resume: [], merge: [], flip: [], comment: [], stop: [], sync: false, ...extra });
 
   function effectsWith(halted: { merge?: string; start?: string }) {
     const calls: string[] = [];
@@ -516,6 +518,8 @@ describe("a pass after foreman halt", () => {
       nudge: () => {},
       restart: (t) => void calls.push(`restart ${t.id}`),
       merge: (pr) => (calls.push(`merge #${pr.number}`), undefined),
+      flip: () => undefined,
+      comment: () => undefined,
       stop: () => false,
       sync: () => [],
       halted: () => halted,

@@ -42,13 +42,20 @@ export function outlook(repo: Repo, task: Task, pr?: PrView): Outlook {
   const risk = maxRisk(repo);
   // After foreman halt the user merges every PR, whatever maxRisk says, until foreman halt --off.
   if (risk === "none" || mergeRefusal(repo)) return { state: "ineligible" };
+  return decide(task, pr && asJudged(pr), rulesFor(repo, task, risk));
+}
+
+/** Foreman's own draft is judged as the ready PR it becomes, so status and the summary still show its holds. A draft the user made isn't Foreman's to merge. */
+export const asJudged = <P extends PrView>(pr: P): P => (pr.draft && !pr.userDraft ? { ...pr, draft: false } : pr);
+
+/** Everything decide reads about a task's PR. Throws when the merge settings can't be read. */
+export function rulesFor(repo: Repo, task: Task, risk: MaxRisk): Rules {
   const config = loadConfig(repo);
-  const rules: Rules = {
+  return {
     maxRisk: risk, verdict: latestVerdict(repo, task), baseline: baselineFailures(repo, task.base),
     protect: protectedGlobs(config), changed: (base, head) => changedFiles(repo, base, head), now: Date.now(),
     limits: mergeLimits(config), changes: (base, head) => prChanges(repo, base, head), raised: raisedOn(repo, task.id), pace: paceInput(repo),
   };
-  return decide(task, pr, rules);
 }
 
 // Without a PR view, as in foreman status before the watcher has polled GitHub, the checks count as not run yet.

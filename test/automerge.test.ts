@@ -11,8 +11,9 @@ import { saveConfig, type MaxRisk } from "../src/config.ts";
 import { loadPlan, parsePlan, savePlan, updatePlan } from "../src/plan.ts";
 import type { Repo } from "../src/paths.ts";
 import { withTasks, type Task } from "../src/state.ts";
-import { decide, type Suite } from "../src/outlook.ts";
-import { repoCi, scan, type Clock, type Cursor, type PrState, type Probes, type TrackedPr } from "../src/watch.ts";
+import { asJudged, decide, type Suite } from "../src/outlook.ts";
+import { clear, holdComment } from "../src/merging/ready.ts";
+import { applyPass, repoCi, scan, type Clock, type Cursor, type Effects, type PrState, type Probes, type TrackedPr } from "../src/watch.ts";
 import { tempRepo } from "./helpers.ts";
 
 const task = (id: string, extra: Partial<Task> = {}): Task => ({
@@ -33,7 +34,7 @@ function probes(pr: PrState, opts: Opts = {}): Probes {
   const changed = () => (typeof opts.changed === "function" ? opts.changed() : opts.changed === null ? undefined : opts.changed ?? []);
   const rules = { maxRisk: opts.maxRisk ?? "low", verdict, baseline: opts.baseline === null ? undefined : opts.baseline ?? { files: [], unlocated: false }, protect: opts.protect ?? [], changed, now: opts.now ?? Date.now(),
     raised: opts.raised ?? { calls: [], proposals: [] }, pace: opts.pace, changes: () => (opts.files === null ? undefined : (opts.files ?? []).map((file) => ({ file, lines: 1, deleted: false }))) };
-  return { events: () => [], mainSha: () => "aaa", alive: () => true, pr: () => pr, suites: () => opts.suites, ci: () => opts.ci, required: () => (opts.required === null ? undefined : opts.required ?? ["test"]), outlook: (task, view) => decide(task, view, rules) };
+  return { events: () => [], mainSha: () => "aaa", alive: () => true, pr: () => pr, suites: () => opts.suites, ci: () => opts.ci, required: () => (opts.required === null ? undefined : opts.required ?? ["test"]), outlook: (task, view) => decide(task, view, rules), clearance: (task, view) => clear(task, view, rules) };
 }
 
 describe("the merge pace", () => {
@@ -209,10 +210,14 @@ describe("merging approved PRs", () => {
     expect(scan([stacked], start, probes({ ...onParent, base: "main" }), prs).merge).toEqual([{ id: "T2", number: 42, sha: "abc" }]);
   });
 
-  test("a draft, merged or closed PR waits", () => {
-    for (const pr of [open({ draft: true }), open({ state: "MERGED" }), open({ state: "CLOSED" })]) {
-      expect(scan([task("T1")], start, probes(pr), tracked).merge).toEqual([]);
+  test("a merged or closed PR waits, and a draft only merges in the pass that marks it ready", () => {
+    for (const pr of [open({ state: "MERGED" }), open({ state: "CLOSED" })]) {
+      expect(scan([task("T1")], start, probes(pr), tracked)).toMatchObject({ merge: [], flip: [] });
     }
+    const draft = scan([task("T1")], start, probes(open({ draft: true })), tracked);
+    expect(draft).toMatchObject({ merge: [{ id: "T1", number: 41, sha: "abc" }], flip: [{ id: "T1", number: 41, ready: true }] });
+    const { clearance: _, ...noClearance } = probes(open({ draft: true }));
+    expect(scan([task("T1")], start, noClearance, tracked).merge).toEqual([]);
   });
 
   test("at maxRisk \"none\" nothing merges, whatever its risk, and failing checks stay quiet", () => {
@@ -431,3 +436,127 @@ describe("telling whether a repo has CI", () => {
     expect(repoCi(repo, "main", cache, () => false)).toBe(false);
   });
 });
+
+describe("task PRs stay draft until the gate passes", () => {
+  const poll = (cursor: Cursor, view: PrState, opts: Opts = {}) => scan([task("T1")], cursor, probes(view, opts), tracked);
+  const ready = { id: "T1", number: 41, ready: true };
+  const draft = { id: "T1", number: 41, ready: false };
+
+  test("an approved draft whose gate passes is marked ready, at every maxRisk, and merges only above \"none\"", () => {
+    expect(poll(start, open({ draft: true }), { maxRisk: "low" })).toMatchObject({ flip: [ready], merge: [{ number: 41 }], comment: [] });
+    expect(poll(start, open({ draft: true }), { maxRisk: "none" })).toMatchObject({ flip: [ready], merge: [], comment: [], reasons: [] });
+  });
+
+  test("at \"none\" the risk rule doesn't apply, and every other rule does", () => {
+    expect(poll(start, open({ draft: true }), { maxRisk: "none", risk: "high" }).flip).toEqual([ready]);
+    const breaking = poll(start, open({ draft: true }), { maxRisk: "none", breaking: "drops a flag" });
+    expect(breaking).toMatchObject({ flip: [], comment: [{ number: 41, held: ["it's a breaking change: drops a flag"] }] });
+    expect(poll(start, open({ draft: true }), { maxRisk: "none", required: [] }).flip).toEqual([]);
+    expect(poll(start, open({ draft: true }), { maxRisk: "none", protect: ["src/**"], changed: ["src/a.ts"] }).flip).toEqual([]);
+  });
+
+  test("above \"none\" a PR over maxRisk stays draft, with the reason in a comment", () => {
+    const r = poll(start, open({ draft: true }), { maxRisk: "low", risk: "high" });
+    expect(r.flip).toEqual([]);
+    expect(r.comment[0]!.held[0]).toContain("risk high is above maxRisk \"low\"");
+  });
+
+  test("a draft that isn't approved, has pending or failing checks, or isn't the task's own branch stays draft with no comment", () => {
+    for (const [view, opts] of [[open({ draft: true }), { approved: false }], [open({ draft: true, checks: [{ name: "test", state: "pending" }] }), {}], [open({ draft: true, checks: [{ name: "test", state: "fail" }] }), {}], [open({ draft: true, base: "foreman/T0" }), {}]] as [PrState, Opts][]) {
+      expect(poll(start, view, opts)).toMatchObject({ flip: [], merge: [], comment: [] });
+    }
+    expect(poll(start, open({ head: "someone/else" }))).toMatchObject({ flip: [], comment: [] });
+  });
+
+  test("a ready PR whose new commit fails the gate goes back to draft", () => {
+    const first = poll(start, open({ draft: false }));
+    expect(first.flip).toEqual([]);
+    expect(poll(first.cursor, open({ draft: false, sha: "def", checks: [{ name: "test", state: "pending" }] }))).toMatchObject({ flip: [draft], merge: [] });
+    expect(poll(first.cursor, open({ draft: false, sha: "def" }), { approved: false }).flip).toEqual([draft]);
+  });
+
+  test("a held PR gets one comment per distinct hold reason, not one per poll", () => {
+    const held = open({ draft: true });
+    const one = poll(start, held, { required: [] });
+    expect(one.comment).toEqual([{ id: "T1", number: 41, held: ["the base branch has no required checks on GitHub"] }]);
+    const { effects } = recordingEffects();
+    applyPass(one, [task("T1")], effects, 0);
+    expect(one.cursor.commented).toEqual({ "41": ["the base branch has no required checks on GitHub"] });
+    const two = poll(one.cursor, held, { required: [] });
+    expect(two.comment).toEqual([]);
+    const three = poll(two.cursor, held, { required: [], breaking: "drops a flag" });
+    expect(three.comment).toEqual([{ id: "T1", number: 41, held: ["it's a breaking change: drops a flag", "the base branch has no required checks on GitHub"] }]);
+  });
+
+  test("a comment that fails to post is tried again on the next poll", () => {
+    const one = poll(start, open({ draft: true }), { required: [] });
+    applyPass(one, [task("T1")], recordingEffects({ comment: "rate limited" }).effects, 0);
+    expect(poll(one.cursor, open({ draft: true }), { required: [] }).comment).toHaveLength(1);
+  });
+
+  test("the hold comment names every reason and how to take the PR over", () => {
+    const text = holdComment(["a", "b"]);
+    expect(text).toContain("- a\n- b");
+    expect(text).toContain("mark it ready for review and merge it");
+  });
+
+  test("a held PR the user marks ready stays ready until a new commit lands", () => {
+    const held = { required: [] as string[] };
+    const one = poll(start, open({ draft: true }), held);
+    applyPass(one, [task("T1")], recordingEffects().effects, 0);
+    const marked = poll(one.cursor, open({ draft: false }), held);
+    expect(marked).toMatchObject({ flip: [], merge: [] });
+    expect(poll(marked.cursor, open({ draft: false }), held).flip).toEqual([]);
+    expect(poll(marked.cursor, open({ draft: false, sha: "def" }), held).flip).toEqual([draft]);
+  });
+
+  test("a passing PR the user puts back to draft is neither marked ready nor merged until a new commit lands", () => {
+    const one = poll(start, open({ draft: false }));
+    const pulled = poll(one.cursor, open({ draft: true }));
+    expect(pulled).toMatchObject({ flip: [], merge: [] });
+    expect(poll(pulled.cursor, open({ draft: true }))).toMatchObject({ flip: [], merge: [] });
+    expect(poll(pulled.cursor, open({ draft: true, sha: "def" }))).toMatchObject({ flip: [ready], merge: [{ sha: "def" }] });
+  });
+
+  test("status and the summary judge Foreman's own draft like the watcher does, and leave the user's draft out", () => {
+    const one = poll(start, open({ draft: false }));
+    const pulled = poll(one.cursor, open({ draft: true }));
+    expect(pulled.cursor.prs!["41"]!.userDraft).toBe(true);
+    expect(poll(start, open({ draft: true })).cursor.prs!["41"]!.userDraft).toBeUndefined();
+    expect(asJudged(open({ draft: true })).draft).toBe(false);
+    expect(asJudged(open({ draft: true, userDraft: true })).draft).toBe(true);
+  });
+
+  test("Foreman's own flip isn't taken for the user's on the next poll", () => {
+    const one = poll(start, open({ draft: true }), { maxRisk: "none" });
+    applyPass(one, [task("T1")], recordingEffects().effects, 0);
+    expect(one.cursor.prs!["41"]!.draft).toBe(false);
+    const after = poll(one.cursor, open({ draft: false, sha: "def", checks: [{ name: "test", state: "pending" }] }), { maxRisk: "none" });
+    expect(after.flip).toEqual([draft]);
+  });
+
+  test("a PR that couldn't be marked ready isn't merged, and the orchestrator hears why once", () => {
+    const one = poll(start, open({ draft: true }));
+    const { calls, effects } = recordingEffects({ flip: "GraphQL error" });
+    expect(applyPass(one, [task("T1")], effects, 0)).toBe(0);
+    expect(calls).toEqual(["ready #41"]);
+    expect(one.reasons).toEqual(["not-ready T1 #41: GraphQL error"]);
+  });
+
+  test("a ready PR that couldn't be put back to draft reaches the orchestrator", () => {
+    const r = poll(start, open({ draft: false }), { approved: false });
+    applyPass(r, [task("T1")], recordingEffects({ flip: "no permission" }).effects, 0);
+    expect(r.reasons).toEqual(["not-drafted T1 #41: no permission"]);
+  });
+});
+
+function recordingEffects(fail: { flip?: string; comment?: string; merge?: string } = {}) {
+  const calls: string[] = [];
+  const effects: Effects = {
+    closed: () => {}, pause: () => {}, resume: () => {}, nudge: () => {}, restart: () => {}, stop: () => false, sync: () => [],
+    merge: (pr) => (calls.push(`merge #${pr.number}`), fail.merge),
+    flip: (pr) => (calls.push(`${pr.ready ? "ready" : "draft"} #${pr.number}`), fail.flip),
+    comment: (pr) => (calls.push(`comment #${pr.number}`), fail.comment),
+  };
+  return { calls, effects };
+}
