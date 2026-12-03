@@ -251,7 +251,7 @@ function reviewPrompt(p: PromptInput): string {
     `Review task ${p.task.id}, round ${p.round}.`,
     "",
     `- Brief: ${p.brief}. Its Intent section is the acceptance criteria.`,
-    ...(p.original ? [`- Original request: the user's own words for this task, unedited, in the section below. Check the change against it as well as the brief. A conflict between the two is an issue, with the clause of each in \`intent\`.`] : []),
+    ...(p.original ? [`- Original request: the user's own words for this task, unedited, in the section below. Check the change against it as well as the brief. The item may be split across tasks or have parts the user left out of scope, so a part that isn't in the brief is not a conflict by itself. A conflict is where the brief contradicts, softens or adds to the part this task covers. That is an issue, with the clause of each in \`intent\`.`] : []),
     `- Decisions index: ${p.index}. Open a record only when the diff touches it.`,
     `- Diff against ${p.against}: ${p.diff} (${p.stat || "no committed changes"}).`,
     `- Uncommitted changes in the worktree: ${p.dirty ? `\n${p.dirty}` : "none"}`,

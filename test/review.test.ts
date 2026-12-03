@@ -119,9 +119,10 @@ describe("the original request in the reviewer's prompt", () => {
   };
 
   test("holds the original text byte for byte and asks for conflicts to be flagged", async () => {
-    const original = "Notes need  tags.\r\n\tKeep my spacing, \"quotes\".";
-    const prompt = await promptFor(original + "\n\n");
-    expect(prompt).toContain("## Original request\n\n" + original + "\n\n");
+    // Trailing spaces and a tab are bytes the prompt template can't supply, so trimming would lose them.
+    const original = "Notes need  tags.\r\n\tKeep my spacing, \"quotes\".  \t\n \n";
+    const prompt = await promptFor(original);
+    expect(prompt).toContain("## Original request\n\n" + original + "\n\nReturn the verdict.");
     expect(prompt).toContain("A conflict between the two is an issue");
   });
 
