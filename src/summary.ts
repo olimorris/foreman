@@ -16,7 +16,7 @@ import { loadTogether, renderTogether, staleness, type Together } from "./togeth
 import { andList } from "./text.ts";
 import { heldDecisions, seenPr, type HeldDecisions } from "./watch.ts";
 
-export type Ready = { task: Task; title: string; verdict?: Verdict; done?: TaskEvent; blocks: string[]; gate?: string[]; outside?: string[] | "unreadable" };
+export type Ready = { task: Task; title: string; verdict?: Verdict; done?: TaskEvent; blocks: string[]; gate?: string[]; quota?: boolean; outside?: string[] | "unreadable" };
 export type Away = { question: Question } | { decision: Decision };
 export type Unfinished = { id: string; title: string; reason: string };
 export type SummaryInput = {
@@ -55,6 +55,7 @@ export function renderSummary(s: SummaryInput): string {
   const ordered = reviewOrder(s.ready);
   const held = s.ready.filter((r) => r.gate?.length).length;
   const gated = held ? ` ${held} held, so Foreman won't merge ${held > 1 ? "them" : "it"}.` : "";
+  const quotaHeld = s.ready.filter((r) => r.quota).map((r) => `${r.task.pr ? `#${r.task.pr} ` : ""}${r.title} (${r.task.id})`);
   const stuck = s.unfinished.length ? ` ${s.unfinished.length} task(s) not finished.` : "";
   return [
     `# Run summary: ${s.title}`,
@@ -73,6 +74,7 @@ export function renderSummary(s: SummaryInput): string {
     ]) : ["Nothing is ready yet."]),
     "",
     ...(s.together ? renderTogether(s.together.result, s.together.stale) : []),
+    ...(quotaHeld.length ? ["## Held by the merge quota", "", `Foreman merged its limit of PRs in this run (perRun), so ${andList(quotaHeld)} wait${quotaHeld.length === 1 ? "s" : ""} for you to merge ${quotaHeld.length === 1 ? "it" : "them"}.`, ""] : []),
     ...(s.merged.length ? ["## Already merged", "", andList(s.merged), ""] : []),
     ...(s.unfinished.length ? ["## Not finished", "", ...s.unfinished.map((u) => `- **${u.title}** (${u.id}): ${u.reason}`), ""] : []),
     ...(s.calls.length ? ["## Calls Foreman made for you", "", ...s.calls.map((c) => `- ${c}`), ""] : []),
@@ -126,7 +128,8 @@ export function gather(repo: Repo, plan: Plan | undefined): SummaryInput {
       const held = merging && "gate" in merging && merging.gate?.some((r) => r.why === "out-of-scope" || r.why === "scope-unreadable");
       // The held line already names them.
       const outside = held ? [] : outsideBrief(repo, task) ?? "unreadable";
-      ready.push({ task, title: titleOf(task.id), verdict, done: lastDone(repo, task.id), blocks, ...(gate.length ? { gate } : {}), ...(outside.length ? { outside } : {}) });
+      const quota = merging && "gate" in merging && merging.gate?.some((r) => r.why === "quota-reached");
+      ready.push({ task, title: titleOf(task.id), verdict, done: lastDone(repo, task.id), blocks, ...(gate.length ? { gate } : {}), ...(quota ? { quota } : {}), ...(outside.length ? { outside } : {}) });
     } else unfinished.push({ id: task.id, title: titleOf(task.id), reason: `${UNFINISHED[task.status] ?? task.status}${task.workerClosed ? ", worker closed" : ""}` });
   }
   for (const p of plan?.tasks ?? []) if (!tasks.some((t) => t.id === p.id)) unfinished.push({ id: p.id, title: p.title, reason: "not started" });

@@ -64,3 +64,15 @@ test("the summary lists why the merge gate holds a PR, and counts the held ones"
   expect(md).toContain("2 PR(s) ready, $1.00 spent. 1 held, so Foreman won't merge it.");
   expect(md).toContain("   - Held: check test is pending\n   - Held: required check lint hasn't run on it\n   - Risk: low");
 });
+
+test("the summary lists the PRs the merge quota held, and says why", () => {
+  const md = renderSummary({
+    title: "Notes", merged: [], calls: [], away: [], asking: [], cut: [], open: [], unfinished: [], spent: 1,
+    ready: [ready("T1", 7, "low", [], { gate: ["held: quota reached: Foreman already merged 3 in this run (perRun is 3)"], quota: true }), ready("T2", 8, "low")],
+  });
+  expect(md).toContain("## Held by the merge quota");
+  expect(md).toContain("#7 feat: T1 (T1) wait");
+  expect(md).not.toContain("feat: T2 (T2) wait");
+  expect(md).toContain("   - Held: quota reached: Foreman already merged 3 in this run (perRun is 3)");
+  expect(renderSummary({ title: "x", merged: [], calls: [], away: [], asking: [], cut: [], open: [], unfinished: [], spent: 0, ready: [ready("T2", 8, "low")] })).not.toContain("merge quota");
+});

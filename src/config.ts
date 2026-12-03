@@ -15,7 +15,7 @@ export type MaxRisk = (typeof MAX_RISKS)[number];
 /** Which calls the orchestrator asks the user about before making them. */
 export type AskAbout = (typeof ASK_ABOUT)[number];
 export type MergeLimits = { maxLines?: number; maxFiles?: number; maxRounds?: number; requireTests?: boolean; categories?: string[] };
-export type Merging = { maxRisk?: MaxRisk; withoutChecks?: boolean } & MergeLimits;
+export type Merging = { maxRisk?: MaxRisk; withoutChecks?: boolean; perRun?: number; cooldownMinutes?: number } & MergeLimits;
 export type Autonomy = { merging?: Merging; decisions?: AskAbout };
 
 export type Models = { orchestrator?: string; worker?: string; reviewer?: string };
@@ -71,7 +71,7 @@ export const SETTINGS: Shape<Config> = {
   models: group<Models>({ orchestrator: "text", worker: "text", reviewer: "text" }),
   workers: group<Workers>({ max: "countAboveZero", stallMinutes: "aboveZero", stack: "yesNo" }),
   rules: group<Rules>({ never: "texts", always: "texts", protect: "texts", breaking: group<Breaking>({ means: "text", surface: "texts" }) }),
-  autonomy: group<Autonomy>({ merging: group<Merging>({ maxRisk: { oneOf: MAX_RISKS }, withoutChecks: "yesNo", maxLines: "countAboveZero", maxFiles: "countAboveZero", maxRounds: "countAboveZero", requireTests: "yesNo", categories: "texts" }), decisions: { oneOf: ASK_ABOUT } }),
+  autonomy: group<Autonomy>({ merging: group<Merging>({ maxRisk: { oneOf: MAX_RISKS }, withoutChecks: "yesNo", maxLines: "countAboveZero", maxFiles: "countAboveZero", maxRounds: "countAboveZero", requireTests: "yesNo", categories: "texts", perRun: "countAboveZero", cooldownMinutes: "zeroOrMore" }), decisions: { oneOf: ASK_ABOUT } }),
   budget: group<NonNullable<Config["budget"]>>({
     perTask: "aboveZero",
     plan: "aboveZero",
@@ -279,10 +279,29 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback
 export const maxRiskOf = (config: Config): MaxRisk => oneOf(mergingObject(config).maxRisk, MAX_RISKS, DEFAULT_AUTONOMY.maxRisk, "autonomy.merging.maxRisk");
 export const askAboutOf = (config: Config): AskAbout => oneOf(autonomyObject(config).decisions, ASK_ABOUT, DEFAULT_AUTONOMY.decisions, "autonomy.decisions");
 
+export const DEFAULT_PER_RUN = 3;
+
+/** How many PRs Foreman merges in a run, and how long it waits after one merge before the next. */
+export type Pace = { perRun: number; cooldownMinutes: number };
+
+/** The pace in force. A bad value throws, so a typo never merges more than the user meant. */
+export function paceOf(config: Config): Pace {
+  const set = mergingObject(config);
+  const must = (key: string, allowed: string): never => {
+    throw new Error(`autonomy.merging.${key} in ${FILE} must be ${allowed}, not ${JSON.stringify(set[key])}`);
+  };
+  const { perRun = DEFAULT_PER_RUN, cooldownMinutes = 0 } = set;
+  if (!Number.isInteger(perRun) || (perRun as number) < 1) must("perRun", "a whole number above 0");
+  if (typeof cooldownMinutes !== "number" || !Number.isFinite(cooldownMinutes) || cooldownMinutes < 0) must("cooldownMinutes", "a number, 0 or more");
+  return { perRun: perRun as number, cooldownMinutes: cooldownMinutes as number };
+}
+
 const LIMITS = ["maxLines", "maxFiles", "maxRounds"] as const;
 
 /** The user's limits on what the merge gate allows, or undefined when none is set. A bad value throws, so a typo never merges more than the user meant. */
 export function mergeLimits(config: Config): MergeLimits | undefined {
+  // Checked here too, since every caller that guards against a bad merge setting already calls this.
+  paceOf(config);
   const set = mergingObject(config);
   const must = (key: string, allowed: string): never => {
     throw new Error(`autonomy.merging.${key} in ${FILE} must be ${allowed}, not ${JSON.stringify(set[key])}`);

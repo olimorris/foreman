@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { defaultConvention } from "../src/adr.ts";
-import { adrConvention, alwaysRules, ASK_ABOUT, autonomy, breakingOf, decisionsMeaning, ledgerOnly, loadConfig, MAX_RISKS, mergeLimits, mergingMeaning, movedKeyLines, withoutChecksLines, neverRules, protectedGlobs, saveConfig, type Config } from "../src/config.ts";
+import { adrConvention, paceOf, alwaysRules, ASK_ABOUT, autonomy, breakingOf, decisionsMeaning, ledgerOnly, loadConfig, MAX_RISKS, mergeLimits, mergingMeaning, movedKeyLines, withoutChecksLines, neverRules, protectedGlobs, saveConfig, type Config } from "../src/config.ts";
 import { gatherPane } from "../src/pane.ts";
 import { STALL_MINUTES } from "../src/watch.ts";
 import { tempRepo } from "./helpers.ts";
@@ -43,6 +43,31 @@ describe("the merge limits", () => {
     for (const key of ["maxLines", "maxFiles", "maxRounds"]) for (const bad of [0, -1, 1.5, "4", null]) expect(() => read({ [key]: bad })).toThrow(`autonomy.merging.${key} in .foreman/config.json must be a whole number above 0, not ${JSON.stringify(bad)}`);
     expect(() => read({ requireTests: "yes" })).toThrow("autonomy.merging.requireTests in .foreman/config.json must be true or false");
     for (const bad of ["docs", [1], null]) expect(() => read({ categories: bad })).toThrow("autonomy.merging.categories in .foreman/config.json must be a list of strings");
+  });
+});
+
+describe("the merge pace", () => {
+  const pace = (merging: unknown) => paceOf({ autonomy: { merging } } as Config);
+  const read = (merging: unknown) => mergeLimits({ autonomy: { merging } } as Config);
+
+  test("defaults to 3 merges a run with no cooldown", () => {
+    for (const merging of [undefined, {}, { maxRisk: "low" }]) expect(pace(merging)).toEqual({ perRun: 3, cooldownMinutes: 0 });
+    expect(pace({ perRun: 5, cooldownMinutes: 7.5 })).toEqual({ perRun: 5, cooldownMinutes: 7.5 });
+  });
+
+  test("refuse a bad value with a line that names the setting, and so does mergeLimits", () => {
+    for (const bad of [0, -1, 1.5, "3", null]) {
+      expect(() => pace({ perRun: bad })).toThrow(`autonomy.merging.perRun in .foreman/config.json must be a whole number above 0, not ${JSON.stringify(bad)}`);
+      expect(() => read({ perRun: bad })).toThrow("autonomy.merging.perRun");
+    }
+    for (const bad of [-1, "10", null]) {
+      expect(() => pace({ cooldownMinutes: bad })).toThrow(`autonomy.merging.cooldownMinutes in .foreman/config.json must be a number, 0 or more, not ${JSON.stringify(bad)}`);
+      expect(() => read({ cooldownMinutes: bad })).toThrow("autonomy.merging.cooldownMinutes");
+    }
+  });
+
+  test("don't count as merge limits", () => {
+    expect(read({ perRun: 2, cooldownMinutes: 5 })).toBeUndefined();
   });
 });
 

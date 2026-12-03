@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { must } from "../src/exec.ts";
 import { checksOf, maxRisk, mergeMethod, protectedHits, type Check, type Risk } from "../src/automerge.ts";
 import type { Raised } from "../src/merging/beyond.ts";
+import type { PaceInput } from "../src/merging/pace.ts";
 import type { BaselineFailures } from "../src/baseline.ts";
 import { protectedLines } from "../src/brief.ts";
 import { saveConfig, type MaxRisk } from "../src/config.ts";
@@ -24,16 +25,43 @@ const open = (extra: Partial<PrState> = {}): PrState => ({ state: "OPEN", commen
 const tracked: TrackedPr[] = [{ key: "T1", number: 41, base: "main" }];
 const start: Cursor = { events: {}, main: "aaa" };
 
-type Opts = { suites?: Suite[]; ci?: boolean; now?: number; maxRisk?: MaxRisk; approved?: boolean; required?: string[] | null; baseline?: BaselineFailures | null; risk?: Risk | null; breaking?: string; protect?: string[]; changed?: string[] | null | (() => string[]); raised?: Raised; files?: string[] | null };
+type Opts = { suites?: Suite[]; ci?: boolean; now?: number; maxRisk?: MaxRisk; approved?: boolean; required?: string[] | null; baseline?: BaselineFailures | null; risk?: Risk | null; breaking?: string; protect?: string[]; changed?: string[] | null | (() => string[]); raised?: Raised; files?: string[] | null; pace?: PaceInput };
 
 // risk null stands for an old verdict written before the reviewer gave one, and required and baseline null for ones that can't be read.
 function probes(pr: PrState, opts: Opts = {}): Probes {
   const verdict = { verdict: opts.approved === false ? ("changes" as const) : ("approve" as const), ...(opts.risk === null ? {} : { risk: opts.risk ?? "low" }), ...(opts.breaking ? { breaking: true, breaking_note: opts.breaking } : {}) };
   const changed = () => (typeof opts.changed === "function" ? opts.changed() : opts.changed === null ? undefined : opts.changed ?? []);
   const rules = { maxRisk: opts.maxRisk ?? "low", verdict, baseline: opts.baseline === null ? undefined : opts.baseline ?? { files: [], unlocated: false }, protect: opts.protect ?? [], changed, now: opts.now ?? Date.now(),
-    raised: opts.raised ?? { calls: [], proposals: [] }, changes: () => (opts.files === null ? undefined : (opts.files ?? []).map((file) => ({ file, lines: 1, deleted: false }))) };
+    raised: opts.raised ?? { calls: [], proposals: [] }, pace: opts.pace, changes: () => (opts.files === null ? undefined : (opts.files ?? []).map((file) => ({ file, lines: 1, deleted: false }))) };
   return { events: () => [], mainSha: () => "aaa", alive: () => true, pr: () => pr, suites: () => opts.suites, ci: () => opts.ci, required: () => (opts.required === null ? undefined : opts.required ?? ["test"]), outlook: (task, view) => decide(task, view, rules) };
 }
+
+describe("the merge pace", () => {
+  const now = 10 * 60_000;
+  const paced = (pace: PaceInput, view = open()) => scan([task("T1")], start, probes(view, { pace }), tracked);
+
+  test("an approved PR merges while the run is under its quota", () => {
+    expect(paced({ pace: { perRun: 3, cooldownMinutes: 0 }, merges: [1, 2], now }).merge).toEqual([{ id: "T1", number: 41, sha: "abc" }]);
+  });
+
+  test("an approved PR past the quota doesn't merge, and the orchestrator hears why once", () => {
+    const first = paced({ pace: { perRun: 2, cooldownMinutes: 0 }, merges: [1, 2], now });
+    expect(first.merge).toEqual([]);
+    expect(first.reasons).toEqual(["held T1 #41: quota reached: Foreman already merged 2 in this run (perRun is 2)"]);
+    expect(scan([task("T1")], first.cursor, probes(open(), { pace: { pace: { perRun: 2, cooldownMinutes: 0 }, merges: [1, 2], now } }), tracked).reasons).toEqual([]);
+  });
+
+  test("a PR inside the cooldown waits quietly, then merges once it ends", () => {
+    const waiting = paced({ pace: { perRun: 3, cooldownMinutes: 10 }, merges: [now - 60_000], now });
+    expect(waiting.merge).toEqual([]);
+    expect(waiting.reasons).toEqual([]);
+    expect(paced({ pace: { perRun: 3, cooldownMinutes: 10 }, merges: [now - 10 * 60_000], now }).merge).toHaveLength(1);
+  });
+
+  test("an unreadable record of merges holds the PR", () => {
+    expect(paced({ pace: { perRun: 3, cooldownMinutes: 0 }, now }).merge).toEqual([]);
+  });
+});
 
 describe("merging approved PRs", () => {
   test("an approved PR with green checks merges at its head", () => {
