@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { TaskEvent } from "../src/events.ts";
 import type { Task } from "../src/state.ts";
 import type { Proc } from "../src/procs.ts";
-import { applyPass, MERGE_RETRY_MS, scan, type Clock, type Cursor, type Effects, type PrState, type Probes } from "../src/watch.ts";
+import { applyPass, MERGE_RETRY_MS, scan, type Clock, type Cursor, type Effects, type PrState, type Probes, type ScanResult } from "../src/watch.ts";
 import type { PermissionBlock } from "../src/permissions.ts";
 import type { DecisionsOutlook } from "../src/outlook.ts";
 
@@ -482,5 +482,51 @@ describe("the decisions PR", () => {
     const r = scan([], { ...empty, main: "aaa" }, github({ state: "failing", failing: ["test"], gate: [{ why: "failed-checks", checks: ["test"] }] }), prs);
     expect(r.reasons).toEqual(["decisions-waits decisions #41: check test failed"]);
     expect(r.merge).toEqual([]);
+  });
+});
+
+describe("a pass after foreman halt", () => {
+  const pass = (extra: Partial<ScanResult> = {}): ScanResult => ({ reasons: [], cursor: { events: {}, main: "aaa" }, closed: [], nudge: [], restart: [], pause: [], resume: [], merge: [], stop: [], sync: false, ...extra });
+
+  function effectsWith(halted: { merge?: string; start?: string }) {
+    const calls: string[] = [];
+    const effects: Effects = {
+      closed: () => {},
+      pause: () => {},
+      resume: (t) => void calls.push(`resume ${t.id}`),
+      nudge: () => {},
+      restart: (t) => void calls.push(`restart ${t.id}`),
+      merge: (pr) => (calls.push(`merge #${pr.number}`), undefined),
+      stop: () => false,
+      sync: () => [],
+      halted: () => halted,
+    };
+    return { calls, effects };
+  }
+
+  test("merges nothing, and the orchestrator hears why once", () => {
+    const { calls, effects } = effectsWith({ merge: "foreman halt turned merging off" });
+    const first = pass({ merge: [{ id: "T1", number: 41, sha: "s" }] });
+    expect(applyPass(first, [task("T1")], effects, 0)).toBe(0);
+    expect(calls).toEqual([]);
+    expect(first.reasons).toEqual(["not-merged T1 #41: foreman halt turned merging off"]);
+    const second = pass({ cursor: first.cursor, merge: [{ id: "T1", number: 41, sha: "s" }] });
+    applyPass(second, [task("T1")], effects, 0);
+    expect(second.reasons).toEqual([]);
+    expect(calls).toEqual([]);
+  });
+
+  test("starts no worker, whether resuming after the usage limit or restarting a hung one", () => {
+    const { calls, effects } = effectsWith({ start: "Foreman is halted" });
+    const r = pass({ resume: ["T1"], restart: ["T2"] });
+    applyPass(r, [task("T1"), task("T2")], effects, 0);
+    expect(calls).toEqual([]);
+    expect(r.reasons).toEqual(["not-resumed T1: Foreman is halted", "stuck T2: not restarted, Foreman is halted"]);
+  });
+
+  test("merges and starts as usual once nothing holds", () => {
+    const { calls, effects } = effectsWith({});
+    applyPass(pass({ resume: ["T1"], restart: ["T2"], merge: [{ id: "T3", number: 7, sha: "s" }] }), [task("T1"), task("T2"), task("T3")], effects, 0);
+    expect(calls).toEqual(["resume T1", "restart T2", "merge #7"]);
   });
 });

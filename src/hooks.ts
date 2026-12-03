@@ -408,24 +408,33 @@ function shellCalls(command: string): string[][] {
 }
 
 const CONFIG_IS_THE_USERS = "Only the user changes .foreman/config.json, with the foreman CLI or by editing it. Read it with cat or jq. If a setting should change, ask the user.";
+const HALT_IS_THE_USERS = "Only the user lifts a halt, with foreman halt --off. Read it with cat or jq. If merging should come back on, ask the user.";
 
-// The autonomy settings and the budget in config.json are the user's limits on what Foreman does unattended, so no session may raise its own.
+// The settings and the halt are the user's limits on what Foreman does unattended, so no session may lift its own.
+const USER_FILES = [
+  { name: "config.json", refused: `Foreman sessions can't change .foreman/config.json. ${CONFIG_IS_THE_USERS}` },
+  { name: "halt.json", refused: `Foreman sessions can't change .foreman/halt.json. ${HALT_IS_THE_USERS}` },
+];
+
 export function configEdit(call: Call, cwd: string, repo: Repo): string | undefined {
   if (call.kind === "other") return undefined;
-  const config = join(repo.foreman, "config.json");
-  const refused = `Foreman sessions can't change .foreman/config.json. ${CONFIG_IS_THE_USERS}`;
-  if (call.kind !== "shell") return call.paths.some((p) => resolve(cwd, p) === config) ? refused : undefined;
-  if (bashWriteTargets(call.command, cwd).includes(config)) return refused;
-  return configWriterIn(call.command, cwd, config) ? refused : undefined;
+  for (const { name, refused } of USER_FILES) {
+    const file = join(repo.foreman, name);
+    if (call.kind !== "shell") {
+      if (call.paths.some((p) => resolve(cwd, p) === file)) return refused;
+    } else if (bashWriteTargets(call.command, cwd).includes(file) || configWriterIn(call.command, cwd, file)) return refused;
+  }
+  return undefined;
 }
 
-// Programs that only read the files they're given, so naming config.json in one can't change it.
+// Programs that only read the files they're given, so naming config.json or halt.json in one can't change it.
 const READERS = ["cat", "sed", "head", "tail", "less", "more", "bat", "grep", "egrep", "fgrep", "rg", "jq", "wc", "diff", "cmp", "file", "stat", "ls", "echo", "printf", "test", "["];
 
-// Best effort, like mergeOrPushIn: a command that names config.json is allowed only when every program it runs on it is a reader.
+// Best effort, like mergeOrPushIn: a command that names the file is allowed only when every program it runs on it is a reader.
 function configWriterIn(command: string, cwd: string, config: string, depth = 0): boolean {
-  // A `cd .foreman` earlier in the command moves where a bare config.json points, so that counts too.
-  const names = (word: string) => word.includes(".foreman/config.json") || resolve(cwd, expandWord(word) ?? word) === config || (word === "config.json" && command.includes(".foreman"));
+  const file = basename(config);
+  // A `cd .foreman` earlier in the command moves where a bare file name points, so that counts too.
+  const names = (word: string) => word.includes(`.foreman/${file}`) || resolve(cwd, expandWord(word) ?? word) === config || (word === file && command.includes(".foreman"));
   for (const call of shellCalls(command)) {
     const [first, ...args] = unwrap(call);
     if (first === undefined) continue;

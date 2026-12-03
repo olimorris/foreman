@@ -182,6 +182,10 @@ _Avoid_: stuck, waiting
 A Claude Code permission prompt or refusal that stopped a session.
 _Avoid_: permission error
 
+**Halt**:
+The user's off switch for a run, from `foreman halt`. It stops every session and keeps merging off until the user runs `foreman halt --off`, even after `foreman up`.
+_Avoid_: kill switch, emergency stop, pause
+
 **Status pane**:
 The live view beside the orchestrator that shows what needs you, who's working and what's ready to merge.
 _Avoid_: dashboard, sidebar, monitor

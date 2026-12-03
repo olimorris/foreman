@@ -99,6 +99,9 @@ Whenever any task is in flight, a `watch` task must be running before you end a 
    - `main-moved <sha>, and the watcher's sync found: …`: the watcher's own sync marked a task merged or couldn't reach a worker. Act on what follows the colon as you would on `sync`'s output.
    - `main-moved <sha>, and the watcher's sync failed, so call sync: …`: call `sync` yourself.
    - `watcher: stopped`: the watch task was cancelled. Call `watch` again if anything is in flight.
+   - `halted: …`: the user ran `foreman halt`, which stops this session too. Start nothing and don't call `watch` again. `foreman up` carries the run on.
+   - `not-merged T1 #41: foreman halt turned merging off …`: the user merges every PR until they run `foreman halt --off`. Tell them the PR is ready for them, once. Only the user lifts a halt: never edit or delete `.foreman/halt.json`.
+   - `reviewed T1: round 2 was stopped by foreman halt before a verdict, …`: call `review` for T1 again.
 4. Handle every item in the line, then call `watch` again.
 
 After a restart, the watch task from your last session is gone, so call `watch` again once the recover skill has run.

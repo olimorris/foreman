@@ -541,3 +541,23 @@ describe(".foreman/config.json is the user's alone", () => {
     expect(configEdit({ kind: "shell", command: "echo hi > notes/config.json" }, repo.root, repo)).toBeUndefined();
   });
 });
+
+describe(".foreman/halt.json is the user's alone", () => {
+  const writes = (halt: string) => [`rm ${halt}`, `rm -f ${halt}`, `echo '{}' > ${halt}`, `mv ${halt} /tmp/halt.json`, `cd .foreman && rm halt.json`, `bash -c "rm ${halt}"`, `python3 -c "import os; os.remove('.foreman/halt.json')"`];
+
+  test("every session is refused an edit or a shell command that lifts the halt", () => {
+    const repo = tempRepo();
+    const halt = `${repo.foreman}/halt.json`;
+    for (const role of ["orchestrator", "worker", "reviewer"] as const) {
+      const refuse = (call: Call) => handleEvent(repo, { kind: "before-call", cwd: repo.root, call }, { role, task: "T1" }, () => fakeTerminal())?.refuse;
+      expect(refuse({ kind: "edit", paths: [halt] })).toContain("can't change .foreman/halt.json");
+      expect(refuse({ kind: "edit", paths: [".foreman/halt.json"] })).toContain("can't change .foreman/halt.json");
+      for (const command of [...writes(halt), ...writes(".foreman/halt.json")]) expect([role, command, refuse({ kind: "shell", command })]).toEqual([role, command, expect.stringContaining("foreman halt --off")]);
+    }
+  });
+
+  test("reading it stays allowed", () => {
+    const repo = tempRepo();
+    for (const command of [`cat ${repo.foreman}/halt.json`, "jq .at .foreman/halt.json", "ls .foreman/halt.json"]) expect([command, configEdit({ kind: "shell", command }, repo.root, repo)]).toEqual([command, undefined]);
+  });
+});
