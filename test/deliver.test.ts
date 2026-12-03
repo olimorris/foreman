@@ -261,7 +261,7 @@ function deliverWithFakeGh(repo: Repo, bin: string): Delivery {
   return JSON.parse(must(["bun", "-e", script, repo.root], { env: { PATH: `${bin}:${process.env.PATH}` } }));
 }
 
-// pr view answers with view.json, and pr create refuses --draft while a nodraft file exists, as GitHub does on plans without drafts.
+// pr view answers with view.json, and pr create --draft and pr ready refuse while a nodraft file exists, as GitHub does on plans without drafts.
 function withOrigin(pr?: number) {
   const { repo, commit } = setup(["T1"]);
   commit("T1");
@@ -276,6 +276,7 @@ function withOrigin(pr?: number) {
     `echo "$*" >> ${calls}`,
     `[ "$1" = repo ] && echo o/r`,
     `[ "$1 $2" = "pr view" ] && cat ${join(bin, "view.json")}`,
+    `[ "$1 $2" = "pr ready" ] && [ -f ${join(bin, "nodraft")} ] && { echo "Draft pull requests are not supported in this repository." >&2; exit 1; }`,
     `if [ "$1 $2" = "pr create" ]; then case "$*" in *--draft*) [ -f ${join(bin, "nodraft")} ] && { echo "Draft pull requests are not supported in this repository." >&2; exit 1; } ;; esac; echo https://github.com/o/r/pull/150; fi`,
     "exit 0",
     "",
@@ -346,6 +347,18 @@ describe("delivering a task that already has a PR", () => {
     reviewedAgain(repo, 1);
     deliverWithFakeGh(repo, bin);
     expect(ghCalls(calls)).toContain("pr ready 146 --undo");
+  });
+
+  test("where GitHub won't put a ready PR back to draft, deliver still pushes and refreshes it, and says so", () => {
+    const { repo, bin, calls } = withPR();
+    writeFileSync(join(bin, "nodraft"), "");
+    writeFileSync(join(bin, "view.json"), JSON.stringify({ isDraft: false, headRefOid: "old" }));
+    reviewedAgain(repo, 1);
+    const r = deliverWithFakeGh(repo, bin);
+    expect(r.note).toContain("refreshed PR #146. Foreman couldn't put PR #146 back to draft before pushing (Draft pull requests are not supported in this repository.)");
+    expect(ghCalls(calls)).toEqual(expect.arrayContaining(["pr ready 146 --undo", expect.stringMatching(/^pr edit 146 /)]));
+    const origin = must(["git", "-C", repo.root, "remote", "get-url", "origin"]).trim();
+    expect(must(["git", "-C", origin, "rev-parse", "foreman/T1"]).trim()).toBe(must(["git", "-C", repo.root, "rev-parse", "foreman/T1"]).trim());
   });
 
   test("a draft PR, or a ready one whose head is already the branch, isn't flipped", () => {

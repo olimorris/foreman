@@ -160,11 +160,15 @@ export function parentOf(repo: Repo, task: Task, dryRun = false): { buildsOn?: T
 }
 
 // Only the watcher marks a task PR ready, once the merge gate passes, so a new commit must not land on a PR that's ready for an older one.
-function draftBeforePush(repo: Repo, pr: number, branch: string): void {
+// Returns what to add to deliver's note when GitHub refuses, as it does in repos that allow no drafts, so the revision is still pushed.
+function draftBeforePush(repo: Repo, pr: number, branch: string): string {
   const view = JSON.parse(must(["gh", "pr", "view", String(pr), "--json", "isDraft,headRefOid"], { cwd: repo.root })) as { isDraft?: boolean; headRefOid?: string };
   const head = must(["git", "-C", repo.root, "rev-parse", branch]).trim();
-  if (view.isDraft || view.headRefOid === head) return;
-  must(["gh", "pr", "ready", String(pr), "--undo"], { cwd: repo.root });
+  if (view.isDraft || view.headRefOid === head) return "";
+  const r = run(["gh", "pr", "ready", String(pr), "--undo"], { cwd: repo.root });
+  if (r.code === 0) return "";
+  const why = (r.stderr || r.stdout).trim().split("\n")[0] || `gh exited with ${r.code}`;
+  return `. Foreman couldn't put PR #${pr} back to draft before pushing (${why}), so it shows as ready for review though the merge gate hasn't judged the new commit`;
 }
 
 // GitHub refuses drafts in private repos on some plans, and a task PR that can't open at all would stop the run.
@@ -215,7 +219,7 @@ export function deliver(repo: Repo, id: string, opts: { dryRun?: boolean; title?
 
   if (opts.dryRun) return { packet, title, note: `wrote the PR packet to ${packet}${titleNote}` };
   if (!origin) return { packet, title, note: `this repo has no origin remote, so nothing was pushed. The PR packet is at ${packet}${titleNote}` };
-  if (task.pr && github) draftBeforePush(repo, task.pr, task.branch);
+  const undraftedNote = task.pr && github ? draftBeforePush(repo, task.pr, task.branch) : "";
   must(["git", "-C", repo.root, "push", "-q", "--force-with-lease", "origin", `${task.branch}:refs/heads/${task.branch}`]);
   if (!github) return { packet, title, note: `pushed ${task.branch}, but gh can't see a GitHub repo for origin. Open the PR by hand with the body in ${packet}${titleNote}` };
 
@@ -224,7 +228,7 @@ export function deliver(repo: Repo, id: string, opts: { dryRun?: boolean; title?
     transition(repo, id, { type: "pr-updated" });
     const stacked = inFlight(loadTasks(repo)).filter((t) => t.stackedOn === id).map((t) => t.id);
     const restack = stacked.length ? `. ${stacked.join(", ")} ${stacked.length > 1 ? "build" : "builds"} on this branch, so call sync to ask ${stacked.length > 1 ? "their workers" : "its worker"} to rebase` : "";
-    return { packet, title, pr: task.pr, note: `pushed ${task.branch} and refreshed PR #${task.pr}${restack}${titleNote}` };
+    return { packet, title, pr: task.pr, note: `pushed ${task.branch} and refreshed PR #${task.pr}${undraftedNote}${restack}${titleNote}` };
   }
   const { url, draftNote } = openPr(repo.root, ["--base", buildsOn?.branch ?? task.base, "--head", task.branch, "--title", title, "--body-file", packet]);
   const pr = Number(url.match(/\/pull\/(\d+)/)?.[1]);
