@@ -17,7 +17,7 @@ import { taskDir } from "./paths.ts";
 import { inFlight, loadTasks, type Task } from "./state.ts";
 import { next, tabOpen, transition, type Event } from "./lifecycle.ts";
 import { checksOf, maxRisk, mergePr, repoMergeMethod, type Check, type Merge, type MergeMethod } from "./automerge.ts";
-import { checksComing, decisionsHoldLine, decisionsOutlook, gateLines, hasCi, outlook, tooRiskyText, type DecisionsOutlook, type Outlook, type Suite } from "./outlook.ts";
+import { asJudged, checksComing, decisionsHoldLine, decisionsOutlook, gateLines, hasCi, outlook, tooRiskyText, type DecisionsOutlook, type Outlook, type Suite } from "./outlook.ts";
 import { reasonText } from "./merging/gate.ts";
 import { requiredChecks } from "./merging/required.ts";
 import { blockLine, syncBlocks, type PermissionBlock } from "./permissions.ts";
@@ -27,11 +27,14 @@ import { needsOrchestrator, sync } from "./sync.ts";
 import { holder, take } from "./lock.ts";
 import { mergeRefusal, startRefusal } from "./halt/state.ts";
 import { paceRefusal, recordMerge } from "./merging/pace.ts";
+import { clearance, holdComment, type Clearance } from "./merging/ready.ts";
 
-export type PrState = { state: string; comments: number; base?: string; head?: string; sha?: string; draft?: boolean; checks?: Check[]; seenAt?: number; checksComing?: boolean; ci?: boolean; required?: string[]; gate?: string[] };
+export type PrState = { state: string; comments: number; base?: string; head?: string; sha?: string; draft?: boolean; checks?: Check[]; seenAt?: number; checksComing?: boolean; ci?: boolean; required?: string[]; gate?: string[]; userDraft?: boolean };
 export type TrackedPr = { key: string; number: number; base?: string };
 export type Stall = { since: number; nudged: boolean; escalated: boolean; cpu?: CpuSample; measuredAt?: number; busyAt?: number };
-export type Cursor = { events: Record<string, number>; main?: string; prs?: Record<string, PrState>; budget?: Record<string, number>; stalls?: Record<string, Stall>; restarts?: Record<string, number>; unstoppable?: number[]; limit?: UsageLimit; limitEnded?: number; held?: string[]; reported?: Record<string, Reported>; refusedAt?: Record<string, number>; unmergeable?: Record<string, string>; tooRisky?: number[]; protected?: number[]; breaking?: number[]; blocks?: string[] };
+export type Cursor = { events: Record<string, number>; main?: string; prs?: Record<string, PrState>; budget?: Record<string, number>; stalls?: Record<string, Stall>; restarts?: Record<string, number>; unstoppable?: number[]; limit?: UsageLimit; limitEnded?: number; held?: string[]; reported?: Record<string, Reported>; refusedAt?: Record<string, number>; unmergeable?: Record<string, string>; tooRisky?: number[]; protected?: number[]; breaking?: number[]; blocks?: string[]; userSet?: Record<string, UserSet>; commented?: Record<string, string[]> };
+// The draft state the user set a PR to by hand, at the head commit they set it on.
+export type UserSet = { sha: string; draft: boolean };
 // at is when it was reported, so a deliver after it makes the failure worth reporting again.
 export type Reported = { reason: string; at: number };
 export type Nudge = { id: string; text: string };
@@ -49,6 +52,7 @@ export type Probes = {
   limit?(task: Task): LimitHit | undefined;
   outlook?(task: Task, pr: PrState): Outlook;
   decisions?(pr: PrState, number: number): DecisionsOutlook;
+  clearance?(task: Task, pr: PrState): Clearance;
   blocks?(): PermissionBlock[];
   spend?(tasks: Task[]): Spend;
   deliveredAt?(task: Task): number | undefined;
@@ -57,7 +61,10 @@ export type Probes = {
 export type Spend = { costs: TaskCost[]; plan: number; budget: Budget };
 export type Stop = { id: string; note: string };
 
-export type ScanResult = { reasons: string[]; cursor: Cursor; closed: string[]; nudge: Nudge[]; restart: string[]; pause: string[]; resume: string[]; merge: Merge[]; stop: Stop[]; sync: boolean; notice?: string };
+export type ScanResult = { reasons: string[]; cursor: Cursor; closed: string[]; nudge: Nudge[]; restart: string[]; pause: string[]; resume: string[]; merge: Merge[]; flip: Flip[]; comment: HoldNote[]; stop: Stop[]; sync: boolean; notice?: string };
+// ready true marks a task's draft PR ready for review, and false puts a ready one back to draft.
+export type Flip = { id: string; number: number; ready: boolean };
+export type HoldNote = { id: string; number: number; held: string[] };
 
 export type Clock = { now: number; stallMs: number; waiting?: (id: string) => string[] };
 
@@ -80,6 +87,8 @@ export function scan(tasks: Task[], cursor: Cursor, probes: Probes, prs: Tracked
   const restart: string[] = [];
   const working: string[] = [];
   const merge: Merge[] = [];
+  const flip: Flip[] = [];
+  const comment: HoldNote[] = [];
   const blocks = probes.blocks?.() ?? [];
   // A worker waiting at a permission prompt is silent until the user answers, which isn't a hang.
   const prompted = new Set(blocks.filter((b) => b.kind === "prompt" && b.role === "worker").map((b) => b.task));
@@ -137,15 +146,26 @@ export function scan(tasks: Task[], cursor: Cursor, probes: Probes, prs: Tracked
       decisionsPass(next, number, now, o, clock?.now ?? Date.now(), reasons, merge);
       continue;
     }
-    if (!task || !probes.outlook || !now.sha) continue;
+    if (!task || !now.sha) continue;
     forgetBefore(next, number, probes.deliveredAt?.(task));
-    const o = probes.outlook(task, now);
+    const usersCall = userChoice(next, number, seen, now);
+    if (usersCall && now.draft) now.userDraft = true;
+    const c = probes.clearance?.(task, now);
+    const readying = !usersCall && c?.state === "ready" && !!now.draft;
+    if (readying) flip.push({ id: key, number, ready: true });
+    else if (!usersCall && c?.state === "draft" && !now.draft) flip.push({ id: key, number, ready: false });
+    const commented = next.commented?.[`${number}`] ?? [];
+    if (c?.state === "draft" && c.held?.some((h) => !commented.includes(h))) comment.push({ id: key, number, held: c.held });
+    if (!probes.outlook) continue;
+    const o = probes.outlook(task, asJudged(now));
     const at = clock?.now ?? Date.now();
     if (o.state === "merge") {
       // Green checks end what was reported, so the same failure or hold later is news again.
       if (/^(check-failed|held) /.test(next.reported![`${number}`]?.reason ?? "")) delete next.reported![`${number}`];
       const refused = next.refusedAt![`${number}`];
-      if (refused === undefined || at - refused >= MERGE_RETRY_MS) merge.push({ id: key, number, sha: now.sha });
+      // GitHub merges no draft, so a draft only merges in the pass that marks it ready.
+      const mergeable = !now.draft || readying;
+      if (mergeable && (refused === undefined || at - refused >= MERGE_RETRY_MS)) merge.push({ id: key, number, sha: now.sha });
     } else if (o.state === "failing") report(next, number, `check-failed ${key} #${number}: ${o.failing.join(", ")}`, at, reasons);
     else if (o.state === "user" && o.hold && "breaking" in o.hold) {
       // Once per PR, like protected, so a new round that still marks it breaking doesn't repeat it.
@@ -179,7 +199,21 @@ export function scan(tasks: Task[], cursor: Cursor, probes: Probes, prs: Tracked
 
   const stop = checkBudget(probes.spend?.(tasks), next, reasons);
   const { pause, resume, notice } = waitOutLimit(tasks, next, working, reasons, clock?.now);
-  return { reasons, cursor: next, closed, nudge, restart, pause, resume, merge, stop, sync: syncNow, notice };
+  return { reasons, cursor: next, closed, nudge, restart, pause, resume, merge, flip, comment, stop, sync: syncNow, notice };
+}
+
+// The user moving a PR in or out of draft between two polls of one commit is their call, so Foreman keeps it until a new commit lands.
+function userChoice(cursor: Cursor, number: number, seen: PrState | undefined, now: PrState): boolean {
+  const key = `${number}`;
+  const flipped = !!seen && seen.sha === now.sha && seen.draft !== undefined && now.draft !== undefined && seen.draft !== now.draft;
+  const kept = cursor.userSet?.[key];
+  if (flipped) cursor.userSet = { ...cursor.userSet, [key]: { sha: now.sha!, draft: now.draft! } };
+  else if (kept && (kept.sha !== now.sha || kept.draft !== now.draft)) {
+    const { [key]: _, ...rest } = cursor.userSet!;
+    cursor.userSet = rest;
+  }
+  const set = cursor.userSet?.[key];
+  return !!set && set.sha === now.sha && set.draft === now.draft;
 }
 
 // The decisions PR has no worker to send a failure back to, so anything that stops the merge goes to the orchestrator for the user.
@@ -238,6 +272,9 @@ export type Effects = {
   restart(task: Task): void;
   // Returns why the merge failed, or undefined once it merged.
   merge(pr: Merge): string | undefined;
+  // Each returns why it failed, or undefined once done.
+  flip(pr: Flip): string | undefined;
+  comment(pr: HoldNote): string | undefined;
   // Returns false when the worker's tab was already closed.
   stop(task: Task, note: string): boolean;
   // Returns what the sync found that needs the orchestrator, such as a task it marked merged.
@@ -301,10 +338,30 @@ export function applyPass(result: ScanResult, tasks: Task[], effects: Effects, n
       result.reasons.push(`stuck ${id}: restarting its hung worker failed: ${why(err)}`);
     }
   }
+  const cursor = result.cursor;
+  cursor.reported ??= {};
+  const stillDraft = new Set<number>();
+  // Before the merges, since GitHub merges no draft.
+  for (const f of result.flip) {
+    const failed = effects.flip(f);
+    const seen = cursor.prs?.[`${f.number}`];
+    if (!failed) {
+      // So the next poll doesn't take Foreman's own flip for the user's.
+      if (seen) cursor.prs![`${f.number}`] = { ...seen, draft: !f.ready };
+      continue;
+    }
+    if (f.ready) stillDraft.add(f.number);
+    report(cursor, f.number, `${f.ready ? "not-ready" : "not-drafted"} ${f.id} #${f.number}: ${clip(failed, 100)}`, now, result.reasons);
+  }
+  // A failed comment is tried again on the next poll, since nothing marks it as posted.
+  for (const c of result.comment) {
+    if (effects.comment(c)) continue;
+    const posted = cursor.commented?.[`${c.number}`] ?? [];
+    cursor.commented = { ...cursor.commented, [`${c.number}`]: [...new Set([...posted, ...c.held])] };
+  }
   for (const pr of result.merge) {
-    const cursor = result.cursor;
-    cursor.reported ??= {};
     cursor.refusedAt ??= {};
+    if (stillDraft.has(pr.number)) continue;
     const halted = effects.halted?.().merge;
     if (halted) {
       report(cursor, pr.number, `not-merged ${pr.id} #${pr.number}: ${halted}`, now, result.reasons);
@@ -512,6 +569,7 @@ export async function watchFor(repo: Repo, base: string, term: Terminal, { signa
     lastActivity: (task) => history(repo, task).lastReply(),
     limit: (task) => history(repo, task).limit(),
     outlook: (task, pr) => outlook(repo, task, pr),
+    clearance: (task, pr) => clearance(repo, task, pr),
     decisions: (pr, number) => decisionsOutlook(repo, base, pr, () => ghFiles(repo.root, number)),
     deliveredAt: (task) => lastDelivered(repo, task.id),
     spend: (tasks) => ({ costs: tasks.map((t) => taskCost(repo, t)), plan: planSpend(repo, loadTasks(repo)), budget: budgetOf(repo) }),
@@ -541,6 +599,8 @@ export async function watchFor(repo: Repo, base: string, term: Terminal, { signa
       return failed;
     },
     paced: () => paceRefusal(repo),
+    flip: ({ number, ready }) => ghFailure(run(["gh", "pr", "ready", String(number), ...(ready ? [] : ["--undo"])], { cwd: repo.root })),
+    comment: ({ number, held }) => ghFailure(run(["gh", "pr", "comment", String(number), "--body", holdComment(held)], { cwd: repo.root })),
     stop: (task, note) => stopWorker(repo, task, term, "budget", note),
     sync: () => {
       const r = sync(repo, base, term);
@@ -576,7 +636,8 @@ export async function watchFor(repo: Repo, base: string, term: Terminal, { signa
       const prs = trackedPrs(tasks, loadDecisions(repo)).filter((p) => !["MERGED", "CLOSED"].includes(cursor.prs?.[`${p.number}`]?.state ?? ""));
       // Asked once a pass, since every PR on the same base gets the same answer.
       const required = new Map<string, string[] | undefined>();
-      const requiredOn = (b: string) => (required.has(b) || required.set(b, maxRisk(repo) === "none" ? undefined : requiredChecks(repo.root, b)), required.get(b));
+      // Read at every maxRisk, since a PR only leaves draft once its required checks pass.
+      const requiredOn = (b: string) => (required.has(b) || required.set(b, requiredChecks(repo.root, b)), required.get(b));
       const result = scan(tasks, cursor, { ...probes, pr: ghDue ? (n) => ghPr(repo.root, n) : undefined, suites: (sha) => ghSuites(repo.root, sha), ci: (b) => repoCi(repo, b, ciCache, (b) => ghMergedHadChecks(repo.root, b)), required: requiredOn, processes: (t) => procs.get(t.id) ?? [], blocks: () => blocks }, prs, { now: Date.now(), stallMs, waiting });
       cursor = result.cursor;
       recordPrs(repo, tasks, prs, cursor.prs ?? {});
@@ -595,6 +656,8 @@ export async function watchFor(repo: Repo, base: string, term: Terminal, { signa
     lock.release();
   }
 }
+
+const ghFailure = (r: { code: number; stdout: string; stderr: string }): string | undefined => (r.code === 0 ? undefined : (r.stderr || r.stdout).trim().split("\n")[0] || `gh exited with ${r.code}`);
 
 // deliver logs pr-opened or pr-updated, and the run log outlives the watcher's cursor, which only the watcher writes.
 function lastDelivered(repo: Repo, id: string): number | undefined {

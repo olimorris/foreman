@@ -7,8 +7,8 @@ import { latest, type Verdict } from "./rounds.ts";
 import type { Task } from "./state.ts";
 
 export type Check = { name: string; state: "pass" | "fail" | "pending" };
-// seenAt is when the watcher first saw the PR at this head commit. ci is whether the repo has CI, unknown when GitHub couldn't say. required is the checks GitHub requires on its base, missing when they couldn't be read.
-export type PrView = { state: string; base?: string; head?: string; sha?: string; draft?: boolean; checks?: Check[]; seenAt?: number; checksComing?: boolean; ci?: boolean; required?: string[] };
+// seenAt is when the watcher first saw the PR at this head commit. ci is whether the repo has CI, unknown when GitHub couldn't say. required is the checks GitHub requires on its base, missing when they couldn't be read. userDraft is a draft the user made by hand, not one Foreman keeps until the gate passes.
+export type PrView = { state: string; base?: string; head?: string; sha?: string; draft?: boolean; checks?: Check[]; seenAt?: number; checksComing?: boolean; ci?: boolean; required?: string[]; userDraft?: boolean };
 export type Risk = Verdict["risk"];
 export type Merge = { id: string; number: number; sha: string };
 
