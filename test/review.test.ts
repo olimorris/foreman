@@ -123,7 +123,7 @@ describe("the original request in the reviewer's prompt", () => {
     const original = "Notes need  tags.\r\n\tKeep my spacing, \"quotes\".  \t\n \n";
     const prompt = await promptFor(original);
     expect(prompt).toContain("## Original request\n\n" + original + "\n\nReturn the verdict.");
-    expect(prompt).toContain("A conflict between the two is an issue");
+    expect(prompt).toContain("is not a conflict by itself");
   });
 
   test("is left out when the task has none", async () => {
