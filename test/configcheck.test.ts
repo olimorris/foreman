@@ -14,7 +14,7 @@ const everySetting: Required<Config> = {
   models: { orchestrator: "opus", worker: "sonnet", reviewer: "opus" },
   workers: { max: 3, stallMinutes: 12.5, stack: false },
   rules: { never: ["Merge a release PR"], always: [], protect: ["src/**"], breaking: { means: "a flag stops working", surface: ["CLI"] } },
-  autonomy: { merging: { maxRisk: "high", withoutChecks: true, maxLines: 400, maxFiles: 15, maxRounds: 2, requireTests: true, categories: ["docs"] }, decisions: "all" },
+  autonomy: { merging: { maxRisk: "high", withoutChecks: true, maxLines: 400, maxFiles: 15, maxRounds: 2, requireTests: true, categories: ["docs"], perRun: 3, cooldownMinutes: 15 }, decisions: "all" },
   budget: { perTask: 5, plan: 50, tasks: { "my-task": 2.5 }, overage: "$5", prices: { "claude-opus": { input: 15, output: 75, cacheRead: 0 } } },
   tests: { command: "bun test", minutes: 10 },
   decisions: {
@@ -70,6 +70,10 @@ describe("checking .foreman/config.json", () => {
       "autonomy.merging.maxRounds is 1.5, but it must be a whole number above 0",
       'autonomy.merging.requireTests is "yes", but it must be true or false',
       'autonomy.merging.categories is "docs", but it must be a list of strings, like ["first", "second"]',
+    ]);
+    expect(checkConfig({ autonomy: { merging: { perRun: 0, cooldownMinutes: -1 } } })).toEqual([
+      "autonomy.merging.perRun is 0, but it must be a whole number above 0",
+      "autonomy.merging.cooldownMinutes is -1, but it must be a number, 0 or more",
     ]);
     expect(checkConfig({ budget: { overage: "lots" } })).toEqual(['budget.overage is "lots", but it must be a percentage like "25%" or dollars like "$5"']);
     expect(checkConfig({ workers: { max: "two" } })).toEqual(['workers.max is "two", but it must be a whole number above 0']);

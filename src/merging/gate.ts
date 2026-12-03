@@ -2,6 +2,7 @@ import type { Check } from "../automerge.ts";
 import type { BaselineFailures } from "../baseline.ts";
 import { andList } from "../text.ts";
 import { beyondReasons, beyondText, type BeyondInput, type BeyondReason } from "./beyond.ts";
+import { paceReasons, paceText, type PaceInput, type PaceReason } from "./pace.ts";
 import { policyReasons, policyText, type PolicyInput, type PolicyReason } from "./policy.ts";
 
 export type Reason =
@@ -15,7 +16,8 @@ export type Reason =
   | { why: "changed-files-unreadable" }
   | { why: "baseline-fails"; files: string[] }
   | PolicyReason
-  | BeyondReason;
+  | BeyondReason
+  | PaceReason;
 
 export type Gate = { verdict: "allow" } | { verdict: "hold"; reasons: Reason[] };
 
@@ -30,11 +32,13 @@ export type GateInput = {
   policy?: PolicyInput;
   // Missing only for the decisions PR, which has no brief to go beyond.
   beyond?: BeyondInput;
+  // Missing for the decisions PR, which only adds records and isn't paced.
+  pace?: PaceInput;
 };
 
 /** Every PR Foreman merges goes through here, and anything it can't tell holds the PR. */
 export function mergeGate(pr: GateInput): Gate {
-  const reasons = [...checkReasons(pr), ...baselineReasons(pr), ...(pr.policy ? policyReasons(pr.policy) : []), ...(pr.beyond ? beyondReasons(pr.beyond) : [])];
+  const reasons = [...checkReasons(pr), ...baselineReasons(pr), ...(pr.policy ? policyReasons(pr.policy) : []), ...(pr.beyond ? beyondReasons(pr.beyond) : []), ...(pr.pace ? paceReasons(pr.pace) : [])];
   return reasons.length ? { verdict: "hold", reasons } : { verdict: "allow" };
 }
 
@@ -79,6 +83,9 @@ export function reasonText(r: Reason): string {
     case "proposed-decisions":
     case "scope-unreadable":
     case "out-of-scope": return beyondText(r);
+    case "merges-unreadable":
+    case "quota-reached":
+    case "cooldown": return paceText(r);
     default: return policyText(r);
   }
 }

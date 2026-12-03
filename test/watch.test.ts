@@ -307,7 +307,7 @@ describe("a whole pass", () => {
   const start: Cursor = { ...empty, main: "aaa" };
   const cost = (id: string, total: number) => ({ id, worker: total, review: 0, total, unpriced: [] });
 
-  function recording(fail: Partial<Record<keyof Effects, string>> = {}, closed: string[] = [], synced: string[] = []) {
+  function recording(fail: Partial<Record<keyof Effects, string>> = {}, closed: string[] = [], synced: string[] = [], paced?: () => string | undefined) {
     const calls: string[] = [];
     const act = (name: keyof Effects, what: string) => {
       calls.push(`${name} ${what}`);
@@ -322,9 +322,28 @@ describe("a whole pass", () => {
       merge: (pr) => (calls.push(`merge #${pr.number}`), fail.merge),
       stop: (t, note) => (calls.push(`stop ${t.id}: ${note}`), !closed.includes(t.id)),
       sync: () => (act("sync", "main"), synced),
+      ...(paced ? { paced } : {}),
     };
     return { calls, effects };
   }
+
+  test("a pass doesn't merge a ready PR while the pace says to wait, and the decisions PR isn't paced", () => {
+    const tasks = [task("T1")];
+    const ready = (id: string, number: number) => ({ id, number, sha: "abc" });
+    const merges = (paced: () => string | undefined, ids: string[]) => {
+      const { calls, effects } = recording({}, [], [], paced);
+      applyPass({ ...scan(tasks, start, probes({})), merge: ids.map((id, i) => ready(id, 40 + i)) }, tasks, effects, 0);
+      return calls.filter((c) => c.startsWith("merge"));
+    };
+    expect(merges(() => "quota reached", ["T1", "T2"])).toEqual([]);
+    expect(merges(() => undefined, ["T1", "T2"])).toEqual(["merge #40", "merge #41"]);
+    let merged = 0;
+    const once = () => (merged++ ? "quota reached" : undefined);
+    const { calls, effects } = recording({}, [], [], once);
+    applyPass({ ...scan(tasks, start, probes({})), merge: [ready("T1", 40), ready("T2", 41)] }, tasks, { ...effects, merge: (pr) => (calls.push(`merge #${pr.number}`), undefined) }, 0);
+    expect(calls.filter((c) => c.startsWith("merge"))).toEqual(["merge #40"]);
+    expect(merges(() => "quota reached", ["decisions"])).toEqual(["merge #40"]);
+  });
 
   test("a task over its limit is stopped, and the orchestrator hears about it once", () => {
     const tasks = [task("T1"), task("T2")];

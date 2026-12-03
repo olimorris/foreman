@@ -26,6 +26,7 @@ import { andList, clip } from "./text.ts";
 import { needsOrchestrator, sync } from "./sync.ts";
 import { holder, take } from "./lock.ts";
 import { mergeRefusal, startRefusal } from "./halt/state.ts";
+import { paceRefusal, recordMerge } from "./merging/pace.ts";
 
 export type PrState = { state: string; comments: number; base?: string; head?: string; sha?: string; draft?: boolean; checks?: Check[]; seenAt?: number; checksComing?: boolean; ci?: boolean; required?: string[]; gate?: string[] };
 export type TrackedPr = { key: string; number: number; base?: string };
@@ -243,6 +244,8 @@ export type Effects = {
   sync(): string[];
   // Read just before each merge and each worker start, so a foreman halt mid-pass stops the rest of the pass.
   halted?(): { merge?: string; start?: string };
+  // Why the next merge must wait for the pace, read before each merge.
+  paced?(): string | undefined;
 };
 
 // Carries out what a pass found, adding what the orchestrator should hear about it to the pass's reasons. Returns how many PRs merged.
@@ -307,6 +310,8 @@ export function applyPass(result: ScanResult, tasks: Task[], effects: Effects, n
       report(cursor, pr.number, `not-merged ${pr.id} #${pr.number}: ${halted}`, now, result.reasons);
       continue;
     }
+    // Left for the next poll, whose outlook names the quota or cooldown, so a pass with several ready PRs can't merge past it.
+    if (pr.id !== "decisions" && effects.paced?.()) continue;
     const failed = effects.merge(pr);
     if (!failed) {
       merged++;
@@ -529,7 +534,13 @@ export async function watchFor(repo: Repo, base: string, term: Terminal, { signa
       logRun(repo, task.id, "nudged", `no reply for ${stallMs / 60_000}m`);
     },
     restart: (task) => void restartWorker(repo, task, term, task.tab!.session, { note: `no reply for ${(2 * stallMs) / 60_000}m` }),
-    merge: (pr) => mergePr(repo.root, pr, (method ??= repoMergeMethod(repo.root))),
+    merge: (pr) => {
+      const failed = mergePr(repo.root, pr, (method ??= repoMergeMethod(repo.root)));
+      // The decisions PR only adds records, so it neither counts toward the quota nor waits for the cooldown.
+      if (!failed && pr.id !== "decisions") recordMerge(repo, pr);
+      return failed;
+    },
+    paced: () => paceRefusal(repo),
     stop: (task, note) => stopWorker(repo, task, term, "budget", note),
     sync: () => {
       const r = sync(repo, base, term);
