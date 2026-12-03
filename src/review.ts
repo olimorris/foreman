@@ -13,7 +13,7 @@ import type { Terminal } from "./terminal.ts";
 import { sendToTask } from "./send.ts";
 import { capture, parseScreens, type Capture } from "./shots.ts";
 import { checkModel } from "./brief.ts";
-import { taskLabel } from "./spawn.ts";
+import { originalPath, taskLabel } from "./spawn.ts";
 import { findTask, loadTasks, type Task } from "./state.ts";
 import { diffBase } from "./base.ts";
 import { transition } from "./lifecycle.ts";
@@ -97,7 +97,7 @@ export async function runReview(repo: Repo, id: string, deps: ReviewDeps = {}): 
     const stat = must(["git", "-C", task.worktree, "diff", "--shortstat", `${base}...HEAD`]).trim();
     const dirty = must(["git", "-C", task.worktree, "status", "--porcelain"]).trim();
     const config = loadConfig(repo);
-    const prompt = reviewPrompt({ task, against: against(task), round, diff, stat, dirty, shots, index: writeIndex(repo, task.base), previous: previousVerdict(repo, task, round), done: lastDone(repo, id), brief: join(taskDir(repo, id), "brief.md"), never: neverRules(config), always: alwaysRules(config), maxRisk: maxRisk(repo), breaking: breakingRule(config), skills: loadSkills(repo) });
+    const prompt = reviewPrompt({ task, against: against(task), round, diff, stat, dirty, shots, index: writeIndex(repo, task.base), previous: previousVerdict(repo, task, round), done: lastDone(repo, id), brief: join(taskDir(repo, id), "brief.md"), original: existsSync(originalPath(repo, id)) ? readFileSync(originalPath(repo, id), "utf8") : undefined, never: neverRules(config), always: alwaysRules(config), maxRisk: maxRisk(repo), breaking: breakingRule(config), skills: loadSkills(repo) });
     writeFileSync(files.prompt, prompt);
 
     const env = { FOREMAN_ROLE: "reviewer", FOREMAN_AGENT: agentName() };
@@ -236,7 +236,7 @@ const handover = (id: string, done?: { test?: string[]; assumptions?: string[] }
 
 type PromptInput = {
   done?: { test?: string[]; assumptions?: string[] };
-  task: Task; against: string; round: number; diff: string; stat: string; dirty: string; index: string; brief: string; previous?: string; never: string[]; always: string[]; maxRisk?: MaxRisk; breaking: string[]; skills: Skill[];
+  task: Task; against: string; round: number; diff: string; stat: string; dirty: string; index: string; brief: string; original?: string; previous?: string; never: string[]; always: string[]; maxRisk?: MaxRisk; breaking: string[]; skills: Skill[];
   shots: Capture & { before?: string; after?: string; note?: string };
 };
 
@@ -251,6 +251,7 @@ function reviewPrompt(p: PromptInput): string {
     `Review task ${p.task.id}, round ${p.round}.`,
     "",
     `- Brief: ${p.brief}. Its Intent section is the acceptance criteria.`,
+    ...(p.original ? [`- Original request: the user's own words for this task, unedited, in the section below. Check the change against it as well as the brief. The item may be split across tasks or have parts the user left out of scope, so a part that isn't in the brief is not a conflict by itself. A conflict is where the brief contradicts, softens or adds to the part this task covers. That is an issue, with the clause of each in \`intent\`.`] : []),
     `- Decisions index: ${p.index}. Open a record only when the diff touches it.`,
     `- Diff against ${p.against}: ${p.diff} (${p.stat || "no committed changes"}).`,
     `- Uncommitted changes in the worktree: ${p.dirty ? `\n${p.dirty}` : "none"}`,
@@ -263,6 +264,8 @@ function reviewPrompt(p: PromptInput): string {
     ...(p.always.length ? ["- This repo's always list. A change that goes against one of these is an issue, unless a never rule forbids it:", ...p.always.map((r) => `  - ${r}`)] : []),
     `- Breaking: ${p.breaking.join(" ")} Set \`breaking\` against that, and Foreman won't merge a PR you mark breaking, whatever autonomy.merging.maxRisk says.`,
     ...skillsSection(p.skills),
+    "",
+    ...(p.original ? ["", "## Original request", "", p.original] : []),
     "",
     "Return the verdict.",
   ].join("\n");

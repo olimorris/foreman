@@ -9,6 +9,8 @@ Work from an approved plan starts with the `next` tool, which writes each brief 
 
 ## 1. Write the brief
 
+A task started from a plan also gets the user's original request, copied by code from its `Source` line, so the intake skill names that source. `spawn` doesn't copy one, so quote the user's words in Intent exactly.
+
 You pass the brief's text to `spawn`, which saves it as `.foreman/tasks/<id>/brief.in.md` and refuses a brief without both sections below.
 
 ```markdown
