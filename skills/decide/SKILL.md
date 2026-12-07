@@ -20,7 +20,7 @@ A watcher line `proposed T1: D4 <title>` means a worker proposed one. T1 stays r
 
 - **Already settled** (an accepted decision or ADR covers it, or the brief's intent answers it): call `reject` with a reason that points at the record, e.g. "ADR 35 already says one file per layer".
 - **Only a local choice**: reject with a reason telling the worker to decide inside its own paths. When `autonomy.decisions` is "all", ask the user first, as for a cross-cutting one.
-- **Really an edit outside the worker's paths** (it needs a file it doesn't own, and nothing other tasks rely on changes): reject it, saying it isn't a decision, and call `own` for T1 with that file. `own` tells the worker it can edit it. If another task owns the file, `own` names it, so wait for that task to finish or ask its worker to make the change.
+- **Really an edit outside the worker's paths** (it needs a file it doesn't own, and nothing other tasks rely on changes): reject it, saying it isn't a decision, and call `own` for T1 with that file. `own` tells the worker it can edit it. If another task owns the file, `own` names it, so wait for that task to finish, ask its worker to make the change, or move the file with `own` and `from` when that task no longer needs it.
 - **Cross-cutting**: `autonomy.decisions` in your session-start context says whether you ask the user or decide it yourself:
   - "none": decide it yourself.
   - "breaking", the default: ask when accepting it would make a breaking change, by the repo's definition in your session-start context, with no backwards-compatible route, or it covers a protected path. Decide the rest, including one that reverses an accepted decision or ADR.

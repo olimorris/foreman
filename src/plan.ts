@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { agent } from "./agents/index.ts";
 import { hiddenLines, stripHidden } from "./backlog/hidden.ts";
 import { loadConfig } from "./config.ts";
-import { overlaps } from "./decisions.ts";
+import { overlaps, splitPaths } from "./ownership/globs.ts";
 import type { Repo } from "./paths.ts";
 import { latest } from "./rounds.ts";
 import { holdsSlot, isFinished, isMerged } from "./lifecycle.ts";
@@ -61,7 +61,7 @@ export function parsePlan(md: string): Plan {
     return {
       id: m[1]!,
       title: m[2]!.trim(),
-      owns: list(field("Owns")),
+      owns: splitPaths(field("Owns")),
       deps: list(field("Depends on")),
       contract: /^(yes|true)$/i.test(field("Contract").trim()),
       ...(model ? { model } : {}),
@@ -222,7 +222,11 @@ const planStore = (repo: Repo) => fileStore<{ plan?: Plan }>(planPath(repo), {
   empty: () => ({}),
 });
 
-export const loadPlan = (repo: Repo): Plan | undefined => planStore(repo).read().plan;
+// Plans stored before Owns lines split on spaces kept a space-separated list as one path.
+export const loadPlan = (repo: Repo): Plan | undefined => {
+  const plan = planStore(repo).read().plan;
+  return plan && { ...plan, tasks: plan.tasks.map((t) => ({ ...t, owns: t.owns.flatMap(splitPaths) })) };
+};
 
 // Replaces the stored plan with what fn makes of it, under the plan's lock. fn gets undefined when no plan is stored.
 export function updatePlan(repo: Repo, fn: (plan: Plan | undefined) => Plan): Plan {

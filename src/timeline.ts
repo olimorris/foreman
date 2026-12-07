@@ -1,7 +1,7 @@
 import { basename } from "node:path";
 import { loadConfig } from "./config.ts";
 import { history } from "./sessions.ts";
-import { shared } from "./decisions.ts";
+import { shared } from "./ownership/globs.ts";
 import { readEvents, readRunLog, type RunEntry, type RunWhat, type TaskEvent } from "./events.ts";
 import { styleFor, type Style } from "./style.ts";
 import { statusLabel, taskTitle } from "./overview.ts";
@@ -72,6 +72,7 @@ const PHRASE: Record<RunWhat, (note?: string) => string> = {
   merged: (n) => `merged${n ? ` PR ${n}` : ""}`,
   "torn-down": (n) => `torn down${n ? `, ${n}` : ""}`,
   "late-report": (n) => `reported after it was torn down${n ? `: ${n}` : ""}`,
+  handed: (n) => `handed over ${n ?? "paths"}`,
 };
 const WARNS: RunWhat[] = ["nudged", "restarted", "stopped"];
 

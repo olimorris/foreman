@@ -10,6 +10,7 @@ import type { Terminal } from "./terminal.ts";
 import { inFlight, loadTasks, type Task } from "./state.ts";
 import { eventBlock, recordBlocks, type PermissionBlock, type Who } from "./permissions.ts";
 import { watcherArmed } from "./watch.ts";
+import { owned } from "./ownership/globs.ts";
 
 export type LockContext =
   | { role: "orchestrator"; repo: Repo }
@@ -53,10 +54,6 @@ export function areaLock(call: Call, cwd: string, ctx: LockContext, scratch = sc
     }
   }
   return undefined;
-}
-
-export function owned(rel: string, globs: string[]): boolean {
-  return globs.some((g) => new Bun.Glob(g.endsWith("/") ? `${g}**` : g).match(rel));
 }
 
 // A coding agent's session scratchpad, like Claude Code's, lives under /tmp, which macOS links to /private/tmp, while TMPDIR points elsewhere.

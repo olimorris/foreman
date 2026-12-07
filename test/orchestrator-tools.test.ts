@@ -152,7 +152,7 @@ test("own adds paths to a running task and tells its worker", async () => {
 test("own refuses a path another unfinished task owns, naming that task", async () => {
   const repo = crew({ T1: "running", T2: "pr-open" });
   const { call, term } = server(repo);
-  expect(await call("own", { task: "T1", paths: "docs/ src/tags.ts" })).toEqual({ text: "T2 owns src/tags.ts, so T1 can't have it until T2 finishes", isError: true });
+  expect(await call("own", { task: "T1", paths: "docs/ src/tags.ts" })).toEqual({ text: "T2 owns src/tags.ts, so T1 can't have it until T2 finishes, or until you hand it over with own and from T2", isError: true });
   expect(findTask(repo, "T1").owns).toEqual(["src/"]);
   expect(term.sent).toEqual([]);
 });
