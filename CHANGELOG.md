@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.5.0](https://github.com/olimorris/foreman/compare/v0.4.0...v0.5.0) (2026-12-07)
+
+
+### Features
+
+* add foreman halt to stop a run and disarm merging ([#177](https://github.com/olimorris/foreman/issues/177)) ([c4aaa68](https://github.com/olimorris/foreman/commit/c4aaa68f9be795414535efe95cfb88f49fcf8db3))
+* cap and space out merges in a run ([#178](https://github.com/olimorris/foreman/issues/178)) ([35a32f4](https://github.com/olimorris/foreman/commit/35a32f4a2d439cd24173173dd3b68cb0dcfd81b0))
+* deny merge-capable actions in worker and reviewer hooks ([#173](https://github.com/olimorris/foreman/issues/173)) ([696adaf](https://github.com/olimorris/foreman/commit/696adaf4c34e79b69e0a2acbb99327cab13059a4))
+* give workers and reviewers the original request text ([#176](https://github.com/olimorris/foreman/issues/176)) ([e40db5d](https://github.com/olimorris/foreman/commit/e40db5d938fc14483376b00c210c4760cc253ef7))
+* hold PRs with self-made calls or scope drift ([#175](https://github.com/olimorris/foreman/issues/175)) ([6f107aa](https://github.com/olimorris/foreman/commit/6f107aa0847f4abad1bac60c91748a428d71444c))
+* hold PRs without passing checks at one merge gate ([#170](https://github.com/olimorris/foreman/issues/170)) ([c157b51](https://github.com/olimorris/foreman/commit/c157b51ae925cda69cba4d81976e5e3c5af5159a))
+* let withoutChecks and holdCalls lift the merge gate's no-checks and self-made-call holds ([#182](https://github.com/olimorris/foreman/issues/182)) ([3aa620e](https://github.com/olimorris/foreman/commit/3aa620ebdc7ecee6f56bd4c3ace78e87d99f5ccd))
+* merge decisions PRs with short titles when the user lets Foreman merge ([#163](https://github.com/olimorris/foreman/issues/163)) ([52d7f1c](https://github.com/olimorris/foreman/commit/52d7f1c47f9d0620d5d30f5a8e7941c6dc66be66))
+* merge policy rules evaluated in code ([#172](https://github.com/olimorris/foreman/issues/172)) ([85714e0](https://github.com/olimorris/foreman/commit/85714e0b2c092093cc8cb4944f735ca5c1fb8a83))
+* open task PRs as drafts until the gate passes ([#179](https://github.com/olimorris/foreman/issues/179)) ([e7cf211](https://github.com/olimorris/foreman/commit/e7cf211d154a61c444e1074fc1da505775d4211a))
+* strip hidden text from backlog and issue input ([#171](https://github.com/olimorris/foreman/issues/171)) ([99c016a](https://github.com/olimorris/foreman/commit/99c016a95d9f15ffebfd1637e247dd184daa390f))
+* warn before a worker starts when its owned paths need a permission prompt ([#161](https://github.com/olimorris/foreman/issues/161)) ([d9dc6b7](https://github.com/olimorris/foreman/commit/d9dc6b75473bbe95376f16c9d25ab2d7a413ee28))
+
+
+### Bug Fixes
+
+* import owned from its new home in the merge policy ([#181](https://github.com/olimorris/foreman/issues/181)) ([3a42376](https://github.com/olimorris/foreman/commit/3a42376df963fef6d82240ba24ce00ceec441e31))
+* merge approved PRs in a repo with no CI without waiting for checks ([#157](https://github.com/olimorris/foreman/issues/157)) ([5b408ad](https://github.com/olimorris/foreman/commit/5b408ada498d4d8b74ffc212c2e0d92fe25f2e1e))
+* merge decisions PRs whatever words the never list uses ([#165](https://github.com/olimorris/foreman/issues/165)) ([dfe2ff5](https://github.com/olimorris/foreman/commit/dfe2ff5c637f79b8ef0bf3f0db0ff2c2b9f5358e))
+* owned paths split, match and hand over like shell globs ([#180](https://github.com/olimorris/foreman/issues/180)) ([6aa8276](https://github.com/olimorris/foreman/commit/6aa827628f58d1c63a99eebb02b9b06139814e8c))
+* wait for a new PR's checks to register before saying it has none ([#166](https://github.com/olimorris/foreman/issues/166)) ([b8bf441](https://github.com/olimorris/foreman/commit/b8bf441193a0888005a5f5097637e2ded7333918))
+
 ## [0.4.0](https://github.com/olimorris/foreman/compare/v0.3.0...v0.4.0) (2026-11-30)
 
 
