@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { prChanges, type Change } from "../automerge.ts";
 import { diffBase } from "../base.ts";
-import { owned } from "../hooks.ts";
+import { owned } from "../ownership/globs.ts";
 import { loadDecisions, type Decision } from "../ledger.ts";
 import type { Repo } from "../paths.ts";
 import { callsFor } from "../questions.ts";
