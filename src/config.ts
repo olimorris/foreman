@@ -15,7 +15,7 @@ export type MaxRisk = (typeof MAX_RISKS)[number];
 /** Which calls the orchestrator asks the user about before making them. */
 export type AskAbout = (typeof ASK_ABOUT)[number];
 export type MergeLimits = { maxLines?: number; maxFiles?: number; maxRounds?: number; requireTests?: boolean; categories?: string[] };
-export type Merging = { maxRisk?: MaxRisk; withoutChecks?: boolean; perRun?: number; cooldownMinutes?: number } & MergeLimits;
+export type Merging = { maxRisk?: MaxRisk; withoutChecks?: boolean; holdCalls?: boolean; perRun?: number; cooldownMinutes?: number } & MergeLimits;
 export type Autonomy = { merging?: Merging; decisions?: AskAbout };
 
 export type Models = { orchestrator?: string; worker?: string; reviewer?: string };
@@ -71,7 +71,7 @@ export const SETTINGS: Shape<Config> = {
   models: group<Models>({ orchestrator: "text", worker: "text", reviewer: "text" }),
   workers: group<Workers>({ max: "countAboveZero", stallMinutes: "aboveZero", stack: "yesNo" }),
   rules: group<Rules>({ never: "texts", always: "texts", protect: "texts", breaking: group<Breaking>({ means: "text", surface: "texts" }) }),
-  autonomy: group<Autonomy>({ merging: group<Merging>({ maxRisk: { oneOf: MAX_RISKS }, withoutChecks: "yesNo", maxLines: "countAboveZero", maxFiles: "countAboveZero", maxRounds: "countAboveZero", requireTests: "yesNo", categories: "texts", perRun: "countAboveZero", cooldownMinutes: "zeroOrMore" }), decisions: { oneOf: ASK_ABOUT } }),
+  autonomy: group<Autonomy>({ merging: group<Merging>({ maxRisk: { oneOf: MAX_RISKS }, withoutChecks: "yesNo", holdCalls: "yesNo", maxLines: "countAboveZero", maxFiles: "countAboveZero", maxRounds: "countAboveZero", requireTests: "yesNo", categories: "texts", perRun: "countAboveZero", cooldownMinutes: "zeroOrMore" }), decisions: { oneOf: ASK_ABOUT } }),
   budget: group<NonNullable<Config["budget"]>>({
     perTask: "aboveZero",
     plan: "aboveZero",
@@ -192,11 +192,10 @@ const OLD_MERGING: Record<number, MaxRisk> = { 0: "high", 1: "medium", 2: "low",
 const OLD_DECISIONS: Record<number, AskAbout> = { 0: "none", 1: "breaking", 2: "visible", 3: "all" };
 
 const setTo = (place: string, word: string | undefined, allowed: readonly string[]) => `${place}, set to ${word ? `"${word}"` : words(allowed)}`;
-const WITHOUT_CHECKS = "A PR without passing required checks always waits for you";
 const maxRiskPlace = (word: unknown) => setTo("autonomy.merging.maxRisk", MAX_RISKS.includes(word as MaxRisk) ? (word as MaxRisk) : undefined, MAX_RISKS);
 
 const moveTo = (place: string) => `Move it to ${place}`;
-const REMOVE_ALLOW_NO_CHECKS = `Remove allowNoChecks. ${WITHOUT_CHECKS}`;
+const MOVE_ALLOW_NO_CHECKS = "Move allowNoChecks to autonomy.merging.withoutChecks";
 
 // checkIns gets a line per key, since each one moves to a different place under autonomy and its number becomes a word.
 function checkInsPlaces(value: unknown): [string, string][] {
@@ -205,7 +204,7 @@ function checkInsPlaces(value: unknown): [string, string][] {
     const name = `checkIns.${key}`;
     if (key === "merging") return [name, moveTo(maxRiskPlace(OLD_MERGING[old as number]))];
     if (key === "decisions") return [name, moveTo(setTo("autonomy.decisions", OLD_DECISIONS[old as number], ASK_ABOUT))];
-    if (key === "allowNoChecks") return [name, REMOVE_ALLOW_NO_CHECKS];
+    if (key === "allowNoChecks") return [name, MOVE_ALLOW_NO_CHECKS];
     return [name, moveTo("autonomy")];
   });
 }
@@ -217,7 +216,7 @@ function whatToDo(key: string, value: unknown): [string, string][] {
     const old = isGroup(value) ? value : {};
     const steps = [
       ...(old.maxRisk !== undefined || old.allowNoChecks === undefined ? [moveTo(old.maxRisk !== undefined ? maxRiskPlace(old.maxRisk) : "autonomy.merging")] : []),
-      ...(old.allowNoChecks !== undefined ? [REMOVE_ALLOW_NO_CHECKS] : []),
+      ...(old.allowNoChecks !== undefined ? [MOVE_ALLOW_NO_CHECKS] : []),
     ];
     return [[key, steps.join(". ")]];
   }
@@ -322,12 +321,9 @@ export function mergeLimits(config: Config): MergeLimits | undefined {
   return Object.keys(limits).length ? limits : undefined;
 }
 
-// Only true ever changed anything, so a config that spells out the old default stays quiet.
-export function withoutChecksLines(config: Config): string[] {
-  const merging = isGroup(config.autonomy) ? config.autonomy.merging : undefined;
-  if (!isGroup(merging) || merging.withoutChecks !== true) return [];
-  return [`autonomy.merging.withoutChecks in ${FILE} no longer has any effect. ${WITHOUT_CHECKS}, so you can remove it`];
-}
+// Both default to false, so anything but true leaves the hold in place.
+export const withoutChecksOf = (config: Config): boolean => mergingObject(config).withoutChecks === true;
+export const holdCallsOf = (config: Config): boolean => mergingObject(config).holdCalls === true;
 
 export const autonomy = (config: Config): { maxRisk: MaxRisk; decisions: AskAbout } => ({ maxRisk: maxRiskOf(config), decisions: askAboutOf(config) });
 

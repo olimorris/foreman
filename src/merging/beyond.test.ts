@@ -15,7 +15,7 @@ import { mergeGate, reasonText } from "./gate.ts";
 
 const change = (file: string) => ({ file, lines: 1, deleted: false });
 const why = (extra: Partial<BeyondInput> = {}) => {
-  const beyond = { raised: { calls: [], proposals: [] }, owns: ["src/", "docs/a.md"], changes: () => [change("src/deep/a.ts"), change("docs/a.md")], ...extra };
+  const beyond = { raised: { calls: [], proposals: [] }, owns: ["src/", "docs/a.md"], changes: () => [change("src/deep/a.ts"), change("docs/a.md")], holdCalls: true, ...extra };
   const gate = mergeGate({ required: ["test"], checks: [{ name: "test", state: "pass" }], baseline: { files: [], unlocated: false }, changed: () => [], beyond });
   return gate.verdict === "allow" ? "allow" : gate.reasons.map(reasonText);
 };
@@ -23,6 +23,12 @@ const why = (extra: Partial<BeyondInput> = {}) => {
 describe("the merge gate on a PR that went beyond its brief", () => {
   test("a PR with no calls or proposals that stays in its owned paths is allowed", () => {
     expect(why()).toBe("allow");
+  });
+
+  test("without holdCalls, calls and proposals don't hold, and unreadable ones don't either", () => {
+    expect(why({ holdCalls: false, raised: { calls: ["Q1, Lowercase"], proposals: ["D4, Tags (accepted by Foreman)"] } })).toBe("allow");
+    expect(why({ holdCalls: undefined, raised: undefined })).toBe("allow");
+    expect(why({ holdCalls: false, changes: () => [change("README.md")] })).toEqual(["it changes README.md outside its owned paths"]);
   });
 
   test("a call Foreman made holds", () => {
@@ -125,7 +131,7 @@ test("each reason a PR went beyond its brief shows in the summary", () => {
   writeFileSync(join(repo.foreman, "baseline", "result.json"), JSON.stringify({ base: "main", runs: [{ code: 0 }] }));
   const sha = must(["git", "-C", repo.root, "rev-parse", "foreman/T1"]).trim();
   writeFileSync(join(repo.foreman, "watch.cursor"), JSON.stringify({ events: {}, prs: { "41": { state: "OPEN", comments: 0, base: "main", head: "foreman/T1", sha, checks: [{ name: "test", state: "pass" }], required: ["test"] } } }));
-  saveConfig(repo, { autonomy: { merging: { maxRisk: "high" } } });
+  saveConfig(repo, { autonomy: { merging: { maxRisk: "high", holdCalls: true } } });
   recordCall(repo, "T1", "Lowercase them");
   raise(repo, "Tags are lowercase", "T1");
   reject(repo, "D1", "search keeps case.", fakeTerminal());

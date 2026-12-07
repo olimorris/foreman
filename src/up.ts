@@ -1,6 +1,6 @@
 import type { Launch } from "./agent.ts";
 import { agent, agentName } from "./agents/index.ts";
-import { loadConfig, mergeLimits, movedKeyLines, withoutChecksLines, type Config } from "./config.ts";
+import { loadConfig, mergeLimits, movedKeyLines, type Config } from "./config.ts";
 import { policyLines } from "./merging/policy.ts";
 import { mergingWarnings, requiredChecks, type ReadRequired } from "./merging/required.ts";
 import { history, loadSessions, sessionsFile } from "./sessions.ts";
@@ -20,7 +20,7 @@ export function opensStatusPane(repo: Repo, noStatusPaneFlag = false): boolean {
 // What foreman up says about the settings before it starts the orchestrator.
 export function startLines(repo: Repo, read: ReadRequired = requiredChecks): string[] {
   const config = loadConfig(repo);
-  return [...movedKeyLines(config), ...withoutChecksLines(config), ...mergingWarnings(repo, read), ...limitProblem(config), ...policyLines(repo)];
+  return [...movedKeyLines(config), ...mergingWarnings(repo, read), ...limitProblem(config), ...policyLines(repo)];
 }
 
 function limitProblem(config: Config): string[] {

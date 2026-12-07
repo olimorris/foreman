@@ -13,7 +13,8 @@ import { andList } from "../text.ts";
 export type Raised = { calls: string[]; proposals: string[] };
 
 /** How far a PR went beyond its brief. Anything missing couldn't be read, and holds it. */
-export type BeyondInput = { raised?: Raised; owns: string[]; changes(): Change[] | undefined };
+// holdCalls is autonomy.merging.holdCalls: without it, Foreman's calls and its worker's proposals are listed in the PR but don't hold it.
+export type BeyondInput = { raised?: Raised; owns: string[]; changes(): Change[] | undefined; holdCalls?: boolean };
 
 export type BeyondReason =
   | { why: "calls-unreadable" }
@@ -54,15 +55,21 @@ export function outsideBrief(repo: Repo, task: Task): string[] | undefined {
   return changed && outsideOwned(task.owns, changed);
 }
 
-export function beyondReasons({ raised, owns, changes }: BeyondInput): BeyondReason[] {
+export function beyondReasons({ raised, owns, changes, holdCalls }: BeyondInput): BeyondReason[] {
   const changed = changes();
   const files = changed ? outsideOwned(owns, changed) : [];
   return [
-    ...(raised ? [] : [{ why: "calls-unreadable" as const }]),
-    ...(raised?.calls.length ? [{ why: "self-made-calls" as const, calls: raised.calls }] : []),
-    ...(raised?.proposals.length ? [{ why: "proposed-decisions" as const, proposals: raised.proposals }] : []),
+    ...(holdCalls ? callReasons(raised) : []),
     ...(changed ? [] : [{ why: "scope-unreadable" as const }]),
     ...(files.length ? [{ why: "out-of-scope" as const, files }] : []),
+  ];
+}
+
+function callReasons(raised: Raised | undefined): BeyondReason[] {
+  if (!raised) return [{ why: "calls-unreadable" }];
+  return [
+    ...(raised.calls.length ? [{ why: "self-made-calls" as const, calls: raised.calls }] : []),
+    ...(raised.proposals.length ? [{ why: "proposed-decisions" as const, proposals: raised.proposals }] : []),
   ];
 }
 

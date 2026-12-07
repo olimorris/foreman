@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Check, PrView } from "../src/automerge.ts";
 import { saveConfig } from "../src/config.ts";
 import { must } from "../src/exec.ts";
-import { checksComing, decide, decideDecisions, decisionsHoldLine, gateLines, hasCi, holdLine, outlook, runsOnPrs, type DecisionsRules, type Rules } from "../src/outlook.ts";
+import { checksComing, decide, decideDecisions, decisionsHoldLine, gateLines, hasCi, holdLine, outlook, rulesFor, runsOnPrs, type DecisionsRules, type Rules } from "../src/outlook.ts";
 import type { Reason } from "../src/merging/gate.ts";
 import { parsePlan, savePlan } from "../src/plan.ts";
 import type { Repo } from "../src/paths.ts";
@@ -201,8 +201,10 @@ test("outlook reads autonomy.merging, the verdict, the config and the changed fi
   expect(outlook(repo, delivered, pr({ sha: "foreman/T1" }))).toEqual({ state: "user", hold: { protected: ["migrations/1.sql"] } });
   saveConfig(repo, { rules: { protect: ["migrations/**"] }, autonomy: { merging: { maxRisk: "low", withoutChecks: true } } });
   const bare = pr({ sha: "foreman/T1", checks: [], required: [] });
-  expect(outlook(repo, delivered, bare)).toEqual({ state: "user", hold: { protected: ["migrations/1.sql"] }, gate: [{ why: "no-required-checks" }] });
+  expect(outlook(repo, delivered, bare)).toEqual({ state: "user", hold: { protected: ["migrations/1.sql"] } });
   saveConfig(repo, { rules: { protect: [] } });
+  expect(outlook(repo, delivered, bare)).toEqual({ state: "merge" });
+  saveConfig(repo, { autonomy: { merging: { maxRisk: "low" } } });
   expect(outlook(repo, delivered, bare)).toEqual({ state: "user", gate: [{ why: "no-required-checks" }] });
   expect(outlook(repo, delivered, pr({ sha: "foreman/T1" }))).toEqual({ state: "merge" });
   writeBaseline(repo, [{ code: 1, failures: ["adds a note"], files: ["migrations/1.sql"] }]);
@@ -269,5 +271,44 @@ describe("the decisions PR outlook", () => {
   test("says why in one line", () => {
     expect(decisionsHoldLine({ outside: ["src/a.ts"] })).toBe("it changes files outside the decisions folder: src/a.ts");
     expect(decisionsHoldLine({ base: "dev", expected: "main" })).toBe("it targets dev, not the base branch main");
+  });
+});
+
+
+describe("settings that lift holds", () => {
+  const raised = { calls: ["Q1, Tags are lowercase"], proposals: ["D4, Notes carry tags (accepted by Foreman)"] };
+
+  test("withoutChecks lets an approved PR within maxRisk merge on a repo with no required checks", () => {
+    for (const checks of [[], [pass]]) expect(decide(task(), pr({ checks, required: [] }), rules({ withoutChecks: true }))).toEqual({ state: "merge" });
+    expect(decideDecisions({ state: "OPEN", base: "main", head: "foreman/decisions-1", sha: "abc", checks: [], required: [] }, { maxRisk: "low", base: "main", baseline: clean, protect: [], folders: ["docs/decisions"], changed: () => ["docs/decisions/0001-a.md"], now: 0, withoutChecks: true })).toEqual({ state: "merge" });
+  });
+
+  test("withoutChecks keeps every other hold", () => {
+    const bare = pr({ checks: [], required: [] });
+    expect(decide(task(), pr({ checks: [{ name: "lint", state: "fail" }], required: [] }), rules({ withoutChecks: true }))).toEqual({ state: "failing", failing: ["lint"], gate: [{ why: "failed-checks", checks: ["lint"] }] });
+    expect(decide(task(), pr({ required: undefined }), rules({ withoutChecks: true }))).toEqual({ state: "user", gate: [{ why: "required-checks-unreadable" }] });
+    expect(decide(task(), bare, rules({ withoutChecks: true, verdict: { verdict: "approve", risk: "high" } }))).toEqual({ state: "user", hold: { tooRisky: "high", maxRisk: "low" } });
+    expect(decide(task(), bare, rules({ withoutChecks: true, verdict: { verdict: "approve", risk: "low", breaking: "drops a flag" } as never }))).toMatchObject({ state: "user" });
+    expect(decide(task(), bare, rules({ withoutChecks: true, protect: ["migrations/**"], changed: () => ["migrations/1.sql"] }))).toEqual({ state: "user", hold: { protected: ["migrations/1.sql"] } });
+  });
+
+  test("a call or decision Foreman made itself holds a PR only with holdCalls on", () => {
+    expect(decide(task(), pr(), rules({ raised }))).toEqual({ state: "merge" });
+    expect(decide(task(), pr(), rules({ raised: undefined }))).toEqual({ state: "merge" });
+    expect(decide(task(), pr(), rules({ raised, holdCalls: true }))).toEqual({ state: "user", gate: [{ why: "self-made-calls", calls: raised.calls }, { why: "proposed-decisions", proposals: raised.proposals }] });
+    expect(decide(task(), pr(), rules({ raised: undefined, holdCalls: true }))).toEqual({ state: "user", gate: [{ why: "calls-unreadable" }] });
+  });
+
+  test("files outside the owned paths still hold the PR", () => {
+    expect(decide(task(), pr(), rules({ raised, changes: () => [{ file: "README.md", deleted: false }] }))).toEqual({ state: "user", gate: [{ why: "out-of-scope", files: ["README.md"] }] });
+  });
+
+  test("Strata's settings merge a medium-risk PR with no required checks and a decision Foreman accepted", () => {
+    const repo = tempRepo();
+    saveConfig(repo, { autonomy: { merging: { maxRisk: "medium", withoutChecks: true }, decisions: "none" } });
+    const read = rulesFor(repo, task(), "medium");
+    expect(read).toMatchObject({ withoutChecks: true, holdCalls: false });
+    const strata = { ...read, verdict: { verdict: "approve" as const, risk: "medium" as const }, baseline: clean, changes: () => [], changed: () => [], raised };
+    expect(decide(task(), pr({ checks: [], required: [] }), strata)).toEqual({ state: "merge" });
   });
 });

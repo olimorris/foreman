@@ -306,7 +306,8 @@ Foreman merges an approved task PR within your `maxRisk` once the base branch's 
 
 These PRs always wait for you, and `foreman status` and the status pane show the reason:
 
-- Any PR in a repo with no required checks on GitHub, or one a required check hasn't run on
+- Any PR in a repo with no required checks on GitHub, unless `autonomy.merging.withoutChecks` is `true`, or one a required check hasn't run on
+- A PR that changes files outside its task's owned paths, and with `autonomy.merging.holdCalls` set to `true`, a PR whose task had a call Foreman made or a decision its worker proposed
 - A PR that changes a file your tests already fail in on the base branch, or any PR when there's no baseline run to tell
 - A PR the reviewer rated riskier than your `maxRisk` allows
 - A PR that changes a file matching `rules.protect`
@@ -385,7 +386,8 @@ Every setting is optional. Settings are grouped by what they're for. The values 
 | `rules.protect` | File globs, such as `migrations/**`, whose PRs Foreman always leaves to you to merge. No default |
 | `rules.breaking` | What a breaking change means in this repo, in your words, and its public surface. Foreman never merges a PR the reviewer marks breaking. See [Breaking changes](#breaking-changes) |
 | `autonomy.merging.maxRisk` | The riskiest PR Foreman merges by itself: `"none"`, `"low"`, `"medium"` or `"high"`. Defaults to `"none"`, where you merge every PR. See [Autonomy](#autonomy) |
-| `autonomy.merging.withoutChecks` | No longer has any effect. A PR without passing required checks always waits for you. See [Merging](#merging) |
+| `autonomy.merging.withoutChecks` | `true` lets Foreman merge PRs in a repo with no required checks on GitHub, such as one with no CI. A failing check still holds a PR. Defaults to `false`. See [Merging](#merging) |
+| `autonomy.merging.holdCalls` | `true` holds a PR whose task had a call Foreman made or a decision its worker proposed, so you read it first. Defaults to `false`, where those calls are listed in the PR. See [Merging](#merging) |
 | `autonomy.decisions` | Which calls the orchestrator asks you about: `"none"`, `"breaking"`, `"visible"` or `"all"`. Defaults to `"breaking"`. See [Decisions](#decisions) |
 | `budget` | Spend limits in dollars: `perTask` for every task, `plan` for the whole plan and `tasks` for one task. `foreman budget` sets these for you. `overage` lets each task and the plan run past their limits, as `"25%"` or `"$5"`. No overage by default. See [Cost](#cost) |
 | `budget.prices` | Prices for models Foreman doesn't know, in dollars per million tokens, such as `{ "my-model": { "input": 3, "output": 15, "cacheRead": 0.3 } }` |

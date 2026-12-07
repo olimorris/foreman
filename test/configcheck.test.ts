@@ -132,7 +132,7 @@ describe("foreman doctor's config lines", () => {
     expect(linesFor('{"checkIns": {"merging": 2, "decisions": 0, "allowNoChecks": true}}').map((l) => l.detail)).toEqual([
       '.foreman/config.json still has "checkIns.merging", which Foreman no longer reads. Move it to autonomy.merging.maxRisk, set to "low"',
       '.foreman/config.json still has "checkIns.decisions", which Foreman no longer reads. Move it to autonomy.decisions, set to "none"',
-      '.foreman/config.json still has "checkIns.allowNoChecks", which Foreman no longer reads. Remove allowNoChecks. A PR without passing required checks always waits for you',
+      '.foreman/config.json still has "checkIns.allowNoChecks", which Foreman no longer reads. Move allowNoChecks to autonomy.merging.withoutChecks',
     ]);
   });
 });

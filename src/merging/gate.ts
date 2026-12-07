@@ -34,6 +34,8 @@ export type GateInput = {
   beyond?: BeyondInput;
   // Missing for the decisions PR, which only adds records and isn't paced.
   pace?: PaceInput;
+  // autonomy.merging.withoutChecks: a base branch with no required checks doesn't hold the PR.
+  withoutChecks?: boolean;
 };
 
 /** Every PR Foreman merges goes through here, and anything it can't tell holds the PR. */
@@ -42,13 +44,13 @@ export function mergeGate(pr: GateInput): Gate {
   return reasons.length ? { verdict: "hold", reasons } : { verdict: "allow" };
 }
 
-function checkReasons({ required, checks }: GateInput): Reason[] {
+function checkReasons({ required, checks, withoutChecks }: GateInput): Reason[] {
   const named = (state: Check["state"]) => [...new Set(checks.filter((c) => c.state === state).map((c) => c.name))];
   const failed = named("fail");
   const pending = named("pending");
   const missing = (required ?? []).filter((name) => !checks.some((c) => c.name === name));
   return [
-    ...(!required ? [{ why: "required-checks-unreadable" as const }] : required.length ? [] : [{ why: "no-required-checks" as const }]),
+    ...(!required ? [{ why: "required-checks-unreadable" as const }] : required.length || withoutChecks ? [] : [{ why: "no-required-checks" as const }]),
     ...(missing.length ? [{ why: "missing-checks" as const, checks: missing }] : []),
     ...(pending.length ? [{ why: "pending-checks" as const, checks: pending }] : []),
     ...(failed.length ? [{ why: "failed-checks" as const, checks: failed }] : []),
