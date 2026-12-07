@@ -1,4 +1,5 @@
-import { shared } from "./decisions.ts";
+import { clash, owned, shared } from "./ownership/globs.ts";
+import { cycleLine, waitCycles } from "./ownership/waits.ts";
 import { appendEvent, logRun, type EventType, type Handover, type ReportType, type RunWhat } from "./events.ts";
 import type { Repo } from "./paths.ts";
 import { withTasks, type Task, type TaskStatus } from "./state.ts";
@@ -12,7 +13,7 @@ export type Event =
   | { type: "reported"; report: ReportType; note: string; handover?: Handover }
   | { type: "proposed"; decision: string; title: string }
   | { type: "messaged" }
-  | { type: "owned"; paths: string[] }
+  | { type: "owned"; paths: string[]; from?: string }
   | { type: "feedback" }
   | { type: "review-started" }
   | { type: "reviewed"; note: string }
@@ -77,7 +78,11 @@ export function next(task: Task, event: Event, now = new Date()): Partial<Task> 
       return task.status === "blocked" || task.status === "needs-decision" ? { status: "running" } : {};
     case "owned":
       if (isFinished(task)) throw new Error(`${task.id} is ${task.status}, so it can't take more paths`);
-      return { owns: [...new Set([...task.owns, ...event.paths])] };
+    {
+      const owns = [...new Set([...task.owns, ...event.paths])];
+      const wants = (task.wants ?? []).map((w) => ({ ...w, paths: w.paths.filter((p) => !owns.includes(p) && !owned(p, owns)) })).filter((w) => w.paths.length);
+      return { owns, wants: wants.length ? wants : undefined };
+    }
     case "feedback":
       return { status: "running", revisions: (task.revisions ?? 0) + 1 };
     case "review-started":
@@ -158,25 +163,79 @@ export function create(repo: Repo, task: Task): void {
   });
 }
 
+const STACKED_OK: TaskStatus[] = ["done", "pr-open"];
+
+function below(tasks: Task[], task: Task): Set<string> {
+  const ids = new Set<string>();
+  for (let t = tasks.find((x) => x.id === task.stackedOn); t && !ids.has(t.id); t = tasks.find((x) => x.id === t!.stackedOn)) ids.add(t.id);
+  return ids;
+}
+
+type Refusal = { holder: string; paths: string[]; message: string };
+
 // Two running tasks never edit the same files, which is what lets their branches merge without conflicts.
-function unclaimed(tasks: Task[], task: Task, paths: string[]): void {
+// A task built on another's branch already carries that branch's changes, so it can take the files once that task has finished its part.
+function unclaimed(tasks: Task[], task: Task, paths: string[], giver?: { id: string; left: string[] }): Refusal | undefined {
   if (!paths.length) throw new Error("give at least one path");
+  const base = below(tasks, task);
   for (const other of tasks.filter((t) => t.id !== task.id && holdsSlot(t))) {
-    const clash = other.owns.length ? shared(paths, other.owns) : paths;
-    if (clash.length) throw new Error(`${other.id} owns ${clash.join(", ")}, so ${task.id} can't have ${clash.length === 1 ? "it" : "them"} until ${other.id} finishes`);
+    if (base.has(other.id) && STACKED_OK.includes(other.status)) continue;
+    // A giver keeps only what it doesn't hand over, which can be nothing.
+    const clashing = other.id === giver?.id ? shared(paths, giver.left) : other.owns.length ? shared(paths, other.owns) : paths;
+    if (!clashing.length) continue;
+    const them = clashing.length === 1 ? "it" : "them";
+    const message = base.has(other.id)
+      ? `${other.id} owns ${clashing.join(", ")}, and ${task.id} is built on ${other.id}'s branch, so ${task.id} can have ${them} once ${other.id} reports done or opens its PR`
+      : `${other.id} owns ${clashing.join(", ")}, so ${task.id} can't have ${them} until ${other.id} finishes, or until you hand ${them} over with own and from ${other.id}`;
+    return { holder: other.id, paths: clashing, message };
   }
+  return undefined;
+}
+
+// Only a path the giver lists as it is can move, since a glob can't give away one file it covers.
+function handOver(tasks: Task[], task: Task, from: string, paths: string[]): Task {
+  const giver = tasks.find((t) => t.id === from);
+  if (!giver) throw new Error(`no task ${from}`);
+  if (giver.id === task.id) throw new Error(`${task.id} can't hand paths to itself. Leave out from`);
+  if (!holdsSlot(giver)) throw new Error(`${from} is ${giver.status}, so it holds no paths. Call own without from`);
+  for (const p of paths) {
+    if (giver.owns.includes(p)) continue;
+    const via = giver.owns.find((g) => clash(p, g));
+    if (via) throw new Error(`${from} owns ${p} through \`${via}\`, so it can't hand over ${p} alone. Hand over \`${via}\` itself, or ask ${from}'s worker to make the change`);
+    throw new Error(`${from} doesn't own ${p}. Call own without from`);
+  }
+  return giver;
 }
 
 // tasks.json is written first, so a watcher woken by the events.jsonl line reads the task as it now is.
 export function transition(repo: Repo, id: string, event: Event, now = new Date()): Task {
   let late = false;
+  let refused: string | undefined;
   const task = withTasks(repo, (tasks) => {
     const task = tasks.find((t) => t.id === id);
     if (!task) throw new Error(`no task ${id}`);
     if (task.status === "torn-down" && event.type === "reported") return (late = true), task;
-    if (event.type === "owned") unclaimed(tasks, task, event.paths);
+    if (event.type === "owned") {
+      const giver = event.from ? handOver(tasks, task, event.from, event.paths) : undefined;
+      const left = giver?.owns.filter((p) => !event.paths.includes(p));
+      const refusal = unclaimed(tasks, task, event.paths, giver && { id: giver.id, left: left! });
+      if (refusal) {
+        // Recorded so status can name two tasks that each wait for the other's paths.
+        const kept = (task.wants ?? []).filter((w) => w.from !== refusal.holder);
+        const before = (task.wants ?? []).find((w) => w.from === refusal.holder)?.paths ?? [];
+        task.wants = [...kept, { from: refusal.holder, paths: [...new Set([...before, ...refusal.paths])] }];
+        const cycle = waitCycles(tasks.filter(holdsSlot)).find((c) => c.includes(task.id));
+        refused = cycle
+          ? `${refusal.message}. ${cycleLine(cycle, task.id)}, so neither can finish. Hand one of the paths over with own and from, such as own for ${task.id} with from ${refusal.holder}`
+          : refusal.message;
+        return task;
+      }
+      if (giver) giver.owns = left!;
+    }
     return Object.assign(task, next(task, event, now));
   });
+  if (refused) throw new Error(refused);
+  if (event.type === "owned" && event.from) logRun(repo, event.from, "handed", `${event.paths.join(" ")} to ${id}`);
   if (late && event.type === "reported") {
     logRun(repo, id, "late-report", `${event.report}: ${event.note}`);
     throw new Error(`${id} was torn down, so Foreman didn't pass this report on. Stop working on ${id}`);

@@ -16,6 +16,7 @@ import { baselineStatus } from "./baseline.ts";
 import { loadQuestions, waitingLines } from "./questions.ts";
 import { watcherArmed } from "./watch.ts";
 import { loadView, permissionLabel, type Entry } from "./view.ts";
+import { waitLines } from "./ownership/waits.ts";
 
 function tone(t: Task): Row["tone"] {
   if (t.status === "pr-open") return (s) => s.green;
@@ -64,6 +65,7 @@ export function statusView(repo: Repo, style: Style, armed: boolean, now = Date.
     spendLine(spent, budget.plan, overageLabel(budget), active, maxWorkers(repo)) + (armed ? "" : style.red(" · watcher off, so nothing will wake the orchestrator")),
     ...(limit ? [style.yellow(`Waiting for the usage limit to reset at ${resetPhrase(limit, now)}. Workers are paused, and no task or review starts until then.`)] : []),
     ...settingLines(repo).map((s) => style.red(s.line)),
+    ...waitLines(tasks.filter((t) => !isFinished(t))).map((l) => style.red(l)),
   ];
   const body = sectionLines(sections, style, (r) => [r.cells.length - 1]);
   return [...head, ...(tasks.length || waiting.length || own.length || decisions.length ? body : ["", "No tasks yet."])].join("\n");

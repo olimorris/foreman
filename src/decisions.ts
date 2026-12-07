@@ -10,20 +10,7 @@ import { baseRef } from "./base.ts";
 import { snapshot } from "./snapshot.ts";
 import { inFlight, loadTasks, type Task } from "./state.ts";
 import { openQuestions, settleQuestions } from "./questions.ts";
-
-const staticPrefix = (glob: string) => glob.split(/[*?[{]/)[0]!;
-
-export function overlaps(a: string[], b: string[]): boolean {
-  return !a.length || !b.length || shared(a, b).length > 0;
-}
-
-export function shared(a: string[], b: string[]): string[] {
-  return a.filter((x) => b.some((y) => {
-    const px = staticPrefix(x);
-    const py = staticPrefix(y);
-    return px.startsWith(py) || py.startsWith(px);
-  }));
-}
+import { overlaps } from "./ownership/globs.ts";
 
 export function recipients(tasks: Task[], d: Decision): Task[] {
   return inFlight(tasks).filter((t) => t.id === d.by || overlaps(d.paths, t.owns));

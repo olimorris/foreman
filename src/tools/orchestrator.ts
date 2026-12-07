@@ -21,7 +21,7 @@ import { adrLayout, loadSkills } from "../skills.ts";
 import { baseRef } from "../base.ts";
 import { snapshot } from "../snapshot.ts";
 import { onModel, spawn } from "../spawn.ts";
-import { findTask, loadTasks } from "../state.ts";
+import { findTask, loadTasks, type Task } from "../state.ts";
 import { canHear, transition } from "../lifecycle.ts";
 import { restartedLine, restartWorker, resume, resumedLine, stopWorker } from "../stop.ts";
 import { warnAboutOwned } from "../ownedpaths.ts";
@@ -199,13 +199,23 @@ function sendTool(repo: Repo, args: Args, term: Terminal): string {
 function ownTool(repo: Repo, args: Args, term: Terminal): string {
   const id = args.task as string;
   const paths = list(args, "paths");
-  const task = transition(repo, id, { type: "owned", paths });
+  const from = text(args, "from")?.trim() || undefined;
+  const task = transition(repo, id, { type: "owned", paths, ...(from ? { from } : {}) });
   const owned = paths.map((p) => `\`${p}\``).join(", ");
+  const them = paths.length === 1 ? "it" : "them";
   const warnings = warnAboutOwned(repo, task, paths);
-  if (!canHear(task)) return lines([`${id} now owns ${paths.join(" ")}. Its worker isn't running, so tell it when it resumes`, ...warnings]);
-  sendToTask(repo, task, `You now own ${owned} as well, so you can edit ${paths.length === 1 ? "it" : "them"} for this task.`, term);
-  transition(repo, id, { type: "messaged" });
-  return lines([`${id} now owns ${paths.join(" ")}, and its worker has been told`, ...warnings]);
+  const told = (t: Task, message: string): boolean => {
+    if (!canHear(t)) return false;
+    sendToTask(repo, t, message, term);
+    transition(repo, t.id, { type: "messaged" });
+    return true;
+  };
+  const taker = told(task, `You now own ${owned} as well, so you can edit ${them} for this task.`);
+  const giver = from ? told(findTask(repo, from), `${id} now owns ${owned}, so you can't edit ${them} any more. Commit what you've already changed there, and leave the rest to ${id}.`) : true;
+  const head = `${id} now owns ${paths.join(" ")}${from ? `, from ${from}` : ""}`;
+  const missed = [...(taker ? [] : [id]), ...(giver ? [] : [from!])];
+  if (!missed.length) return lines([`${head}, and ${from ? "both workers have" : "its worker has"} been told`, ...warnings]);
+  return lines([`${head}. ${missed.join(" and ")}'s worker isn't running, so tell it when it resumes`, ...warnings]);
 }
 
 function noteTool(repo: Repo, args: Args, term: Terminal): string {
@@ -299,8 +309,12 @@ export const ORCHESTRATOR_TOOLS: Tool[] = [
       call: str("When the message answers the worker's blocked or needs-decision report, the call you made, in one line the user reads in the task's PR, such as \"Tags are lowercase, because search ignores case\""),
     }, ["task", "message"]),
     (args, repo, term) => sendTool(repo, args, term())),
-  tool("own", "Give a running task more paths, such as a file its worker needs outside the ones it was given. It refuses a path another unfinished task owns, and tells the worker it can edit the new paths.",
-    schema({ task: TASK, paths: str(`The paths or globs to add, such as "src/shared/types.ts". ${LIST}`) }, ["task", "paths"]),
+  tool("own", "Give a running task more paths, such as a file its worker needs outside the ones it was given, and tell its worker it can edit them. It refuses a path another unfinished task owns, unless that task is the one this task is built on and has reported done or opened its PR. With from, it moves the paths from that task instead, such as when two tasks each wait for a file the other owns.",
+    schema({
+      task: TASK,
+      paths: str(`The paths or globs to add, such as "src/shared/types.ts". ${LIST}`),
+      from: str("A running task that owns these paths now and hands them over, such as \"T3\". It loses them, and its worker is told to stop editing them. Each path must be one it lists as it is, not a file inside one of its globs"),
+    }, ["task", "paths"]),
     (args, repo, term) => ownTool(repo, args, term())),
   tool("review", "Review a task whose worker reported done. It opens a review tab, and the verdict arrives through the watcher. Load the review skill first.",
     schema({ task: TASK }, ["task"]),

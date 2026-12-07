@@ -1,7 +1,7 @@
 import { baseRef } from "./base.ts";
 import { loadConfig, maxRiskOf, mergeLimits, type MaxRisk } from "./config.ts";
 import { run } from "./exec.ts";
-import { owned } from "./hooks.ts";
+import { owned } from "./ownership/globs.ts";
 import type { Repo } from "./paths.ts";
 import { latest, type Verdict } from "./rounds.ts";
 import type { Task } from "./state.ts";

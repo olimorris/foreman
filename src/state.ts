@@ -2,6 +2,8 @@ import { join } from "node:path";
 import type { Repo } from "./paths.ts";
 import type { Tab } from "./terminal.ts";
 import { jsonStore } from "./store.ts";
+import { splitPaths } from "./ownership/globs.ts";
+import type { Want } from "./ownership/waits.ts";
 
 export type TaskStatus = "running" | "over-budget" | "limited" | "done" | "blocked" | "needs-decision" | "pr-open" | "merged" | "torn-down";
 
@@ -31,6 +33,7 @@ export type Task = {
   pausedAt?: string;
   reviews?: number;
   revisions?: number;
+  wants?: Want[];
   createdAt: string;
 };
 
@@ -44,9 +47,11 @@ type Saved = Omit<Task, "status"> & { status: TaskStatus | "exited"; rex?: { ses
 
 // Tasks saved before terminal integrations kept their Rex tab under "rex", with the pane called a block.
 // A closed tab was once its own "exited" status, which lost what the task was doing.
+// A plan's Owns line once split on commas only, so a space-separated list was stored as one path that matched nothing.
 function upgrade(saved: Saved): Task {
   const { rex, status, ...rest } = saved;
-  const task: Task = status === "exited" ? { ...rest, status: "running", workerClosed: true } : { ...rest, status };
+  const owns = rest.owns.some((p) => /[\s,]/.test(p)) ? [...new Set(rest.owns.flatMap(splitPaths))] : rest.owns;
+  const task: Task = status === "exited" ? { ...rest, owns, status: "running", workerClosed: true } : { ...rest, owns, status };
   return rex && !task.tab ? { ...task, tab: { session: rex.session, window: rex.window, pane: rex.block } } : task;
 }
 
