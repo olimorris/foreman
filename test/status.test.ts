@@ -219,13 +219,13 @@ test("a PR on a repo with no required checks shows its reason under Needs you in
   expect(gather(repo, undefined).ready[0]!.gate).toEqual([held]);
 });
 
-test("status says when the repo has no required checks, and that withoutChecks has no effect", () => {
+test("status says when the repo has no required checks, unless withoutChecks lets it merge anyway", () => {
   const repo = tempRepo();
-  saveConfig(repo, { autonomy: { merging: { maxRisk: "low", withoutChecks: true } } });
-  const text = statusText(repo, PLAIN, () => []);
-  expect(text).toContain("main has no required checks on GitHub, so Foreman merges nothing");
-  expect(text).toContain("autonomy.merging.withoutChecks in .foreman/config.json no longer has any effect");
+  saveConfig(repo, { autonomy: { merging: { maxRisk: "low" } } });
+  expect(statusText(repo, PLAIN, () => [])).toContain("main has no required checks on GitHub, so Foreman merges nothing");
   expect(statusText(repo, PLAIN, () => ["test"])).not.toContain("required checks on GitHub");
+  saveConfig(repo, { autonomy: { merging: { maxRisk: "low", withoutChecks: true } } });
+  expect(statusText(repo, PLAIN, () => [])).not.toContain("required checks on GitHub");
 });
 
 test("a decisions PR the merge gate holds shows its reasons under Needs you in status and the pane, and in the summary", () => {

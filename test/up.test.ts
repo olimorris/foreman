@@ -176,14 +176,17 @@ describe("handing the pane to claude", () => {
   });
 });
 
-test("foreman up says when nothing will merge, that withoutChecks has no effect and where old settings moved", () => {
+test("foreman up says when nothing will merge, unless withoutChecks is on, and where old settings moved", () => {
   const repo = tempRepo();
   expect(startLines(repo, () => [])).toEqual([]);
-  saveConfig(repo, { autonomy: { merging: { maxRisk: "low", withoutChecks: true } }, maxWorkers: 2 } as never);
+  saveConfig(repo, { autonomy: { merging: { maxRisk: "low" } }, maxWorkers: 2 } as never);
   const lines = startLines(repo, () => []);
-  expect(lines).toHaveLength(3);
+  expect(lines).toHaveLength(2);
   expect(lines[0]).toContain('"maxWorkers"');
-  expect(lines[1]).toStartWith("autonomy.merging.withoutChecks in .foreman/config.json no longer has any effect");
-  expect(lines[2]).toStartWith("main has no required checks on GitHub, so Foreman merges nothing");
-  expect(startLines(repo, () => undefined)[2]).toStartWith("Foreman couldn't read the required checks on main");
+  expect(lines[1]).toStartWith("main has no required checks on GitHub, so Foreman merges nothing");
+  expect(lines[1]).toEndWith("or set autonomy.merging.withoutChecks to true in .foreman/config.json");
+  expect(startLines(repo, () => undefined)[1]).toStartWith("Foreman couldn't read the required checks on main");
+  saveConfig(repo, { autonomy: { merging: { maxRisk: "low", withoutChecks: true } } });
+  expect(startLines(repo, () => [])).toHaveLength(1);
+  expect(startLines(repo, () => undefined)[1]).toStartWith("Foreman couldn't read the required checks on main");
 });

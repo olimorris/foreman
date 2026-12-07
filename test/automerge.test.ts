@@ -26,14 +26,14 @@ const open = (extra: Partial<PrState> = {}): PrState => ({ state: "OPEN", commen
 const tracked: TrackedPr[] = [{ key: "T1", number: 41, base: "main" }];
 const start: Cursor = { events: {}, main: "aaa" };
 
-type Opts = { suites?: Suite[]; ci?: boolean; now?: number; maxRisk?: MaxRisk; approved?: boolean; required?: string[] | null; baseline?: BaselineFailures | null; risk?: Risk | null; breaking?: string; protect?: string[]; changed?: string[] | null | (() => string[]); raised?: Raised; files?: string[] | null; pace?: PaceInput };
+type Opts = { suites?: Suite[]; ci?: boolean; now?: number; maxRisk?: MaxRisk; approved?: boolean; required?: string[] | null; baseline?: BaselineFailures | null; risk?: Risk | null; breaking?: string; protect?: string[]; changed?: string[] | null | (() => string[]); raised?: Raised; files?: string[] | null; pace?: PaceInput; holdCalls?: boolean; withoutChecks?: boolean };
 
 // risk null stands for an old verdict written before the reviewer gave one, and required and baseline null for ones that can't be read.
 function probes(pr: PrState, opts: Opts = {}): Probes {
   const verdict = { verdict: opts.approved === false ? ("changes" as const) : ("approve" as const), ...(opts.risk === null ? {} : { risk: opts.risk ?? "low" }), ...(opts.breaking ? { breaking: true, breaking_note: opts.breaking } : {}) };
   const changed = () => (typeof opts.changed === "function" ? opts.changed() : opts.changed === null ? undefined : opts.changed ?? []);
   const rules = { maxRisk: opts.maxRisk ?? "low", verdict, baseline: opts.baseline === null ? undefined : opts.baseline ?? { files: [], unlocated: false }, protect: opts.protect ?? [], changed, now: opts.now ?? Date.now(),
-    raised: opts.raised ?? { calls: [], proposals: [] }, pace: opts.pace, changes: () => (opts.files === null ? undefined : (opts.files ?? []).map((file) => ({ file, lines: 1, deleted: false }))) };
+    raised: opts.raised ?? { calls: [], proposals: [] }, pace: opts.pace, holdCalls: opts.holdCalls, withoutChecks: opts.withoutChecks, changes: () => (opts.files === null ? undefined : (opts.files ?? []).map((file) => ({ file, lines: 1, deleted: false }))) };
   return { events: () => [], mainSha: () => "aaa", alive: () => true, pr: () => pr, suites: () => opts.suites, ci: () => opts.ci, required: () => (opts.required === null ? undefined : opts.required ?? ["test"]), outlook: (task, view) => decide(task, view, rules), clearance: (task, view) => clear(task, view, rules) };
 }
 
@@ -314,12 +314,18 @@ describe("merging approved PRs", () => {
     expect(scan([task("T1")], passed.cursor, failing, tracked).reasons).toEqual(["check-failed T1 #41: test"]);
   });
 
+  test("without holdCalls, a decision Foreman accepted itself merges, and with withoutChecks so does a PR on a repo with no required checks", () => {
+    const raised = { calls: ["Q1, Tags are lowercase"], proposals: ["D4, Notes carry tags (accepted by Foreman)"] };
+    expect(scan([task("T1")], start, probes(open(), { files: ["src/a.ts"], raised, maxRisk: "medium" }), tracked).merge).toHaveLength(1);
+    expect(scan([task("T1")], start, probes(open(), { files: ["src/a.ts"], required: [], withoutChecks: true }), tracked).merge).toHaveLength(1);
+  });
+
   test("a PR with a call Foreman made, a decision its worker proposed or files outside its owned paths never merges, and the orchestrator hears why once", () => {
     const merges = { files: ["src/a.ts"] };
     expect(scan([task("T1")], start, probes(open(), merges), tracked).merge).toHaveLength(1);
     const holds: [Opts, string][] = [
-      [{ ...merges, raised: { calls: ["Q1, Tags are lowercase"], proposals: [] } }, "Foreman made a call on it without you: Q1, Tags are lowercase"],
-      [{ ...merges, raised: { calls: [], proposals: ["D4, Notes carry tags (accepted by Foreman)"] } }, "its worker proposed a decision: D4, Notes carry tags (accepted by Foreman)"],
+      [{ ...merges, holdCalls: true, raised: { calls: ["Q1, Tags are lowercase"], proposals: [] } }, "Foreman made a call on it without you: Q1, Tags are lowercase"],
+      [{ ...merges, holdCalls: true, raised: { calls: [], proposals: ["D4, Notes carry tags (accepted by Foreman)"] } }, "its worker proposed a decision: D4, Notes carry tags (accepted by Foreman)"],
       [{ files: ["src/a.ts", "docs/b.md"] }, "it changes docs/b.md outside its owned paths"],
       [{ files: null }, "its changed files couldn't be listed to check them against its owned paths"],
     ];

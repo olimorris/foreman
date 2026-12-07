@@ -1,6 +1,7 @@
 import { maxRisk } from "../automerge.ts";
 import { run } from "../exec.ts";
 import { defaultBase, type Repo } from "../paths.ts";
+import { loadConfig, withoutChecksOf } from "../config.ts";
 
 export type GitHubGet = (path: string) => unknown;
 export type ReadRequired = (root: string, base: string) => string[] | undefined;
@@ -57,6 +58,6 @@ export function mergingWarnings(repo: Repo, read: ReadRequired = requiredChecks)
   const base = defaultBase(repo);
   const required = read(repo.root, base);
   if (!required) return [`Foreman couldn't read the required checks on ${base} from GitHub, so it merges nothing until it can, though autonomy.merging.maxRisk is "${risk}". Every PR waits for you. Check that gh auth status works in this repo`];
-  if (!required.length) return [`${base} has no required checks on GitHub, so Foreman merges nothing, though autonomy.merging.maxRisk is "${risk}". Every PR waits for you. To let Foreman merge, require a status check on ${base} in the repo's rulesets or branch protection on GitHub`];
+  if (!required.length && !withoutChecksOf(loadConfig(repo))) return [`${base} has no required checks on GitHub, so Foreman merges nothing, though autonomy.merging.maxRisk is "${risk}". Every PR waits for you. To let Foreman merge, require a status check on ${base} in the repo's rulesets or branch protection on GitHub, or set autonomy.merging.withoutChecks to true in .foreman/config.json`];
   return [];
 }

@@ -1,7 +1,7 @@
 import { detectAdr } from "./adr.ts";
 import { aboveRisk, changedFiles, latestVerdict, maxRisk, prChanges, protectedHits, type Change, type LatestVerdict, type PrView, type Risk } from "./automerge.ts";
 import { baselineFailures, type BaselineFailures } from "./baseline.ts";
-import { adrConvention, loadConfig, mergeLimits, mergingMeaning, protectedGlobs, type MaxRisk, type MergeLimits } from "./config.ts";
+import { adrConvention, holdCallsOf, loadConfig, mergeLimits, mergingMeaning, protectedGlobs, withoutChecksOf, type MaxRisk, type MergeLimits } from "./config.ts";
 import { raisedOn, type Raised } from "./merging/beyond.ts";
 import { mergeGate, reasonText, type Reason } from "./merging/gate.ts";
 import { paceInput, type PaceInput } from "./merging/pace.ts";
@@ -31,6 +31,8 @@ export type Rules = {
   changes?(base: string, head: string): Change[] | undefined;
   raised?: Raised;
   pace?: PaceInput;
+  withoutChecks?: boolean;
+  holdCalls?: boolean;
   now: number;
 };
 
@@ -55,6 +57,7 @@ export function rulesFor(repo: Repo, task: Task, risk: MaxRisk): Rules {
     maxRisk: risk, verdict: latestVerdict(repo, task), baseline: baselineFailures(repo, task.base),
     protect: protectedGlobs(config), changed: (base, head) => changedFiles(repo, base, head), now: Date.now(),
     limits: mergeLimits(config), changes: (base, head) => prChanges(repo, base, head), raised: raisedOn(repo, task.id), pace: paceInput(repo),
+    withoutChecks: withoutChecksOf(config), holdCalls: holdCallsOf(config),
   };
 }
 
@@ -70,7 +73,7 @@ export function decide(task: Task, pr: PrView | undefined, rules: Rules): Outloo
   const held = hold ? { hold } : {};
   if (!pr) return { state: "checks", ...held };
   const checks = pr.checks ?? [];
-  const gate = mergeGate({ required: pr.required, checks, baseline: rules.baseline, changed: () => rules.changed(pr.base!, pr.sha!), policy, beyond: { raised: rules.raised, owns: task.owns, changes }, pace: rules.pace });
+  const gate = mergeGate({ required: pr.required, checks, baseline: rules.baseline, changed: () => rules.changed(pr.base!, pr.sha!), policy, beyond: { raised: rules.raised, owns: task.owns, changes, holdCalls: rules.holdCalls }, pace: rules.pace, withoutChecks: rules.withoutChecks });
   if (gate.verdict === "allow") return hold ? { state: "user", hold } : { state: "merge" };
   const why = { ...held, gate: gate.reasons };
   // Failing checks still go back to the worker first, so the user isn't handed a PR that a worker could fix.
@@ -170,6 +173,7 @@ export type DecisionsOutlook =
 
 export type DecisionsRules = {
   maxRisk: MaxRisk;
+  withoutChecks?: boolean;
   base: string;
   baseline?: BaselineFailures;
   protect: string[];
@@ -187,7 +191,7 @@ export function decisionsOutlook(repo: Repo, base: string, pr?: PrView, files?: 
   const config = loadConfig(repo);
   const conv = adrConvention(config) ?? detectAdr(repo.root);
   const folders = conv ? [conv.dir, ...(conv.readme ? [conv.readme] : []), ...(conv.supersededDir ? [conv.supersededDir] : [])] : undefined;
-  return decideDecisions(pr, { maxRisk: risk, base, baseline: baselineFailures(repo, base), protect: protectedGlobs(config), folders, changed: files ?? (() => undefined), now: Date.now() });
+  return decideDecisions(pr, { maxRisk: risk, base, baseline: baselineFailures(repo, base), protect: protectedGlobs(config), folders, changed: files ?? (() => undefined), now: Date.now(), withoutChecks: withoutChecksOf(config) });
 }
 
 // Any risk level lets the watcher merge it, since the PR only adds records, but "none" means the user merges everything.
@@ -196,7 +200,7 @@ export function decideDecisions(pr: PrView | undefined, rules: DecisionsRules): 
   const changed = rules.changed();
   const hold = decisionsHold(pr, rules, changed);
   const checks = pr.checks ?? [];
-  const gate = mergeGate({ required: pr.required, checks, baseline: rules.baseline, changed: () => changed });
+  const gate = mergeGate({ required: pr.required, checks, baseline: rules.baseline, changed: () => changed, withoutChecks: rules.withoutChecks });
   if (gate.verdict === "allow") return hold ? { state: "user", hold } : { state: "merge" };
   const why = { gate: gate.reasons };
   if (hold) return { state: "user", hold, ...why };
